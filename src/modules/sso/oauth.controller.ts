@@ -26,14 +26,23 @@ const esc = (s: string) =>
       ] as string,
   );
 
-const CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'";
+/**
+ * `form-action` действует и на переадресацию после отправки формы: без адресов возврата клиентов
+ * Chrome молча блокирует переход на `megabrain://auth/callback` после входа.
+ */
+const csp = (formTargets: readonly string[] = []) =>
+  `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
 
-function page(reply: FastifyReply, status: number, body: string) {
+function page(
+  reply: FastifyReply,
+  status: number,
+  body: string,
+  formTargets: readonly string[] = [],
+) {
   return reply
     .status(status)
     .header('content-type', 'text/html; charset=utf-8')
-    .header('content-security-policy', CSP)
+    .header('content-security-policy', csp(formTargets))
     .header('cache-control', 'no-store')
     .header('x-frame-options', 'DENY')
     .send(
@@ -78,7 +87,12 @@ export class OAuthController {
     }
     // Локальная форма: без OIDC — для всех; с OIDC — только по явному `local=1`, и пускает лишь оператора.
     if (!this.sso.oidcEnabled || q.local === '1') {
-      return page(reply, 200, loginForm(await this.sso.startLocal(pending)));
+      return page(
+        reply,
+        200,
+        loginForm(await this.sso.startLocal(pending)),
+        this.sso.formActionSources(),
+      );
     }
     try {
       return reply.redirect(await this.sso.startOidc(pending), 302);
@@ -126,6 +140,7 @@ export class OAuthController {
         reply,
         401,
         loginForm(b.request ?? '', 'Неверный e-mail или пароль'),
+        this.sso.formActionSources(),
       );
     } catch (e) {
       if (e instanceof AuthorizeRequestError)

@@ -129,6 +129,18 @@ export class SsoService {
     return a.url;
   }
 
+  /** Источники CSP `form-action` для адресов возврата клиентов: схема для `megabrain://`, адрес для http(s). */
+  formActionSources(): string[] {
+    const out = new Set<string>();
+    for (const c of this.sso.clients) {
+      for (const u of c.redirectUris) {
+        const { protocol } = new URL(u);
+        out.add(protocol === 'http:' || protocol === 'https:' ? u : protocol);
+      }
+    }
+    return [...out];
+  }
+
   /** Запомнить запрос для локальной формы; возвращает её идентификатор. */
   async startLocal(pending: Pending): Promise<string> {
     const id = b64url(randomBytes(24));
@@ -179,7 +191,9 @@ export class SsoService {
   ): Promise<string | null> {
     const pending = await this.store.take<Pending>('local', id);
     if (!pending)
-      throw new AuthorizeRequestError('unknown or expired login request');
+      throw new AuthorizeRequestError(
+        'Запрос входа устарел или уже использован. Начните вход заново в приложении.',
+      );
     const user = await this.users.findOne({
       email: email.trim().toLowerCase(),
     });

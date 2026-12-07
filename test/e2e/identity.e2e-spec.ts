@@ -177,6 +177,16 @@ describe('группа 3: вход через OIDC, роли, обновлени
     });
   });
 
+  it('форма входа разрешает переадресацию на адрес возврата клиента (CSP form-action)', async () => {
+    const { challenge } = pkce();
+    const res = await fetch(
+      authorizeUrl(t, { challenge, state: 's', local: true }),
+    );
+    const policy = res.headers.get('content-security-policy') ?? '';
+    expect(policy).toMatch(/form-action 'self' megabrain:/);
+    expect(policy).not.toContain('*');
+  });
+
   describe('3.3 первый вход и роли по группам', () => {
     it('первый вход заводит пользователя с ролями по группам', async () => {
       const id = newIdentity(['authors', 'unknown-group']);
