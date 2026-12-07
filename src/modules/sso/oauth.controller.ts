@@ -10,7 +10,10 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Public } from '@utils/decorators/public-route.decorator';
+import { loginPageHtml } from './login-page';
 import {
   AuthorizeParams,
   AuthorizeRequestError,
@@ -31,7 +34,7 @@ const esc = (s: string) =>
  * Chrome молча блокирует переход на `megabrain://auth/callback` после входа.
  */
 const csp = (formTargets: readonly string[] = []) =>
-  `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
+  `default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
 
 function page(
   reply: FastifyReply,
@@ -45,31 +48,41 @@ function page(
     .header('content-security-policy', csp(formTargets))
     .header('cache-control', 'no-store')
     .header('x-frame-options', 'DENY')
-    .send(
-      `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>megabrain — вход</title>` +
-        `<style>body{font-family:system-ui,sans-serif;max-width:360px;margin:12vh auto;padding:0 16px}` +
-        `input,button{width:100%;padding:8px;margin:6px 0;box-sizing:border-box}.e{color:#b00}</style></head>` +
-        `<body>${body}</body></html>`,
-    );
+    .send(loginPageHtml(body));
 }
 
 function loginForm(id: string, error?: string) {
   return (
-    `<h1>megabrain</h1><p>Вход в организацию</p>` +
+    `<p class="r" style="--d:1.2s">Вход в организацию</p>` +
     (error ? `<p class="e">${esc(error)}</p>` : '') +
-    `<form method="post" action="/oauth/login">` +
+    `<form class="r" style="--d:1.35s" method="post" action="/oauth/login">` +
     `<input type="hidden" name="request" value="${esc(id)}">` +
-    `<input name="email" type="email" placeholder="E-mail" autocomplete="username" required>` +
-    `<input name="password" type="password" placeholder="Пароль" autocomplete="current-password" required>` +
+    `<div class="f"><input id="email" name="email" type="email" placeholder=" " autocomplete="username" required><label for="email">E-mail</label></div>` +
+    `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required><label for="password">Пароль</label></div>` +
     `<button type="submit">Войти</button></form>`
   );
 }
+
+/** Видео волны для надписи на странице входа. */
+const WAVE_FILE = join(__dirname, '..', '..', '..', 'assets', 'login-wave.mp4');
+let wave: Promise<Buffer> | undefined;
 
 /** OAuth-адреса cortex для клиентов: `/oauth/authorize`, `/oauth/callback`, `/oauth/login`, `/oauth/token`. */
 @ApiTags('OAuth')
 @Controller({ path: 'oauth', version: VERSION_NEUTRAL })
 export class OAuthController {
   constructor(private readonly sso: SsoService) {}
+
+  @Public()
+  @Get('assets/login-wave.mp4')
+  async wave(@Res() reply: FastifyReply) {
+    wave ??= readFile(WAVE_FILE);
+    return reply
+      .header('content-type', 'video/mp4')
+      .header('cache-control', 'public, max-age=86400')
+      .header('x-content-type-options', 'nosniff')
+      .send(await wave);
+  }
 
   @Public()
   @Get('authorize')
