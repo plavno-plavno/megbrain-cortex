@@ -1,3 +1,4 @@
+import { PLACEHOLDER_EMAIL_DOMAIN } from '@modules/profile/contacts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -81,7 +82,7 @@ export class UserProvisioning {
 
       if (!user) {
         user = m.create(User, {
-          email: email ?? `${id.sub}@sso.invalid`,
+          email: email ?? `${id.sub}${PLACEHOLDER_EMAIL_DOMAIN}`,
           provider: AuthProvidersEnum.oidc,
           ssoSubject: id.sub,
           firstName: (id.given_name as string) ?? (id.name as string) ?? null,

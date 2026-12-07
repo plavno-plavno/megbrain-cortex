@@ -15,10 +15,11 @@ import { User } from '@usersModule/entities/user.entity';
 import { parseUserRef } from '@utils/ids/external-id';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
-import { ContactsError, validateContacts } from './contacts';
+import { ContactsError, notificationEmail, validateContacts } from './contacts';
 
 const view = (u: Pick<User, 'email' | 'phone' | 'notificationChannel'>) => ({
-  email: u.email,
+  /** null — адреса нет: без номера WhatsApp уведомления приходят только в клиент. */
+  email: notificationEmail(u.email),
   phone: u.phone ?? null,
   channel: u.notificationChannel ?? 'email',
   /** Явный признак доступности WhatsApp (сценарий «Номер не задан»). */
@@ -82,10 +83,16 @@ export class InternalContactsController {
     const id = parseUserRef(userId);
     const u = id ? await this.ds.getRepository(User).findOneBy({ id }) : null;
     if (!u) throw new InternalError(404, 'not_found', 'user not found');
+    const email = notificationEmail(u.email);
     return {
-      email: u.email,
+      email,
       phone: u.phone ?? null,
-      preferredChannel: u.phone ? u.notificationChannel : 'email',
+      // Без номера и без e-mail внешнего канала нет: core оставляет уведомление в клиенте.
+      preferredChannel: u.phone
+        ? u.notificationChannel
+        : email
+          ? ('email' as const)
+          : null,
     };
   }
 }

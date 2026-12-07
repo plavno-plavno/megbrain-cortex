@@ -383,6 +383,27 @@ describe('группа 3: вход через OIDC, роли, обновлени
       ).token;
     });
 
+    it('IdP не передал e-mail и номера нет — внешнего канала нет, уведомления только в клиенте', async () => {
+      const { email: _omit, ...noEmail } = newIdentity();
+      void _omit;
+      idp.login(noEmail);
+      const r = await ssoLogin(t);
+      expect(r.status).toBe(200);
+      const auth = { type: 'bearer' } as const;
+      const me = await request(t.url)
+        .get('/api/v1/me/notifications')
+        .auth(r.body.access_token, auth);
+      expect(me.body).toMatchObject({ email: null, phone: null });
+      const c = await request(t.url)
+        .get(`/internal/v1/users/${r.body.user.id}/contacts`)
+        .auth(account, auth);
+      expect(c.body).toEqual({
+        email: null,
+        phone: null,
+        preferredChannel: null,
+      });
+    });
+
     it('пользователь задаёт номер и канал; core получает их по внутреннему API', async () => {
       idp.login(newIdentity());
       const r = await ssoLogin(t);

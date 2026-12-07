@@ -16,7 +16,8 @@ import jwt from 'jsonwebtoken';
 /** Пользователь тестового провайдера: утверждения ID-токена. */
 export interface IdpUser {
   sub: string;
-  email: string;
+  /** Без e-mail — провайдер не передаёт адрес (сценарий «Нет ни e-mail, ни WhatsApp»). */
+  email?: string;
   given_name?: string;
   family_name?: string;
   groups?: string[];

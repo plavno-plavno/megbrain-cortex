@@ -2,6 +2,16 @@ export type Channel = 'email' | 'whatsapp';
 
 export const E164 = /^\+[1-9]\d{6,14}$/;
 
+/** Домен заглушки, которую ставит вход через SSO, если IdP не передал e-mail. */
+export const PLACEHOLDER_EMAIL_DOMAIN = '@sso.invalid';
+
+/**
+ * Настоящий адрес для уведомлений или `null`, если его нет (заглушка SSO). Без адреса и без номера
+ * уведомления остаются только в клиенте megabrain (спека core `notifications`).
+ */
+export const notificationEmail = (email: string | null | undefined) =>
+  email && !email.endsWith(PLACEHOLDER_EMAIL_DOMAIN) ? email : null;
+
 export class ContactsError extends Error {
   constructor(
     readonly code: 'invalid_phone' | 'invalid_channel',
