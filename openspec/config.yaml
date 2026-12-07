@@ -1,4 +1,4 @@
-schema: spec-driven
+schema: megabrain
 
 context: |
   megabrain-cortex — управляющий контур megabrain2: пользователи, роли и права, каталог агентов,
