@@ -34,10 +34,20 @@ export class RolesSeedService {
       where: { isDefault: true },
       select: { id: true },
     });
+    // База, засеянная до cortex, несёт роль nova `normal` — это сотрудник: переименовать, сохранив связи.
+    const legacy = await this.repository.findOne({ where: { name: 'normal' } });
+    if (
+      legacy &&
+      !(await this.repository.findOne({ where: { name: 'employee' } }))
+    ) {
+      const employee = TYPICAL_ROLES.find((r) => r.name === 'employee');
+      await this.repository.update(
+        { id: legacy.id },
+        { name: 'employee', description: 'Сотрудник', ...employee?.device },
+      );
+    }
     for (const r of TYPICAL_ROLES) {
-      const exists = await this.repository.findOne({
-        where: [{ id: r.id }, { name: r.name }],
-      });
+      const exists = await this.repository.findOne({ where: { name: r.name } });
       if (exists) continue;
       const admin = r.admin.includes('*')
         ? await this.permissionRepository.find({
@@ -52,7 +62,6 @@ export class RolesSeedService {
           : [];
       await this.repository.save(
         this.repository.create({
-          id: r.id,
           name: r.name,
           description: r.description,
           ...r.device,

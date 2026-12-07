@@ -7,7 +7,6 @@
  * созданных этим запуском. `superuser` — оператор платформы, получает все права.
  */
 export interface TypicalRole {
-  id: number;
   name: string;
   description: string;
   admin: readonly string[];
@@ -28,21 +27,18 @@ export const SUPERUSER_ROLE = {
 
 export const TYPICAL_ROLES: readonly TypicalRole[] = [
   {
-    id: 2,
     name: 'employee',
     description: 'Сотрудник',
     admin: [],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
-    id: 3,
     name: 'agent-author',
     description: 'Автор агентов',
     admin: ['admin:agents:read', 'admin:agents:upload', 'admin:agents:publish'],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
-    id: 4,
     name: 'unit-head',
     description: 'Руководитель подразделения',
     admin: [
@@ -54,14 +50,12 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
-    id: 5,
     name: 'client-admin',
     description: 'Администратор клиента',
     admin: ['*'],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
-    id: 6,
     name: 'security-officer',
     description: 'Офицер безопасности',
     admin: [
