@@ -45,7 +45,9 @@ export class UsersService extends ServiceAbstract<User> {
 
   /** Пользователь всегда принадлежит организации установки (design, решение 1а). */
   async create(dto: DeepPartial<User>): Promise<User> {
-    const organization = await installationOrganization(this.repository.manager);
+    const organization = await installationOrganization(
+      this.repository.manager,
+    );
     return super.create({ ...dto, organization });
   }
 

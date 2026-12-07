@@ -80,7 +80,6 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
   })
   status?: Status;
 
-
   hash?: string | null;
 
   @IsOptional()

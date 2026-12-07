@@ -19,7 +19,9 @@ export class DepartmentService extends ServiceAbstract<Department> {
 
   /** Подразделение всегда принадлежит организации установки; выбрать другую в запросе нельзя. */
   async create(dto: DeepPartial<Department>): Promise<Department> {
-    const organization = await installationOrganization(this.repository.manager);
+    const organization = await installationOrganization(
+      this.repository.manager,
+    );
     return super.create({ ...dto, organization });
   }
 }
