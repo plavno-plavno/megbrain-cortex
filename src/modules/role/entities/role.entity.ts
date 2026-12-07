@@ -38,6 +38,13 @@ export class RoleEntity extends EntityHelper {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   uploadFileTypes: string[];
 
+  /**
+   * Права по умолчанию, которые сид типовых ролей уже выдал этой роли. Новые права (маршрут появился в
+   * следующей версии) сид досыпает, а снятое администратором не возвращает.
+   */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  seededPermissions: string[];
+
   @ManyToMany(() => PermissionEntity, (permission) => permission.role)
   @JoinTable({
     name: 'role_permission',

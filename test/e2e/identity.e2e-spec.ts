@@ -261,6 +261,21 @@ describe('группа 3: вход через OIDC, роли, обновлени
         expect(names).toContain(n);
       }
     });
+
+    it('офицер безопасности не может загружать и публиковать версии агентов', async () => {
+      // Маршрут загрузки появится в группе 6 (6.4); здесь — состав прав роли по умолчанию.
+      const officer = await t.app
+        .get(DataSource)
+        .getRepository(RoleEntity)
+        .findOneOrFail({
+          where: { name: 'security-officer' },
+          relations: { permission: true },
+        });
+      const granted = officer.permission.map((p) => p.description);
+      expect(granted).not.toContain('admin:agents:upload');
+      expect(granted).not.toContain('admin:agents:publish');
+      expect(granted).toContain('admin:devices:revoke');
+    });
   });
 
   describe('3.5 админ-API под admin:*', () => {

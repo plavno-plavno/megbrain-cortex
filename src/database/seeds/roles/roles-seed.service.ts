@@ -29,10 +29,10 @@ export class RolesSeedService {
       { reload: false },
     );
 
-    // Типовые роли: только на чистой базе (существующую роль администратор мог изменить).
+    // Типовые роли: на чистой базе создаются с правами по умолчанию; в существующих сид досыпает только права,
+    // которых раньше не выдавал (новые маршруты), и не возвращает снятые администратором.
     const defaults = await this.permissionRepository.find({
       where: { isDefault: true },
-      select: { id: true },
     });
     // База, засеянная до cortex, несёт роль nova `normal` — это сотрудник: переименовать, сохранив связи.
     const legacy = await this.repository.findOne({ where: { name: 'normal' } });
@@ -47,27 +47,45 @@ export class RolesSeedService {
       );
     }
     for (const r of TYPICAL_ROLES) {
-      const exists = await this.repository.findOne({ where: { name: r.name } });
-      if (exists) continue;
       const admin = r.admin.includes('*')
         ? await this.permissionRepository.find({
             where: { description: Like('admin:%') },
-            select: { id: true },
           })
         : r.admin.length
           ? await this.permissionRepository.find({
               where: { description: In([...r.admin]) },
-              select: { id: true },
             })
           : [];
-      await this.repository.save(
-        this.repository.create({
-          name: r.name,
-          description: r.description,
-          ...r.device,
-          permission: [...defaults, ...admin],
-        }),
-      );
+      const wanted = [...defaults, ...admin];
+      const exists = await this.repository.findOne({
+        where: { name: r.name },
+        relations: { permission: true },
+      });
+      if (!exists) {
+        await this.repository.save(
+          this.repository.create({
+            name: r.name,
+            description: r.description,
+            ...r.device,
+            permission: wanted,
+            seededPermissions: wanted.map((p) => p.description),
+          }),
+        );
+        continue;
+      }
+      const seeded = new Set(exists.seededPermissions ?? []);
+      const fresh = wanted.filter((p) => !seeded.has(p.description));
+      if (fresh.length === 0) continue;
+      const have = new Set(exists.permission.map((p) => p.id));
+      exists.permission = [
+        ...exists.permission,
+        ...fresh.filter((p) => !have.has(p.id)),
+      ];
+      exists.seededPermissions = [
+        ...seeded,
+        ...fresh.map((p) => p.description),
+      ];
+      await this.repository.save(exists);
     }
     await this.repository.query(
       `SELECT setval(pg_get_serial_sequence('role','id'), GREATEST((SELECT MAX(id) FROM role), 1))`,

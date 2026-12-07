@@ -22,7 +22,9 @@ export default async function globalSetup(): Promise<void> {
   await ctx.close();
 
   // Номера пользователей начинаются заново: ключи Redis по номеру пользователя от прошлого прогона мешали бы.
-  const redis = process.env.REDIS_HOST ? new Redis(process.env.REDIS_HOST) : new Redis();
+  const redis = process.env.REDIS_HOST
+    ? new Redis(process.env.REDIS_HOST)
+    : new Redis();
   for (const pattern of ['phone-verification*', 'notification-test:*']) {
     const keys = await redis.keys(pattern);
     if (keys.length) await redis.del(...keys);
