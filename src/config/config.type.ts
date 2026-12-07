@@ -168,6 +168,7 @@ export type AllConfigType = {
   stripe: StripeConfig;
   cortex: CortexConfig;
   sso: import('./sso.config').SsoConfig;
+  mailbox: import('./mailbox.config').MailboxConfig;
 };
 
 /** Настройки установки cortex. */

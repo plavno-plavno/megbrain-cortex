@@ -401,6 +401,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
         email: null,
         phone: null,
         preferredChannel: null,
+        mailbox: null,
       });
     });
 
@@ -424,12 +425,35 @@ describe('группа 3: вход через OIDC, роли, обновлени
         email: r.body.user.email,
         phone: null,
         preferredChannel: 'email',
+        mailbox: null,
       });
 
-      const put = await request(t.url)
+      // Номер — только через подтверждение кодом (change notification-setup-wizard).
+      const direct = await request(t.url)
         .put('/api/v1/me/notifications')
         .auth(r.body.access_token, auth)
         .send({ phone: '+375291234567', channel: 'whatsapp' });
+      expect(direct.status).toBe(422);
+      expect(direct.body.code).toBe('phone_requires_verification');
+      const v = await request(t.url)
+        .post('/api/v1/me/phone/verification')
+        .auth(r.body.access_token, auth)
+        .send({ phone: '+375291234567' });
+      expect(v.status).toBe(201);
+      const code = await request(t.url)
+        .get(
+          `/internal/v1/users/${r.body.user.id}/phone-verifications/${v.body.verificationId}`,
+        )
+        .auth(account, auth);
+      await request(t.url)
+        .post('/api/v1/me/phone/verification/confirm')
+        .auth(r.body.access_token, auth)
+        .send({ verificationId: v.body.verificationId, code: code.body.code })
+        .expect(200);
+      const put = await request(t.url)
+        .put('/api/v1/me/notifications')
+        .auth(r.body.access_token, auth)
+        .send({ channel: 'whatsapp' });
       expect(put.status).toBe(200);
       expect(put.body).toMatchObject({
         phone: '+375291234567',
@@ -443,6 +467,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
         email: r.body.user.email,
         phone: '+375291234567',
         preferredChannel: 'whatsapp',
+        mailbox: null,
       });
       // Контакты не попадают в токены.
       const ref = await tokenRequest(t, {
@@ -462,9 +487,9 @@ describe('группа 3: вход через OIDC, роли, обновлени
       idp.login(newIdentity());
       const r = await ssoLogin(t);
       const put = await request(t.url)
-        .put('/api/v1/me/notifications')
+        .post('/api/v1/me/phone/verification')
         .auth(r.body.access_token, { type: 'bearer' })
-        .send({ phone: '8029123', channel: 'whatsapp' });
+        .send({ phone: '8029123' });
       expect(put.status).toBe(422);
       expect(put.body.code).toBe('invalid_phone');
     });

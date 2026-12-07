@@ -20,7 +20,7 @@ import {
   SsoService,
 } from './sso.service';
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
     (c) =>
@@ -36,7 +36,7 @@ const esc = (s: string) =>
 const csp = (formTargets: readonly string[] = []) =>
   `default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
 
-function page(
+export function page(
   reply: FastifyReply,
   status: number,
   body: string,

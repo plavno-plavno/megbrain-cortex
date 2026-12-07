@@ -1,15 +1,15 @@
 ## 1. cortex: подключение почты
 
-- [ ] 1.1 Настройки OAuth Google и Microsoft, тестовый провайдер почты для тестов и стенда. Проверка: без настроек провайдер не предлагается
-- [ ] 1.2 Сущность и миграция `mail_account` (пользователь, провайдер, адрес, состояние, ссылка на секрет), refresh-токен в vault. Проверка: токена нет в БД
-- [ ] 1.3 `POST /api/v1/me/mailbox/{provider}/start` → адрес входа; `GET /oauth/mailbox/{provider}/callback` → обмен кода, сохранение, страница «Готово» в стиле страницы входа; `DELETE /api/v1/me/mailbox`. Проверка: e2e-тесты сценариев «Подключение Gmail», «Провайдер не настроен», «Пользователь отказал в доступе»
-- [ ] 1.4 `GET /internal/v1/users/{id}/mailbox-token` с обновлением токена и переходом в «требуется повторный вход». Проверка: e2e-тесты требования «Токен ящика для megabrain-core» и сценария «Доступ отозван у провайдера»
-- [ ] 1.5 Профиль: `GET /api/v1/me/notifications` отдаёт ящик, подтверждённость номера и доступных провайдеров; контакты для core — ящик. Проверка: e2e-тесты
+- [x] 1.1 Настройки OAuth Google и Microsoft, тестовый провайдер почты для тестов и стенда. Проверка: без настроек провайдер не предлагается
+- [x] 1.2 Сущность и миграция `mail_account` (пользователь, провайдер, адрес, состояние, ссылка на секрет), refresh-токен в vault. Проверка: токена нет в БД
+- [x] 1.3 `POST /api/v1/me/mailbox/{provider}/start` → адрес входа; `GET /oauth/mailbox/{provider}/callback` → обмен кода, сохранение, страница «Готово» в стиле страницы входа; `DELETE /api/v1/me/mailbox`. Проверка: e2e-тесты сценариев «Подключение Gmail», «Провайдер не настроен», «Пользователь отказал в доступе»
+- [x] 1.4 `GET /internal/v1/users/{id}/mailbox-token` с обновлением токена и переходом в «требуется повторный вход». Проверка: e2e-тесты требования «Токен ящика для megabrain-core» и сценария «Доступ отозван у провайдера»
+- [x] 1.5 Профиль: `GET /api/v1/me/notifications` отдаёт ящик, подтверждённость номера и доступных провайдеров; контакты для core — ящик. Проверка: e2e-тесты
 
 ## 2. cortex: подтверждение номера
 
-- [ ] 2.1 `POST /api/v1/me/phone/verification`, `POST …/confirm`, событие `user.phone_verification_requested`, `GET /internal/v1/users/{id}/phone-verifications/{vid}`; `PUT /me/notifications` больше не принимает номер. Проверка: e2e-тесты требования «Подтверждение номера WhatsApp»
-- [ ] 2.2 `POST /api/v1/me/notifications/test` — событие пробного уведомления. Проверка: событие в outbox
+- [x] 2.1 `POST /api/v1/me/phone/verification`, `POST …/confirm`, событие `user.phone_verification_requested`, `GET /internal/v1/users/{id}/phone-verifications/{vid}`; `PUT /me/notifications` больше не принимает номер. Проверка: e2e-тесты требования «Подтверждение номера WhatsApp»
+- [x] 2.2 `POST /api/v1/me/notifications/test` — событие пробного уведомления. Проверка: событие в outbox
 
 ## 3. megabrain-core
 

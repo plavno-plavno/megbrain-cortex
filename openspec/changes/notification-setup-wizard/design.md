@@ -33,3 +33,14 @@ Refresh-токен хранится в vault (OpenBao, KV `megabrain/mail/{userI
 - Область Gmail `gmail.send` — чувствительная: без проверки приложения Google вход доступен только тестовым пользователям проекта Google Cloud.
 - Письмо самому себе может попасть в «Промоакции»/«Другие» — мастер подсказывает, как пометить отправителя.
 - Код WhatsApp в продакшене требует утверждённого шаблона категории «аутентификация».
+
+## Настройки установки
+
+| Переменная | Назначение |
+|---|---|
+| `CORTEX_VAULT_ADDR`, `CORTEX_VAULT_TOKEN`, `CORTEX_VAULT_MOUNT` (по умолчанию `secret`) | хранилище refresh-токенов; без него подключение почты недоступно |
+| `CORTEX_GOOGLE_CLIENT_ID`, `CORTEX_GOOGLE_CLIENT_SECRET` | приложение Google Cloud (Gmail API); адрес возврата `{CORTEX_PUBLIC_URL}/oauth/mailbox/google/callback` |
+| `CORTEX_MICROSOFT_CLIENT_ID`, `CORTEX_MICROSOFT_CLIENT_SECRET`, `CORTEX_MICROSOFT_AUTHORITY` (по умолчанию `…/common`) | приложение Microsoft Entra (Graph `Mail.Send`); адрес возврата `{CORTEX_PUBLIC_URL}/oauth/mailbox/microsoft/callback` |
+| `CORTEX_GOOGLE_AUTHORIZE_URL`, `CORTEX_GOOGLE_TOKEN_URL` | только для тестов и стенда: тестовый провайдер вместо Google |
+
+Секреты приложений хранятся только в окружении установки, в репозиторий не попадают.

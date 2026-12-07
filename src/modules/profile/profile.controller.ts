@@ -1,30 +1,49 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpException,
+  Inject,
   Param,
+  Post,
   Put,
   Request,
   VERSION_NEUTRAL,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InjectDataSource } from '@nestjs/typeorm';
+import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import { User } from '@usersModule/entities/user.entity';
-import { parseUserRef } from '@utils/ids/external-id';
+import { parseUserRef, userRef } from '@utils/ids/external-id';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
+import { MailboxService } from '@modules/mailbox/mailbox.service';
+import { OutboxService } from '@modules/outbox/outbox.service';
+import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { ContactsError, notificationEmail, validateContacts } from './contacts';
+import { NotificationSettingsService } from './notification-settings.service';
+import {
+  PhoneVerificationService,
+  VerificationError,
+} from './phone-verification.service';
 
-const view = (u: Pick<User, 'email' | 'phone' | 'notificationChannel'>) => ({
-  /** null — адреса нет: без номера WhatsApp уведомления приходят только в клиент. */
-  email: notificationEmail(u.email),
-  phone: u.phone ?? null,
-  channel: u.notificationChannel ?? 'email',
-  /** Явный признак доступности WhatsApp (сценарий «Номер не задан»). */
-  whatsappAvailable: !!u.phone,
-});
+const unprocessable = (e: unknown) => {
+  if (e instanceof ContactsError || e instanceof VerificationError)
+    return new HttpException(
+      {
+        code: e.code,
+        message: e.message,
+        ...(e instanceof VerificationError && e.attemptsLeft !== undefined
+          ? { attemptsLeft: e.attemptsLeft }
+          : {}),
+      },
+      e instanceof VerificationError && e.code === 'too_soon' ? 429 : 422,
+    );
+  return e;
+};
 
 /**
  * Контакты для уведомлений в своём профиле (задача 3.8). Меняет их только сам пользователь:
@@ -34,28 +53,45 @@ const view = (u: Pick<User, 'email' | 'phone' | 'notificationChannel'>) => ({
 @ApiTags('Profile')
 @Controller({ path: 'me/notifications', version: '1' })
 export class MyNotificationsController {
-  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly settings: NotificationSettingsService,
+    private readonly outbox: OutboxService,
+    private readonly policy: PolicyVersionService,
+    @Inject('RedisClient') private readonly redis: Redis,
+  ) {}
 
   @Get()
   async get(@Request() req: { user: User }) {
-    const u = await this.ds
-      .getRepository(User)
-      .findOneByOrFail({ id: req.user.id });
-    return view(u);
+    return this.settings.view(req.user.id);
   }
 
+  /** Канал и удаление номера. Новый номер сохраняется только через подтверждение кодом. */
   @Put()
   async put(
     @Request() req: { user: User },
     @Body() body: Record<string, unknown>,
   ) {
+    const u = await this.ds
+      .getRepository(User)
+      .findOneByOrFail({ id: req.user.id });
     let c: ReturnType<typeof validateContacts>;
     try {
-      c = validateContacts(body ?? {});
+      c = validateContacts({
+        phone: body?.phone === undefined ? u.phone : body.phone,
+        channel: body?.channel,
+      });
     } catch (e) {
-      if (e instanceof ContactsError)
-        throw new HttpException({ code: e.code, message: e.message }, 422);
-      throw e;
+      throw unprocessable(e);
+    }
+    if (c.phone !== null && c.phone !== u.phone) {
+      throw new HttpException(
+        {
+          code: 'phone_requires_verification',
+          message: 'a new phone number must be confirmed with a code',
+        },
+        422,
+      );
     }
     await this.ds
       .getRepository(User)
@@ -63,11 +99,91 @@ export class MyNotificationsController {
         { id: req.user.id },
         { phone: c.phone, notificationChannel: c.channel },
       );
-    return view({
-      email: req.user.email,
-      phone: c.phone,
-      notificationChannel: c.channel,
+    return this.settings.view(req.user.id);
+  }
+
+  /** Пробное уведомление по настроенному каналу: не чаще раза в 30 секунд. */
+  @Post('test')
+  @HttpCode(202)
+  async test(@Request() req: { user: User }) {
+    const ok = await this.redis.set(
+      `notification-test:${req.user.id}`,
+      '1',
+      'EX',
+      30,
+      'NX',
+    );
+    if (ok !== 'OK')
+      throw new HttpException(
+        {
+          code: 'too_soon',
+          message: 'wait before sending another test notification',
+        },
+        429,
+      );
+    await this.ds.transaction(async (m) => {
+      await this.outbox.enqueue(m, {
+        type: 'user.test_notification_requested',
+        pv: await this.policy.current(m),
+        userId: userRef(req.user.id),
+      });
     });
+    return { queued: true };
+  }
+}
+
+/** Подтверждение номера WhatsApp кодом. */
+@ApiBearerAuth()
+@ApiTags('Profile')
+@Controller({ path: 'me/phone', version: '1' })
+export class MyPhoneController {
+  constructor(
+    private readonly verification: PhoneVerificationService,
+    private readonly settings: NotificationSettingsService,
+    @InjectDataSource() private readonly ds: DataSource,
+  ) {}
+
+  @Post('verification')
+  @HttpCode(201)
+  async start(
+    @Request() req: { user: User },
+    @Body() body: { phone?: unknown },
+  ) {
+    try {
+      return await this.verification.start(req.user.id, body?.phone);
+    } catch (e) {
+      throw unprocessable(e);
+    }
+  }
+
+  @Post('verification/confirm')
+  @HttpCode(200)
+  async confirm(
+    @Request() req: { user: User },
+    @Body() body: { verificationId?: unknown; code?: unknown },
+  ) {
+    try {
+      await this.verification.confirm(
+        req.user.id,
+        body?.verificationId,
+        body?.code,
+      );
+    } catch (e) {
+      throw unprocessable(e);
+    }
+    return this.settings.view(req.user.id);
+  }
+
+  /** Удалить номер: канал возвращается на почту. */
+  @Delete()
+  async remove(@Request() req: { user: User }) {
+    await this.ds
+      .getRepository(User)
+      .update(
+        { id: req.user.id },
+        { phone: null, notificationChannel: 'email' },
+      );
+    return this.settings.view(req.user.id);
   }
 }
 
@@ -75,7 +191,31 @@ export class MyNotificationsController {
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/users', version: VERSION_NEUTRAL })
 export class InternalContactsController {
-  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly mailbox: MailboxService,
+    private readonly verification: PhoneVerificationService,
+  ) {}
+
+  /** Номер и код подтверждения для отправки в WhatsApp. */
+  @Get(':userId/phone-verifications/:verificationId')
+  @Internal('internal:runtime')
+  async phoneVerification(
+    @Param('userId') userId: string,
+    @Param('verificationId') verificationId: string,
+  ) {
+    const id = parseUserRef(userId);
+    const v = id
+      ? await this.verification.forDelivery(id, verificationId)
+      : null;
+    if (!v)
+      throw new InternalError(
+        404,
+        'not_found',
+        'verification not found or expired',
+      );
+    return v;
+  }
 
   @Get(':userId/contacts')
   @Internal('internal:runtime')
@@ -84,7 +224,11 @@ export class InternalContactsController {
     const u = id ? await this.ds.getRepository(User).findOneBy({ id }) : null;
     if (!u) throw new InternalError(404, 'not_found', 'user not found');
     const email = notificationEmail(u.email);
+    const box = await this.mailbox.account(u.id);
     return {
+      mailbox: box
+        ? { provider: box.provider, address: box.address, state: box.state }
+        : null,
       email,
       phone: u.phone ?? null,
       // Без номера и без e-mail внешнего канала нет: core оставляет уведомление в клиенте.

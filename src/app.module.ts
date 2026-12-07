@@ -11,6 +11,8 @@ import mailConfig from '@config/mail.config';
 import redisConfig from '@config/redis.config';
 import cortexConfig from '@config/cortex.config';
 import ssoConfig from '@config/sso.config';
+import mailboxConfig from '@config/mailbox.config';
+import { MailboxModule } from '@modules/mailbox/mailbox.module';
 import path from 'path';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -82,6 +84,7 @@ export const ModulesRunning = [
         mailConfig,
         cortexConfig,
         ssoConfig,
+        mailboxConfig,
       ],
       envFilePath: ['.env'],
     }),

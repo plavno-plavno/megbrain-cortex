@@ -20,5 +20,6 @@ import { UserProvisioning } from './user-provisioning';
   ],
   controllers: [OAuthController],
   providers: [SsoService, OidcClient, OAuthStore, UserProvisioning],
+  exports: [OAuthStore],
 })
 export class SsoModule {}
