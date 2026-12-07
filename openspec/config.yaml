@@ -18,7 +18,7 @@ context: |
   инструмента и не исполняет циклы агентов.
   Артефакты пишутся на русском; ключевые слова формата OpenSpec (Requirement, Scenario,
   SHALL/MUST, WHEN/THEN/AND) остаются на английском.
-  Стек админ-интерфейса (решение заказчика): Next.js + shadcn/ui + Tailwind CSS v4, шаблон dashboard; сам интерфейс — этап 2.
+  Стек админ-интерфейса (решение заказчика): Next.js + shadcn/ui + Tailwind CSS v4, шаблон dashboard; минимальный интерфейс (capability admin-console) входит в этап 1.
 
 rules:
   specs:
