@@ -33,6 +33,9 @@
     "noFallthroughCasesInSwitch": false,
     "esModuleInterop": true,
     "paths": {
+      "@megabrain/contracts": ["node_modules/@megabrain/contracts/dist/index"],
+      "@megabrain/contracts/cortex": ["node_modules/@megabrain/contracts/dist/cortex"],
+      "@megabrain/contracts/cortex-contract": ["node_modules/@megabrain/contracts/dist/cortex-contract"],
       "@formsModule/*": ["src/modules/forms/*"],
       "@forgotModule/*": ["src/modules/forgot/*"],
       "@addressModule/*": ["src/modules/address/*"],

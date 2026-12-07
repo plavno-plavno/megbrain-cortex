@@ -6,13 +6,15 @@ import { User } from '@usersModule/entities/user.entity';
 const buildUser = (roleName: string, permissionDescriptions: string[]): User =>
   ({
     id: 1,
-    role: {
-      id: 2,
-      name: roleName,
-      permission: permissionDescriptions.map((description) => ({
-        description,
-      })),
-    },
+    roles: [
+      {
+        id: 2,
+        name: roleName,
+        permission: permissionDescriptions.map((description) => ({
+          description,
+        })),
+      },
+    ],
   }) as unknown as User;
 
 const buildContext = (

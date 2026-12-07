@@ -166,6 +166,23 @@ export type AllConfigType = {
   redis: RedisConfig;
   paysystem: PaySystemConfig;
   stripe: StripeConfig;
+  cortex: CortexConfig;
+};
+
+/** Настройки установки cortex. */
+export type CortexConfig = {
+  /** Клиент установки (`tenant`): один на установку, подставляется в токены и события. */
+  tenant: string;
+  /** `iss` выдаваемых токенов. */
+  issuer: string;
+  /** Срок жизни сессионного токена, секунды (по умолчанию 1 час). */
+  sessionTokenTtlSec: number;
+  /** Срок жизни токена полномочий, секунды (по умолчанию 5 минут). */
+  capabilityTokenTtlSec: number;
+  /** Порог размера набора прав в токене, байты; выше — хэш (по умолчанию 8 КБ). */
+  toolsHashThresholdBytes: number;
+  /** Ключ шифрования закрытых ключей подписи в базе (32 байта, base64). */
+  keyEncryptionKey: string;
 };
 
 export interface GrafanaConfig {

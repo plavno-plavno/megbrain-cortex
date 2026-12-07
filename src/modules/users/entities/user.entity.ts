@@ -10,7 +10,6 @@ import {
   UpdateDateColumn,
   BeforeInsert,
   BeforeUpdate,
-  JoinColumn,
   ManyToMany,
   JoinTable,
 } from 'typeorm';
@@ -108,9 +107,14 @@ export class User extends EntityHelper {
   @DeleteDateColumn()
   deletedAt: Date;
 
-  @ManyToOne(() => RoleEntity, { eager: true, cascade: true })
-  @JoinColumn()
-  role: RoleEntity;
+  /** Роли пользователя (design, решение 1б): права — объединение прав всех ролей. */
+  @ManyToMany(() => RoleEntity, { eager: true })
+  @JoinTable({
+    name: 'user_role',
+    joinColumn: { name: 'userId', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'roleId', referencedColumnName: 'id' },
+  })
+  roles: RoleEntity[];
 
   @Column({
     nullable: true,

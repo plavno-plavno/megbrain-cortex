@@ -84,8 +84,7 @@ export class TwofaController {
       });
       const { token, refreshToken, tokenExpires } =
         await this.authService.getTokensData({
-          id: request.user.id,
-          role: user.role,
+          user,
           sessionId: session.id,
           isTwoFAAuthenticated: true,
         });
@@ -117,8 +116,8 @@ export class TwofaController {
     @Request() request: any,
   ): Promise<void> {
     const user = await this.usersService.findOne({ id: request.user.id }, [
-      'role',
-      'role.permission',
+      'roles',
+      'roles.permission',
     ]);
     if (user) {
       let qrDataUri: string | undefined;

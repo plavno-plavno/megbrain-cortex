@@ -1,10 +1,16 @@
 import { Test } from '@nestjs/testing';
+import { AppModule } from '../../src/app.module';
+import { configureApp } from '../../src/bootstrap';
+import { DataSource } from 'typeorm';
+import { RoleEntity } from '../../src/modules/role/entities/role.entity';
+import { PermissionEntity } from '../../src/modules/permission/entities/permission.entity';
+import { User } from '../../src/modules/users/entities/user.entity';
+import { StatusEnum } from '../../src/modules/statuses/statuses.enum';
+import request from 'supertest';
 import {
   FastifyAdapter,
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import { AppModule } from '../../src/app.module';
-import { configureApp } from '../../src/bootstrap';
 
 export interface TestApp {
   readonly app: NestFastifyApplication;
@@ -36,3 +42,81 @@ export const OPERATOR = {
   email: () => process.env.CORTEX_OPERATOR_EMAIL as string,
   password: () => process.env.CORTEX_OPERATOR_PASSWORD as string,
 };
+
+let seq = 0;
+export const unique = (p: string) =>
+  `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+
+/** Роль с правами nova `@Permission` (по имени права, колонка `description`). */
+export async function createRole(
+  t: TestApp,
+  novaPermissions: string[] = [],
+  name = unique('role'),
+): Promise<RoleEntity> {
+  const ds = t.app.get(DataSource);
+  const perms = novaPermissions.length
+    ? await ds
+        .getRepository(PermissionEntity)
+        .createQueryBuilder('p')
+        .where('p.description IN (:...d)', { d: novaPermissions })
+        .getMany()
+    : [];
+  if (perms.length !== novaPermissions.length) {
+    throw new Error(`unknown nova permissions: ${novaPermissions.join(', ')}`);
+  }
+  return ds.getRepository(RoleEntity).save({
+    name,
+    description: name,
+    permission: perms,
+  });
+}
+
+/** Пользователь с паролем и ролями; `id` можно задать (фикстуры контракта: `user:42`). */
+export async function createUser(
+  t: TestApp,
+  opts: {
+    roles?: RoleEntity[];
+    email?: string;
+    password?: string;
+    id?: number;
+    active?: boolean;
+  } = {},
+): Promise<{ user: User; email: string; password: string }> {
+  const ds = t.app.get(DataSource);
+  const email = opts.email ?? `${unique('u')}@acme.local`;
+  const password = opts.password ?? 'pw-' + unique('p');
+  const repo = ds.getRepository(User);
+  const user = await repo.save(
+    repo.create({
+      ...(opts.id ? { id: opts.id } : {}),
+      email,
+      password,
+      firstName: 'Test',
+      lastName: 'User',
+      roles: opts.roles ?? [],
+      status: {
+        id: opts.active === false ? StatusEnum.inactive : StatusEnum.active,
+      },
+    }),
+  );
+  return { user, email, password };
+}
+
+/** Вход по паролю: токены nova-ответа. */
+export async function login(
+  t: TestApp,
+  email: string,
+  password: string,
+): Promise<{ token: string; refreshToken: string }> {
+  const res = await request(t.url)
+    .post('/api/v1/auth/email/login')
+    .send({ email, password });
+  if (res.status !== 200) {
+    throw new Error(`login ${res.status}: ${JSON.stringify(res.body)}`);
+  }
+  return res.body;
+}
+
+/** Claims без проверки подписи (для чтения в тестах). */
+export const claimsOf = (token: string): Record<string, any> =>
+  JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));

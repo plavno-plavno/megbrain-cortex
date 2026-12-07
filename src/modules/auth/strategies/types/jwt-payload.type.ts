@@ -1,9 +1,4 @@
-import { Session } from 'src/modules/session/entities/session.entity';
-import { User } from '@usersModule/entities/user.entity';
+import type { CortexSessionClaims } from '@modules/auth/session-token.service';
 
-export type JwtPayloadType = Pick<User, 'id' | 'role'> & {
-  sessionId: Session['id'];
-  iat: number;
-  exp: number;
-  isTwoFAAuthenticated?: boolean;
-};
+/** Проверенный сессионный токен cortex. */
+export type JwtPayloadType = CortexSessionClaims;

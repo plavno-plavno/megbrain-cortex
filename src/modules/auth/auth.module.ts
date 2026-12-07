@@ -1,3 +1,4 @@
+import { SessionTokenService } from './session-token.service';
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -32,7 +33,8 @@ import { JwtTwoFactorStrategy } from './strategies/jwt-two-factor.strategy';
     JwtRefreshStrategy,
     AnonymousStrategy,
     JwtTwoFactorStrategy,
+    SessionTokenService,
   ],
-  exports: [AuthService],
+  exports: [AuthService, SessionTokenService],
 })
 export class AuthModule {}

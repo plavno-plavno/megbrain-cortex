@@ -16,4 +16,5 @@ export class OrganizationsService extends ServiceAbstract<Organization> {
     this.logger.setContext('OrganizationsService');
     this.defaultRelations = ['departments'];
   }
+
 }

@@ -46,7 +46,7 @@ export class UserSeedService {
         email,
         password,
         ...(org ? { organization: { id: org.id } } : {}),
-        role: { id: RoleEnum.admin },
+        roles: [{ id: RoleEnum.admin }],
         status: { id: StatusEnum.active },
       }),
     );

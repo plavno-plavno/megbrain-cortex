@@ -9,6 +9,7 @@ import authConfig from '@config/auth.config';
 import appConfig from '@config/app.config';
 import mailConfig from '@config/mail.config';
 import redisConfig from '@config/redis.config';
+import cortexConfig from '@config/cortex.config';
 import path from 'path';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -29,6 +30,10 @@ import { TwofaModule } from '@modules/twofa/twofa.module';
 import { RolesModule } from '@modules/role/roles.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { RedisModule } from '@infraRedis/redis.module';
+import { PolicyModule } from '@modules/policy/policy.module';
+import { KeysModule } from '@modules/keys/keys.module';
+import { AuthzModule } from '@modules/authz/authz.module';
+import { TechnicalAccountsModule } from '@modules/technical-accounts/technical-accounts.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
 /** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
@@ -48,13 +53,24 @@ export const ModulesRunning = [
   RolesModule,
   EventEmitterModule,
   DepartmentsModule,
+  PolicyModule,
+  KeysModule,
+  AuthzModule,
+  TechnicalAccountsModule,
 ];
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [databaseConfig, authConfig, appConfig, redisConfig, mailConfig],
+      load: [
+        databaseConfig,
+        authConfig,
+        appConfig,
+        redisConfig,
+        mailConfig,
+        cortexConfig,
+      ],
       envFilePath: ['.env'],
     }),
     TypeOrmModule.forRootAsync({

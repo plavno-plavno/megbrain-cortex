@@ -8,7 +8,7 @@ module.exports = {
   testRegex: '.*\\.e2e-spec\\.ts$',
   setupFiles: ['<rootDir>/test/setup/env.ts'],
   globalSetup: '<rootDir>/test/setup/global-setup.ts',
-  transformIgnorePatterns: ['/node_modules/(?!.*(uuid|path-to-regexp)/)'],
+  transformIgnorePatterns: ['/node_modules/(?!.*(uuid|path-to-regexp|jose)/)'],
   maxWorkers: 1,
   testTimeout: 30000,
 };

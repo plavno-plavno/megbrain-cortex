@@ -7,12 +7,12 @@ import {
   IsOptional,
   Validate,
   ValidateNested,
+  IsArray,
 } from 'class-validator';
 import { Status } from 'src/modules/statuses/entities/status.entity';
 import { IsNotExist } from '@utils/validators/is-not-exists.validator';
 import { IsExist } from '@utils/validators/is-exists.validator';
 import { lowerCaseTransformer } from '@utils/transformers/lower-case.transformer';
-import { Organization } from '../../organizations/entities/organization.entity';
 import { IdDto } from '@utils/dto/IdDto';
 import { RoleEntity } from '@modules/role/entities/role.entity';
 import { Department } from '@departmentsModule/entities/department.entity';
@@ -59,12 +59,15 @@ export class CreateUserDto {
   // Optional, as the type says. Without @IsOptional an absent field reaches
   // IsExist as undefined and fails as a blank id, so the create is rejected
   // with roleNotExists even though no role was named.
-  @ApiPropertyOptional({ type: RoleEntity })
+  /** Роли пользователя (несколько, design, решение 1б). */
+  @ApiPropertyOptional({ type: [RoleEntity] })
   @IsOptional()
+  @IsArray()
   @Validate(IsExist, ['RoleEntity', 'id'], {
+    each: true,
     message: 'roleNotExists',
   })
-  role?: RoleEntity;
+  roles?: RoleEntity[];
 
   @ApiProperty({ type: Status })
   @Validate(IsExist, ['Status', 'id'], {
@@ -76,12 +79,6 @@ export class CreateUserDto {
   status?: Status;
 
   // Optional for the same reason as role above.
-  @ApiPropertyOptional({ type: Organization })
-  @IsOptional()
-  @Validate(IsExist, ['Organization', 'id'], {
-    message: 'organizationNotExists',
-  })
-  organization?: Organization;
 
   hash?: string | null;
 

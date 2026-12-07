@@ -6,4 +6,7 @@ process.env.DATABASE_NAME = process.env.DATABASE_TEST_NAME ?? 'cortex_test';
 process.env.CORTEX_OPERATOR_EMAIL ??= 'operator@megabrain.local';
 process.env.CORTEX_OPERATOR_PASSWORD ??= 'operator-e2e-password';
 process.env.CORTEX_TENANT ??= 'acme';
+process.env.CORTEX_KEY_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString(
+  'base64',
+);
 process.env.NODE_ENV ??= 'test';

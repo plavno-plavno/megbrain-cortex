@@ -46,18 +46,6 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
   }
 
   @Permission({
-    name: 'Get departments by organization id',
-    description: 'Retrieve departments by organization ID',
-    resource: 'departments',
-    isDefault: true,
-  })
-  @Get('byOrganization/:id')
-  @HttpCode(HttpStatus.OK)
-  async find(@Param('id') id: number): Promise<NullableType<Department[]>> {
-    return await this.departmentsService.findMany({ organization: { id } });
-  }
-
-  @Permission({
     name: 'Get particular department by id',
     description: 'Retrieve specific department by ID',
     resource: 'departments',

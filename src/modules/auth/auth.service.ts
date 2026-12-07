@@ -28,8 +28,7 @@ import { AllConfigType } from 'src/config/config.type';
 import { SessionService } from 'src/modules/session/session.service';
 import { JwtRefreshPayloadType } from './strategies/types/jwt-refresh-payload.type';
 import { Session } from 'src/modules/session/entities/session.entity';
-import { RoleEntity } from '@modules/role/entities/role.entity';
-import { RoleEnum } from '@modules/role/roles.enum';
+import { SessionTokenService } from './session-token.service';
 import { RedisRepository } from '@infraRedis/repository/redis.repository';
 import { AuthLoginOtpDto } from './dto/auth-login-otp.dto';
 
@@ -46,6 +45,7 @@ export class AuthService {
     private readonly mailService: MailService,
     private readonly configService: ConfigService<AllConfigType>,
     private readonly redisRepository: RedisRepository,
+    private readonly sessionTokens: SessionTokenService,
   ) {}
 
   /**
@@ -103,8 +103,7 @@ export class AuthService {
 
     const session = await this.sessionService.create({ user });
     const { token, refreshToken, tokenExpires } = await this.getTokensData({
-      id: user.id,
-      role: user.role,
+      user,
       sessionId: session.id,
     });
 
@@ -263,8 +262,7 @@ export class AuthService {
 
     const session = await this.sessionService.create({ user });
     const { token, refreshToken, tokenExpires } = await this.getTokensData({
-      id: user.id,
-      role: user.role,
+      user,
       sessionId: session.id,
     });
 
@@ -381,9 +379,9 @@ export class AuthService {
     }
 
     const { token, refreshToken, tokenExpires } = await this.getTokensData({
-      id: session.user.id,
-      role: session.user.role,
+      user: session.user,
       sessionId: session.id,
+      isTwoFAAuthenticated: session.isTwoFAAuthenticated,
     });
 
     return { token, refreshToken, tokenExpires };
@@ -411,29 +409,19 @@ export class AuthService {
    * @returns An object containing the tokens and expiration time.
    */
   async getTokensData(data: {
-    id: User['id'];
-    role: User['role'];
+    user: Pick<User, 'id' | 'roles'>;
     sessionId: Session['id'];
     isTwoFAAuthenticated?: boolean;
+    deviceId?: string | null;
   }): Promise<{ token: string; refreshToken: string; tokenExpires: number }> {
-    const tokenExpiresIn = this.configService.getOrThrow('auth.expires', {
-      infer: true,
-    }) as string;
-    const tokenExpires = Date.now() + (ms as any)(tokenExpiresIn);
-
-    const [token, refreshToken] = await Promise.all([
-      this.jwtService.signAsync(
-        {
-          id: data.id,
-          role: data.role,
-          sessionId: data.sessionId,
-          isTwoFAAuthenticated: data.isTwoFAAuthenticated ?? false,
-        },
-        {
-          secret: this.configService.getOrThrow('auth.secret', { infer: true }),
-          expiresIn: tokenExpiresIn,
-        },
-      ),
+    const [{ token, tokenExpires }, refreshToken] = await Promise.all([
+      this.sessionTokens.issue({
+        user: data.user,
+        sessionId: data.sessionId,
+        deviceId: data.deviceId,
+        twofa: data.isTwoFAAuthenticated,
+      }),
+      // Токен обновления остаётся внутренним токеном cortex (HS256): его проверяет только cortex.
       this.jwtService.signAsync(
         { sessionId: data.sessionId },
         {

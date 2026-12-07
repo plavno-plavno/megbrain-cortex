@@ -24,7 +24,7 @@ module.exports = {
   },
   // node_modules is not transformed by default, but `uuid` (v13) ships ESM only
   // and is imported by src — let ts-jest transpile it instead of choking on it.
-  transformIgnorePatterns: ['/node_modules/(?!(uuid)/)'],
+  transformIgnorePatterns: ['/node_modules/(?!.*(uuid|path-to-regexp|jose)/)'],
   collectCoverageFrom: ['src/**/*.(t|j)s'],
   coverageDirectory: '<rootDir>/coverage',
   testEnvironment: 'node',

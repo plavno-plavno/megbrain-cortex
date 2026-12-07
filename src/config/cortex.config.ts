@@ -1,0 +1,62 @@
+import { registerAs } from '@nestjs/config';
+import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import validateConfig from 'src/utils/validate-config';
+import { CortexConfig } from './config.type';
+
+class EnvironmentVariablesValidator {
+  /** Решение 1а: клиент установки — настройка, а не значение из запроса. */
+  @IsString()
+  @Matches(/^[a-z0-9][a-z0-9-]*$/)
+  CORTEX_TENANT: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_ISSUER: string;
+
+  @IsOptional()
+  @Matches(/^\d+$/)
+  CORTEX_SESSION_TOKEN_TTL_SEC: string;
+
+  @IsOptional()
+  @Matches(/^\d+$/)
+  CORTEX_CAPABILITY_TOKEN_TTL_SEC: string;
+
+  @IsOptional()
+  @Matches(/^\d+$/)
+  CORTEX_TOOLS_HASH_THRESHOLD_BYTES: string;
+
+  @IsString()
+  @IsNotEmpty()
+  CORTEX_KEY_ENCRYPTION_KEY: string;
+}
+
+const int = (v: string | undefined, d: number) =>
+  v === undefined || v === '' ? d : parseInt(v, 10);
+
+export default registerAs<CortexConfig>('cortex', () => {
+  validateConfig(process.env, EnvironmentVariablesValidator);
+  const kek = Buffer.from(
+    process.env.CORTEX_KEY_ENCRYPTION_KEY ?? '',
+    'base64',
+  );
+  if (kek.length !== 32) {
+    throw new Error('CORTEX_KEY_ENCRYPTION_KEY must be 32 bytes in base64');
+  }
+  return {
+    tenant: process.env.CORTEX_TENANT as string,
+    issuer:
+      process.env.CORTEX_ISSUER ||
+      process.env.BACKEND_DOMAIN ||
+      'https://cortex.megabrain.local',
+    sessionTokenTtlSec: int(process.env.CORTEX_SESSION_TOKEN_TTL_SEC, 3600),
+    capabilityTokenTtlSec: int(
+      process.env.CORTEX_CAPABILITY_TOKEN_TTL_SEC,
+      300,
+    ),
+    toolsHashThresholdBytes: int(
+      process.env.CORTEX_TOOLS_HASH_THRESHOLD_BYTES,
+      8192,
+    ),
+    keyEncryptionKey: process.env.CORTEX_KEY_ENCRYPTION_KEY as string,
+  };
+});

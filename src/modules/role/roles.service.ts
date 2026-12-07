@@ -71,7 +71,7 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
    */
   private async countRoleHolders(id: number) {
     const manager = this.repository.manager;
-    const users = await manager.count(User, { where: { role: { id } } });
+    const users = await manager.count(User, { where: { roles: { id } } });
     return { users, total: users };
   }
 
@@ -99,15 +99,11 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
       });
     }
 
-    // Only soft-deleted users can still be attached at this point. Their rows
-    // are not counted as holders but would still trip the foreign key, so the
-    // link is cleared as part of the same operation.
-    await this.repository.manager
-      .createQueryBuilder()
-      .update(User)
-      .set({ role: null })
-      .where('"roleId" = :id', { id })
-      .execute();
+    // Мягко удалённые пользователи не считаются держателями, но их связь с ролью удаляется вместе с ролью.
+    await this.repository.manager.query(
+      'DELETE FROM user_role WHERE "roleId" = $1',
+      [id],
+    );
 
     const deleteResult = await this.repository.delete(id);
     return { amountDeleted: deleteResult.affected || 0 };

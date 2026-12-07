@@ -5,6 +5,8 @@ import crypto from 'crypto';
 import { ServiceAbstract } from '@utils/abstracts/serviceAbstract';
 import { DeepPartial, Repository } from 'typeorm';
 import { ModuleRef } from '@nestjs/core';
+import { installationOrganization } from '@modules/organizations/installation-organization';
+import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { IPaginationOptions } from '@utils/types/pagination-options';
 import { randomStringGenerator } from '@nestjs/common/utils/random-string-generator.util';
 import { MailService } from '@modules/mail/mail.service';
@@ -21,9 +23,30 @@ export class UsersService extends ServiceAbstract<User> {
     private mailService: MailService,
     private forgotService: ForgotService,
     protected moduleRef: ModuleRef,
+    private readonly policy: PolicyVersionService,
   ) {
     super(moduleRef);
     this.logger.setContext('UsersService');
+  }
+
+  /**
+   * Изменение пользователя. Смена ролей или статуса меняет права, поэтому версия политики растёт
+   * в той же транзакции (design, решение 5; задача 2.7).
+   */
+  async update(id: User['id'], payload: DeepPartial<User>): Promise<User> {
+    const changesPolicy = 'roles' in payload || 'status' in payload;
+    if (!changesPolicy) return super.update(id, payload);
+    return this.repository.manager.transaction(async (m) => {
+      const saved = await m.save(User, m.create(User, { id, ...payload }));
+      await this.policy.bump(m);
+      return saved;
+    });
+  }
+
+  /** Пользователь всегда принадлежит организации установки (design, решение 1а). */
+  async create(dto: DeepPartial<User>): Promise<User> {
+    const organization = await installationOrganization(this.repository.manager);
+    return super.create({ ...dto, organization });
   }
 
   async findUserByEmail(email: string) {

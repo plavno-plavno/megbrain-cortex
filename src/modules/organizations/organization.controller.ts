@@ -32,23 +32,13 @@ import { Permission } from '@utils/decorators/permission.decorator';
   path: 'organizations',
   version: '1',
 })
+/**
+ * Организация — справочник с одной записью, самим клиентом установки (design, решение 1а). Создаётся сидом;
+ * создавать и удалять организации через API нельзя.
+ */
 export class OrganizationController extends ControllerBase<OrganizationsService> {
   constructor(private readonly organizationsService: OrganizationsService) {
     super(organizationsService);
-  }
-
-  @Permission({
-    name: 'Store new organizations',
-    description: 'Create new organizations',
-    resource: 'organizations',
-  })
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  @ApiCreatedResponse({ type: Organization })
-  create(
-    @Body() createOrganizationDto: CreateOrganizationDto,
-  ): Promise<Organization> {
-    return this.organizationsService.create(createOrganizationDto);
   }
 
   @Permission({
@@ -93,16 +83,5 @@ export class OrganizationController extends ControllerBase<OrganizationsService>
     @Body() createOrganizationDto: UpdateOrganizationDto,
   ): Promise<Organization> {
     return this.organizationsService.update(id, createOrganizationDto);
-  }
-
-  @Permission({
-    name: 'Delete organizations by id',
-    description: 'Remove organization from the system',
-    resource: 'organizations',
-  })
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id') id: number): Promise<Organization> {
-    return this.organizationsService.delete(id);
   }
 }

@@ -2,7 +2,7 @@ import { PartialType } from '@nestjs/swagger';
 import { CreateUserDto } from './create-user.dto';
 
 import { Transform, Type } from 'class-transformer';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDate,
   IsEmail,
@@ -10,12 +10,12 @@ import {
   IsOptional,
   MinLength,
   Validate,
+  IsArray,
 } from 'class-validator';
 import { Status } from 'src/modules/statuses/entities/status.entity';
 import { IsNotExist } from '@utils/validators/is-not-exists.validator';
 import { IsExist } from '@utils/validators/is-exists.validator';
 import { lowerCaseTransformer } from '@utils/transformers/lower-case.transformer';
-import { Organization } from '../../organizations/entities/organization.entity';
 import { RoleEntity } from '@modules/role/entities/role.entity';
 import { Department } from '@departmentsModule/entities/department.entity';
 
@@ -63,12 +63,15 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
   })
   department?: Department | null;
 
-  @ApiProperty({ type: RoleEntity })
+  /** Роли пользователя (несколько, design, решение 1б). */
+  @ApiPropertyOptional({ type: [RoleEntity] })
   @IsOptional()
+  @IsArray()
   @Validate(IsExist, ['RoleEntity', 'id'], {
+    each: true,
     message: 'roleNotExists',
   })
-  role?: RoleEntity;
+  roles?: RoleEntity[];
 
   @ApiProperty({ type: Status })
   @IsOptional()
@@ -77,11 +80,6 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
   })
   status?: Status;
 
-  @ApiProperty({ type: Organization })
-  @Validate(IsExist, ['Organization', 'id'], {
-    message: 'organizationNotExists',
-  })
-  organization?: Organization;
 
   hash?: string | null;
 

@@ -7,15 +7,17 @@ const buildUser = (
 ): User =>
   ({
     id: 1,
-    role: roleName
-      ? {
-          id: 2,
-          name: roleName,
-          permission: permissionDescriptions?.map((description) => ({
-            description,
-          })),
-        }
-      : undefined,
+    roles: roleName
+      ? [
+          {
+            id: 2,
+            name: roleName,
+            permission: permissionDescriptions?.map((description) => ({
+              description,
+            })),
+          },
+        ]
+      : [],
   }) as unknown as User;
 
 describe('hasPermission', () => {
@@ -51,5 +53,18 @@ describe('hasPermission', () => {
   it('refuses a user without a role, and an absent user', () => {
     expect(hasPermission(buildUser(null), 'anything')).toBe(false);
     expect(hasPermission(undefined, 'anything')).toBe(false);
+  });
+
+  it('объединяет права нескольких ролей', () => {
+    const user = {
+      id: 1,
+      roles: [
+        { id: 2, name: 'a', permission: [{ description: 'A' }] },
+        { id: 3, name: 'b', permission: [{ description: 'B' }] },
+      ],
+    } as unknown as User;
+    expect(hasPermission(user, 'A')).toBe(true);
+    expect(hasPermission(user, 'B')).toBe(true);
+    expect(hasPermission(user, 'C')).toBe(false);
   });
 });
