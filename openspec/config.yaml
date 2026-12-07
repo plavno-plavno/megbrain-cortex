@@ -6,7 +6,7 @@ context: |
   Основа — существующий проект nova (репозиторий plavno-plavno/p.nova, ветка main; NestJS 11,
   Fastify, TypeORM, Postgres/MySQL). Сверка выполнена, факты и расхождения с концептом — в разделе
   «Сверка с nova» design.md change stage-1-first-launch: в nova есть пользователи, сессии, роли и
-  права на маршруты, организации и подразделения; нет OIDC, изоляции по клиентам, прав с ресурсами,
+  права на маршруты, организации и подразделения; нет OIDC, прав с ресурсами,
   асимметричных ключей, vault, Temporal и Kafka.
   Источник требований: docs/concept/megabrain-cortex-concept.md (основной) и
   docs/concept/megabrain2-concept.md (исполняющий контур). Этапы — раздел 14 основного концепта.
