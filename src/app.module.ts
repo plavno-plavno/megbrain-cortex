@@ -42,6 +42,7 @@ import { AuditModule } from '@modules/audit/audit.module';
 import { DevicesModule } from '@modules/devices/devices.module';
 import { SsoModule } from '@modules/sso/sso.module';
 import { ProfileModule } from '@modules/profile/profile.module';
+import { ToolsModule } from '@modules/tools/tools.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
 /** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
@@ -70,6 +71,7 @@ export const ModulesRunning = [
   DevicesModule,
   SsoModule,
   ProfileModule,
+  ToolsModule,
 ];
 
 @Module({
