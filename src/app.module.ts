@@ -1,0 +1,105 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import JwtTwoFactorGuard from '@utils/guards/common/jwt-two-factor.guard';
+import { PermissionGuard } from '@utils/guards/common/permission.guard';
+import { UsersModule } from '@modules/users/users.module';
+import { AuthModule } from '@modules/auth/auth.module';
+import databaseConfig from '@config/database.config';
+import authConfig from '@config/auth.config';
+import appConfig from '@config/app.config';
+import mailConfig from '@config/mail.config';
+import redisConfig from '@config/redis.config';
+import path from 'path';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { I18nModule } from 'nestjs-i18n/dist/i18n.module';
+import { HeaderResolver } from 'nestjs-i18n';
+import { TypeOrmConfigService } from '@database/typeorm-config.service';
+import { MailModule } from '@modules/mail/mail.module';
+import { ForgotModule } from '@modules/forgot/forgot.module';
+import { LoggerModule } from '@logger/logger.module';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { AllConfigType } from '@config/config.type';
+import { SessionModule } from '@modules/session/session.module';
+import { MailerModule } from '@modules/mailer/mailer.module';
+import { OrganizationsModule } from '@modules/organizations/organization.module';
+import { DepartmentsModule } from '@modules/departments/department.module';
+import { PermissionsModule } from '@modules/permission/permissions.module';
+import { TwofaModule } from '@modules/twofa/twofa.module';
+import { RolesModule } from '@modules/role/roles.module';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { RedisModule } from '@infraRedis/redis.module';
+import { UtilServices } from '@utils/services/currentUser/utilServices.module';
+
+/** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
+export const ModulesRunning = [
+  UtilServices,
+  RedisModule,
+  UsersModule,
+  AuthModule,
+  ForgotModule,
+  SessionModule,
+  MailModule,
+  MailerModule,
+  LoggerModule,
+  OrganizationsModule,
+  PermissionsModule,
+  TwofaModule,
+  RolesModule,
+  EventEmitterModule,
+  DepartmentsModule,
+];
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [databaseConfig, authConfig, appConfig, redisConfig, mailConfig],
+      envFilePath: ['.env'],
+    }),
+    TypeOrmModule.forRootAsync({
+      useClass: TypeOrmConfigService,
+      dataSourceFactory: async (options: DataSourceOptions) => {
+        return new DataSource(options).initialize();
+      },
+    }),
+    I18nModule.forRootAsync({
+      useFactory: (configService: ConfigService<AllConfigType>) => ({
+        fallbackLanguage: configService.getOrThrow('app.fallbackLanguage', {
+          infer: true,
+        }),
+        loaderOptions: { path: path.join(__dirname, '/i18n/'), watch: true },
+      }),
+      resolvers: [
+        {
+          use: HeaderResolver,
+          useFactory: (configService: ConfigService<AllConfigType>) => {
+            return [
+              configService.get('app.headerLanguage', {
+                infer: true,
+              }),
+            ];
+          },
+          inject: [ConfigService],
+        },
+      ],
+      imports: [ConfigModule],
+      inject: [ConfigService],
+    }),
+    ...ModulesRunning,
+  ],
+  providers: [
+    // Global guards: every route requires a two-factor-aware JWT and, when
+    // @Permission metadata is declared, the matching role permission.
+    // Opt out per route or controller with @Public().
+    {
+      provide: APP_GUARD,
+      useClass: JwtTwoFactorGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: PermissionGuard,
+    },
+  ],
+})
+export class AppModule {}

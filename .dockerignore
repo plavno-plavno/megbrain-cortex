@@ -1,0 +1,8 @@
+/node_modules
+/.data
+/dist
+/files
+/infrastructure/docker/volumes
+# Frontend SDK + its docs — not part of the backend build/image.
+/client
+/fe_user_routines.md

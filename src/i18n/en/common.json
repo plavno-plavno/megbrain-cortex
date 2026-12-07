@@ -1,0 +1,8 @@
+{
+  "confirmEmail": "Confirm email",
+  "resetPassword": "Reset password",
+  "toggletwofa": "Toggle TwoFA",
+  "setPassword": "Set Password",
+  "accountRegistered": "Account registered",
+  "loginOtp": "Your login code"
+}

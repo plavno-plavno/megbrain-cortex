@@ -1,0 +1,146 @@
+import {
+  Column,
+  AfterLoad,
+  CreateDateColumn,
+  DeleteDateColumn,
+  Entity,
+  Index,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+  BeforeInsert,
+  BeforeUpdate,
+  JoinColumn,
+  ManyToMany,
+  JoinTable,
+} from 'typeorm';
+import { Exclude, Expose } from 'class-transformer';
+import bcrypt from 'bcryptjs';
+
+//entities
+import { Status } from 'src/modules/statuses/entities/status.entity';
+import { EntityHelper } from '@utils/entity-helper';
+import { Organization } from 'src/modules/organizations/entities/organization.entity';
+import { AuthProvidersEnum } from 'src/modules/auth/auth-providers.enum';
+import { RoleEntity } from '@modules/role/entities/role.entity';
+import { Department } from '@departmentsModule/entities/department.entity';
+@Entity()
+export class User extends EntityHelper {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: String, unique: true })
+  email: string;
+
+  @Column({ nullable: true })
+  @Exclude({ toPlainOnly: true })
+  password: string;
+
+  @Exclude({ toPlainOnly: true })
+  public previousPassword: string;
+
+  @AfterLoad()
+  public loadPreviousPassword(): void {
+    this.previousPassword = this.password;
+  }
+
+  @BeforeInsert()
+  @BeforeUpdate()
+  async setPassword() {
+    if (this.previousPassword !== this.password && this.password) {
+      const salt = await bcrypt.genSalt();
+      this.password = await bcrypt.hash(this.password, salt);
+    }
+  }
+
+  @Column({ default: AuthProvidersEnum.email })
+  @Expose({ groups: ['me', 'admin'] })
+  provider: string;
+
+  @Index()
+  @Column({ type: String, nullable: true })
+  @Expose({ groups: ['me', 'admin'] })
+  socialId: string | null;
+
+  @Index()
+  @Column({ type: String, nullable: true })
+  firstName: string | null;
+
+  @Index()
+  @Column({ type: String, nullable: true })
+  lastName: string | null;
+
+  @ManyToOne(() => Organization, {
+    eager: true,
+    onDelete: 'SET NULL',
+  })
+  organization: Organization;
+
+  @ManyToOne(() => Department, {
+    eager: true,
+    onDelete: 'SET NULL',
+  })
+  department?: Department | null;
+
+  @ManyToOne(() => Status, {
+    eager: true,
+    cascade: true,
+  })
+  status?: Status;
+
+  @Column({
+    type: 'date',
+    nullable: true,
+  })
+  dateBirth?: Date | null;
+
+  @Column({ type: String, nullable: true })
+  @Index()
+  @Exclude({ toPlainOnly: true })
+  hash: string | null;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+
+  @DeleteDateColumn()
+  deletedAt: Date;
+
+  @ManyToOne(() => RoleEntity, { eager: true, cascade: true })
+  @JoinColumn()
+  role: RoleEntity;
+
+  @Column({
+    nullable: true,
+  })
+  @Exclude({
+    toPlainOnly: true,
+  })
+  twoFASecret?: string;
+
+  @Exclude({
+    toPlainOnly: true,
+  })
+  @CreateDateColumn({
+    type: 'timestamp',
+  })
+  twoFAThrottleTime?: Date;
+
+  @Column({
+    default: false,
+  })
+  isTwoFAEnabled: boolean;
+
+  title: string;
+
+  @AfterLoad()
+  loadTitle() {
+    this.title = this.firstName + ' ' + this.lastName;
+  }
+
+  @Index()
+  @Column({ type: String, nullable: true })
+  directoryId: string | null;
+}

@@ -1,0 +1,78 @@
+{
+  "watchOptions": {
+    // Use native file system events for files and directories
+    "watchFile": "priorityPollingInterval",
+    "watchDirectory": "dynamicprioritypolling",
+    // Poll files for updates more frequently
+    // when they're updated a lot.
+    "fallbackPolling": "dynamicPriority",
+    // Don't coalesce watch notification
+    "synchronousWatchDirectory": true,
+    // Finally, two additional settings for reducing the amount of possible
+    // files to track  work from these directories
+    "excludeDirectories": ["**/node_modules", "dist"]
+  },
+  "compilerOptions": {
+    "module": "commonjs",
+    "declaration": true,
+    "resolveJsonModule": true,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2021",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "moduleResolution": "node",
+    "skipLibCheck": true,
+    "strictNullChecks": true,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false,
+    "esModuleInterop": true,
+    "paths": {
+      "@formsModule/*": ["src/modules/forms/*"],
+      "@forgotModule/*": ["src/modules/forgot/*"],
+      "@addressModule/*": ["src/modules/address/*"],
+      "@aiModule/*": ["src/modules/ai/*"],
+      "@authModule/*": ["src/modules/auth/*"],
+      "@calendarModule/*": ["src/modules/calendar/*"],
+      "@cartModule/*": ["src/modules/cart/*"],
+      "@categoryModule/*": ["src/modules/category/*"],
+      "@commentModule/*": ["src/modules/comment/*"],
+      "@config/*": ["src/config/*"],
+      "@custom/*": ["src/custom/*"],
+      "@currenciesModule/*": ["src/modules/currencies/*"],
+      "@database/*": ["src/database/*"],
+      "@departmentsModule/*": ["src/modules/departments/*"],
+      "@filesModule/*": ["src/modules/files/*"],
+      "@financeModule/*": ["src/modules/finance/*"],
+      "@infraRedis/*": ["src/infra/redis/*"],
+      "@interfaces/*": ["src/utils/interfaces/*"],
+      "@kanbanModule/*": ["src/modules/kanban/*"],
+      "@kanbanStatusModule/*": ["src/modules/kanban-status/*"],
+      "@logger/*": ["src/logger/*"],
+      "@modules/*": ["src/modules/*"],
+      "@organizationsModule/*": ["src/modules/organizations/*"],
+      "@orderModule/*": ["src/modules/order/*"],
+      "@plansModule/*": ["src/modules/plans/*"],
+      "@productsModule/*": ["src/modules/products/*"],
+      "@leadsModule/*": ["src/modules/leads/*"],
+      "@rolesModule/*": ["src/modules/role/*"],
+      "@subscriptionsModule/*": ["src/modules/subscriptions/*"],
+      "@taskModule/*": ["src/modules/task/*"],
+      "@usersModule/*": ["src/modules/users/*"],
+      "@utils/*": ["src/utils/*"],
+      "@vectorsModule/*": ["src/modules/vectors/*"],
+      "@widgetsModule/*": ["src/modules/widgets/*"],
+      "@aiLLMsModule/*": ["src/modules/ai-llms/*"],
+      "@warehousesModule/*": ["src/modules/warehouses/*"],
+      "@subscribeExportModule": ["src/modules/subscribe-export/*"],
+      "@paypalModule": ["src/modules/paypal/*"],
+      "@paymentsModule": ["src/modules/payments/*"],
+      "@aiChatHistoryModule/*": ["src/modules/ai-chat-history/*"]
+    }
+  }
+}

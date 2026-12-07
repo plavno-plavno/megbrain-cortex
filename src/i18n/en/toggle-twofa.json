@@ -1,0 +1,5 @@
+{
+  "text1": "This mail is sent because you requested to enable two factor authentication. To configure authentication via TOTP on multiple devices, during setup, scan the QR code using each device at the same time.",
+  "text2": "A time-based one-time password (TOTP) application automatically generates an authentication code that changes after a certain period of time. We recommend using cloud-based TOTP apps such as:",
+  "text3": "If you haven't requested the code please ignore the email."
+}

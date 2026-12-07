@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "comment": "rootDir is pinned to ./src so a stray .ts outside src/ (e.g. the frontend client/ SDK) cannot shift tsc's auto-computed rootDir and relocate the whole dist/ tree (dist/main.js -> dist/src/main.js), which breaks `node dist/main` and the migration data-source path.",
+  "compilerOptions": {
+    "rootDir": "./src"
+  },
+  "exclude": ["node_modules", "test", "dist", "client", "**/*spec.ts"]
+}
