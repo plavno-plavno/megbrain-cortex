@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -29,6 +30,7 @@ import { SessionService } from 'src/modules/session/session.service';
 import { JwtRefreshPayloadType } from './strategies/types/jwt-refresh-payload.type';
 import { Session } from 'src/modules/session/entities/session.entity';
 import { SessionTokenService } from './session-token.service';
+import { SUPERUSER_ROLE_NAME } from '@utils/has-permission';
 import { RedisRepository } from '@infraRedis/repository/redis.repository';
 import { AuthLoginOtpDto } from './dto/auth-login-otp.dto';
 
@@ -66,6 +68,8 @@ export class AuthService {
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
+
+    this.assertLocalLoginAllowed(user);
 
     if (user.provider !== AuthProvidersEnum.email) {
       throw new HttpException(
@@ -183,7 +187,7 @@ export class AuthService {
     const user = await this.usersService.findOne({ email });
 
     // No account enumeration: always return 200, only send when the user exists.
-    if (!user) {
+    if (!user || !this.localLoginAllowed(user)) {
       return;
     }
 
@@ -236,6 +240,7 @@ export class AuthService {
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
+    this.assertLocalLoginAllowed(user);
 
     if (user.provider !== AuthProvidersEnum.email) {
       throw new HttpException(
@@ -367,24 +372,89 @@ export class AuthService {
    * @returns An object containing the new tokens and expiration time.
    * @throws UnauthorizedException if the session is invalid.
    */
+  /**
+   * Локальный вход (пароль, код на почту) при настроенном OIDC клиента разрешён только оператору
+   * платформы — роли `superuser` (задача 3.2; design, решение 2а).
+   */
+  localLoginAllowed(user: User): boolean {
+    const sso = this.configService.get('sso', { infer: true });
+    if (!sso?.oidc) return true;
+    return (user.roles ?? []).some((r) => r.name === SUPERUSER_ROLE_NAME);
+  }
+
+  private assertLocalLoginAllowed(user: User): void {
+    if (this.localLoginAllowed(user)) return;
+    throw new HttpException(
+      {
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        errors: { email: 'localLoginDisabled' },
+      },
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
+
   async refreshToken(
     data: Pick<JwtRefreshPayloadType, 'sessionId'>,
   ): Promise<Omit<LoginResponseType, 'user'>> {
+    const r = await this.refreshSession(data.sessionId);
+    return {
+      token: r.token,
+      refreshToken: r.refreshToken,
+      tokenExpires: r.tokenExpires,
+    };
+  }
+
+  /**
+   * Обновление сессионного токена (identity-access, «Обновление сессионного токена»; задачи 3.7, 10.2):
+   * актуальные роли и версия политики; отказ, если сессия отозвана, пользователь отключён, устройство
+   * сессии отозвано или клиент назвал другое устройство.
+   */
+  async refreshSession(
+    sessionId: number,
+    deviceId?: string,
+  ): Promise<{
+    token: string;
+    refreshToken: string;
+    tokenExpires: number;
+    session: Session;
+  }> {
     const session = await this.sessionService.findOne({
-      where: { id: data.sessionId },
+      where: { id: sessionId },
     });
-
     if (!session) {
-      throw new UnauthorizedException();
+      throw new UnauthorizedException({
+        code: 'session_revoked',
+        message: 'session is no longer valid',
+      });
     }
-
-    const { token, refreshToken, tokenExpires } = await this.getTokensData({
-      user: session.user,
+    const user = await this.usersService.findOne({ id: session.user.id });
+    if (!user || user.status?.id !== StatusEnum.active) {
+      throw new UnauthorizedException({
+        code: 'user_disabled',
+        message: 'session is no longer valid',
+      });
+    }
+    const device = session.device ?? null;
+    if (deviceId !== undefined && device?.deviceId !== deviceId) {
+      throw new ForbiddenException({
+        code: 'device_mismatch',
+        message: 'device does not match the session',
+      });
+    }
+    if (device && device.status !== 'active') {
+      throw new ForbiddenException({
+        code: 'device_revoked',
+        message: 'device revoked',
+      });
+    }
+    const tokens = await this.getTokensData({
+      user,
       sessionId: session.id,
       isTwoFAAuthenticated: session.isTwoFAAuthenticated,
+      deviceId: device?.deviceId,
+      deviceRevokedAt: device?.revokedAt,
     });
-
-    return { token, refreshToken, tokenExpires };
+    return { ...tokens, session };
   }
 
   /**
@@ -413,6 +483,7 @@ export class AuthService {
     sessionId: Session['id'];
     isTwoFAAuthenticated?: boolean;
     deviceId?: string | null;
+    deviceRevokedAt?: Date | null;
   }): Promise<{ token: string; refreshToken: string; tokenExpires: number }> {
     const [{ token, tokenExpires }, refreshToken] = await Promise.all([
       this.sessionTokens.issue({
@@ -420,6 +491,7 @@ export class AuthService {
         sessionId: data.sessionId,
         deviceId: data.deviceId,
         twofa: data.isTwoFAAuthenticated,
+        revokedAt: data.deviceRevokedAt,
       }),
       // Токен обновления остаётся внутренним токеном cortex (HS256): его проверяет только cortex.
       this.jwtService.signAsync(

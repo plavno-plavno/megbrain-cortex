@@ -47,7 +47,7 @@ export class UsersController extends ControllerBase<UsersService> {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @Permission({
-    name: 'Store new user',
+    name: 'admin:users:create',
     description: 'Create a new user account',
     resource: 'user',
   })
@@ -71,7 +71,7 @@ export class UsersController extends ControllerBase<UsersService> {
   @ApiQuery({ name: 'limit', example: 10 })
   @ApiQuery({ name: 'order', required: false })
   @Permission({
-    name: 'View all user',
+    name: 'admin:users:read',
     description: 'View paginated list of all users',
     resource: 'user',
   })
@@ -89,7 +89,7 @@ export class UsersController extends ControllerBase<UsersService> {
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   @Permission({
-    name: 'Get user by id',
+    name: 'admin:users:read-one',
     description: 'Retrieve user information by ID',
     resource: 'user',
   })
@@ -105,7 +105,7 @@ export class UsersController extends ControllerBase<UsersService> {
   @UseInterceptors(new InjectUserRequestInterceptor())
   @UsePipes(StripRequestContextPipe)
   @Permission({
-    name: 'Update user by id',
+    name: 'admin:users:update',
     description: 'Update user account information',
     resource: 'user',
   })
@@ -119,7 +119,7 @@ export class UsersController extends ControllerBase<UsersService> {
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Permission({
-    name: 'Delete user by id',
+    name: 'admin:users:delete',
     description: 'Remove user account from system',
     resource: 'user',
   })

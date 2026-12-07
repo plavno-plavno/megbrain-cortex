@@ -147,4 +147,20 @@ export class User extends EntityHelper {
   @Index()
   @Column({ type: String, nullable: true })
   directoryId: string | null;
+
+  /** Идентификатор пользователя у OIDC-провайдера клиента (`sub`); по нему находится пользователь при входе. */
+  @Index({ unique: true })
+  @Column({ type: String, nullable: true })
+  @Exclude({ toPlainOnly: true })
+  ssoSubject: string | null;
+
+  /** Номер для уведомлений WhatsApp в формате E.164; задаёт только сам пользователь. */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  @Exclude({ toPlainOnly: true })
+  phone: string | null;
+
+  /** Предпочитаемый канал уведомлений: `email` или `whatsapp`. */
+  @Column({ type: 'varchar', length: 16, default: 'email' })
+  @Exclude({ toPlainOnly: true })
+  notificationChannel: 'email' | 'whatsapp';
 }

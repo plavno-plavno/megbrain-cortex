@@ -109,6 +109,18 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/departments/department.controller').then(
             (m) => m.DepartmentsController,
           ),
+        () =>
+          import('../modules/authz/authz.controller').then(
+            (m) => m.AuthzController,
+          ),
+        () =>
+          import('../modules/devices/devices.controller').then(
+            (m) => m.DevicesAdminController,
+          ),
+        () =>
+          import('../modules/audit/audit.controller').then(
+            (m) => m.AuditController,
+          ),
       ];
 
       // Load all controllers in parallel

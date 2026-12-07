@@ -10,6 +10,7 @@ import appConfig from '@config/app.config';
 import mailConfig from '@config/mail.config';
 import redisConfig from '@config/redis.config';
 import cortexConfig from '@config/cortex.config';
+import ssoConfig from '@config/sso.config';
 import path from 'path';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -34,6 +35,11 @@ import { PolicyModule } from '@modules/policy/policy.module';
 import { KeysModule } from '@modules/keys/keys.module';
 import { AuthzModule } from '@modules/authz/authz.module';
 import { TechnicalAccountsModule } from '@modules/technical-accounts/technical-accounts.module';
+import { OutboxModule } from '@modules/outbox/outbox.module';
+import { AuditModule } from '@modules/audit/audit.module';
+import { DevicesModule } from '@modules/devices/devices.module';
+import { SsoModule } from '@modules/sso/sso.module';
+import { ProfileModule } from '@modules/profile/profile.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
 /** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
@@ -57,6 +63,11 @@ export const ModulesRunning = [
   KeysModule,
   AuthzModule,
   TechnicalAccountsModule,
+  OutboxModule,
+  AuditModule,
+  DevicesModule,
+  SsoModule,
+  ProfileModule,
 ];
 
 @Module({
@@ -70,6 +81,7 @@ export const ModulesRunning = [
         redisConfig,
         mailConfig,
         cortexConfig,
+        ssoConfig,
       ],
       envFilePath: ['.env'],
     }),

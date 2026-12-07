@@ -1,7 +1,5 @@
+/** Способ входа пользователя: локальный (оператор платформы) или OIDC-провайдер клиента. */
 export enum AuthProvidersEnum {
   email = 'email',
-  facebook = 'facebook',
-  google = 'google',
-  twitter = 'twitter',
-  apple = 'apple',
+  oidc = 'oidc',
 }

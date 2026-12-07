@@ -26,6 +26,18 @@ export class RoleEntity extends EntityHelper {
   @Column('text')
   description: string;
 
+  /** Политика устройства (device-registry): можно ли открывать папки. */
+  @Column({ type: 'boolean', default: false })
+  allowRoots: boolean;
+
+  /** Разрешена ли запись (инструментов записи на этапе 1 нет, значение хранится и отдаётся). */
+  @Column({ type: 'boolean', default: false })
+  allowWrite: boolean;
+
+  /** Расширения файлов для отправки в пространство (без точки, нижний регистр); `*` — любые. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  uploadFileTypes: string[];
+
   @ManyToMany(() => PermissionEntity, (permission) => permission.role)
   @JoinTable({
     name: 'role_permission',

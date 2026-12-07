@@ -1,0 +1,334 @@
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import bcrypt from 'bcryptjs';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { AllConfigType } from '@config/config.type';
+import { OAuthClient } from '@config/sso.config';
+import { AuthService } from '@modules/auth/auth.service';
+import { SessionService } from '@modules/session/session.service';
+import { UsersService } from '@usersModule/users.service';
+import { StatusEnum } from '@modules/statuses/statuses.enum';
+import { DevicesService } from '@modules/devices/devices.service';
+import { userRef } from '@utils/ids/external-id';
+import { b64url, OidcClient, pkceChallenge } from './oidc-client';
+import { OAuthStore } from './oauth-store';
+import { UserDisabledError, UserProvisioning } from './user-provisioning';
+
+/** Ошибка OAuth в ответе `/oauth/token`: `error` по RFC 6749 и `code` для клиента. */
+export class OAuthError extends HttpException {
+  constructor(status: number, error: string, code: string, message: string) {
+    super({ error, code, message, error_description: message }, status);
+  }
+}
+
+/** Ошибка запроса авторизации до проверки `redirect_uri`: переадресовать клиента нельзя. */
+export class AuthorizeRequestError extends Error {}
+
+export interface AuthorizeParams {
+  response_type?: string;
+  client_id?: string;
+  redirect_uri?: string;
+  state?: string;
+  code_challenge?: string;
+  code_challenge_method?: string;
+}
+
+interface Pending {
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+  rpVerifier?: string;
+  nonce?: string;
+}
+
+interface IssuedCode {
+  userId: number;
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+}
+
+const PENDING_TTL = 600;
+const CODE_TTL = 60;
+const CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
+
+/**
+ * Вход сотрудника (identity-access; задачи 3.1–3.3). Для десктоп-клиента и консоли cortex —
+ * сервер авторизации (code + PKCE), перед OIDC-провайдером клиента — проверяющая сторона.
+ * Без настроенного OIDC — локальная форма входа (первичная настройка и стенд).
+ */
+@Injectable()
+export class SsoService {
+  private readonly log = new Logger('Sso');
+
+  constructor(
+    private readonly config: ConfigService<AllConfigType>,
+    private readonly oidc: OidcClient,
+    private readonly store: OAuthStore,
+    private readonly provisioning: UserProvisioning,
+    private readonly auth: AuthService,
+    private readonly sessions: SessionService,
+    private readonly users: UsersService,
+    private readonly devices: DevicesService,
+    private readonly jwt: JwtService,
+  ) {}
+
+  private get sso() {
+    return this.config.getOrThrow('sso', { infer: true });
+  }
+
+  get oidcEnabled(): boolean {
+    return !!this.sso.oidc;
+  }
+
+  private client(id: string | undefined): OAuthClient | undefined {
+    return this.sso.clients.find((c) => c.id === id);
+  }
+
+  /** Проверить запрос авторизации; ошибка до проверки `redirect_uri` — `AuthorizeRequestError`. */
+  validate(p: AuthorizeParams): Pending {
+    const client = this.client(p.client_id);
+    if (!client) throw new AuthorizeRequestError('unknown client_id');
+    if (!p.redirect_uri || !client.redirectUris.includes(p.redirect_uri)) {
+      throw new AuthorizeRequestError(
+        'redirect_uri is not registered for the client',
+      );
+    }
+    if (p.response_type !== 'code')
+      throw new AuthorizeRequestError('response_type must be code');
+    if (
+      p.code_challenge_method !== 'S256' ||
+      !p.code_challenge ||
+      !CHALLENGE.test(p.code_challenge)
+    ) {
+      throw new AuthorizeRequestError('PKCE S256 code_challenge is required');
+    }
+    if (!p.state || p.state.length > 512)
+      throw new AuthorizeRequestError('state is required');
+    return {
+      clientId: client.id,
+      redirectUri: p.redirect_uri,
+      state: p.state,
+      codeChallenge: p.code_challenge,
+    };
+  }
+
+  /** Начать вход у провайдера: адрес, на который переадресовать браузер. */
+  async startOidc(pending: Pending): Promise<string> {
+    const o = this.sso.oidc;
+    if (!o) throw new Error('OIDC is not configured');
+    const a = await this.oidc.authorizationUrl(o, this.callbackUrl());
+    await this.store.put(
+      'pending',
+      a.state,
+      { ...pending, rpVerifier: a.verifier, nonce: a.nonce },
+      PENDING_TTL,
+    );
+    return a.url;
+  }
+
+  /** Запомнить запрос для локальной формы; возвращает её идентификатор. */
+  async startLocal(pending: Pending): Promise<string> {
+    const id = b64url(randomBytes(24));
+    await this.store.put('local', id, pending, PENDING_TTL);
+    return id;
+  }
+
+  /**
+   * Возврат от провайдера. Любая ошибка провайдера или проверки ответа даёт клиенту `access_denied`
+   * без раскрытия причины (сценарий «Провайдер отклонил вход»); причина — только в журнале cortex.
+   */
+  async callback(q: {
+    code?: string;
+    state?: string;
+    error?: string;
+  }): Promise<string> {
+    const pending = q.state
+      ? await this.store.take<Pending>('pending', q.state)
+      : null;
+    if (!pending)
+      throw new AuthorizeRequestError('unknown or expired login request');
+    const o = this.sso.oidc;
+    try {
+      if (!o) throw new Error('OIDC is not configured');
+      if (q.error || !q.code)
+        throw new Error(`provider error: ${q.error ?? 'no code'}`);
+      const identity = await this.oidc.exchange(o, {
+        code: q.code,
+        redirectUri: this.callbackUrl(),
+        verifier: pending.rpVerifier as string,
+        nonce: pending.nonce as string,
+      });
+      const { user } = await this.provisioning.fromIdentity(identity);
+      return this.redirectWithCode(pending, user.id);
+    } catch (e) {
+      this.log.warn(`OIDC login rejected: ${(e as Error).message}`);
+      const desc =
+        e instanceof UserDisabledError ? 'user_disabled' : 'login failed';
+      return this.redirectWithError(pending, 'access_denied', desc);
+    }
+  }
+
+  /** Локальная форма: e-mail и пароль. `null` — неверные данные, форму показать снова. */
+  async localLogin(
+    id: string,
+    email: string,
+    password: string,
+  ): Promise<string | null> {
+    const pending = await this.store.take<Pending>('local', id);
+    if (!pending)
+      throw new AuthorizeRequestError('unknown or expired login request');
+    const user = await this.users.findOne({
+      email: email.trim().toLowerCase(),
+    });
+    const ok =
+      !!user?.password &&
+      (await bcrypt.compare(password, user.password)) &&
+      user.status?.id === StatusEnum.active &&
+      this.auth.localLoginAllowed(user);
+    if (!ok || !user) {
+      // Форма показывается снова с тем же запросом.
+      await this.store.put('local', id, pending, PENDING_TTL);
+      return null;
+    }
+    return this.redirectWithCode(pending, user.id);
+  }
+
+  /** `POST /oauth/token`. */
+  async token(body: Record<string, unknown>) {
+    const grant = body.grant_type;
+    if (grant === 'authorization_code') return this.exchangeCode(body);
+    if (grant === 'refresh_token') return this.refresh(body);
+    throw new OAuthError(
+      400,
+      'unsupported_grant_type',
+      'invalid_request',
+      'unsupported grant_type',
+    );
+  }
+
+  private async exchangeCode(b: Record<string, unknown>) {
+    const code = typeof b.code === 'string' ? b.code : '';
+    const issued = code
+      ? await this.store.take<IssuedCode>('code', code)
+      : null;
+    const bad = () =>
+      new OAuthError(
+        400,
+        'invalid_grant',
+        'invalid_grant',
+        'invalid authorization code',
+      );
+    if (!issued) throw bad();
+    if (
+      issued.clientId !== b.client_id ||
+      issued.redirectUri !== b.redirect_uri
+    )
+      throw bad();
+    const verifier = typeof b.code_verifier === 'string' ? b.code_verifier : '';
+    const expected = Buffer.from(issued.codeChallenge);
+    const actual = Buffer.from(verifier ? pkceChallenge(verifier) : '');
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
+      throw bad();
+
+    const user = await this.users.findOne({ id: issued.userId });
+    if (!user || user.status?.id !== StatusEnum.active) {
+      throw new OAuthError(
+        400,
+        'invalid_grant',
+        'user_disabled',
+        'user disabled',
+      );
+    }
+    const session = await this.sessions.create({ user });
+    const t = await this.auth.getTokensData({ user, sessionId: session.id });
+    return {
+      access_token: t.token,
+      token_type: 'Bearer',
+      refresh_token: t.refreshToken,
+      expires_in: Math.round((t.tokenExpires - Date.now()) / 1000),
+      user: {
+        id: userRef(user.id),
+        tenant: this.config.getOrThrow('cortex', { infer: true }).tenant,
+        email: user.email,
+      },
+    };
+  }
+
+  private async refresh(b: Record<string, unknown>) {
+    const raw = typeof b.refresh_token === 'string' ? b.refresh_token : '';
+    let sessionId: number;
+    try {
+      sessionId = (
+        await this.jwt.verifyAsync<{ sessionId: number }>(raw, {
+          secret: this.config.getOrThrow('auth.refreshSecret', { infer: true }),
+        })
+      ).sessionId;
+    } catch {
+      throw new OAuthError(
+        401,
+        'invalid_grant',
+        'session_revoked',
+        'invalid refresh token',
+      );
+    }
+    const deviceId = typeof b.device_id === 'string' ? b.device_id : undefined;
+    let r: Awaited<ReturnType<AuthService['refreshSession']>>;
+    try {
+      r = await this.auth.refreshSession(sessionId, deviceId);
+    } catch (e) {
+      if (e instanceof HttpException) {
+        const body = e.getResponse() as { code?: string; message?: string };
+        throw new OAuthError(
+          e.getStatus(),
+          'invalid_grant',
+          body.code ?? 'invalid_grant',
+          body.message ?? 'refresh rejected',
+        );
+      }
+      throw e;
+    }
+    const device = r.session.device;
+    if (device) await this.devices.touch([device.id]);
+    return {
+      access_token: r.token,
+      token_type: 'Bearer',
+      refresh_token: r.refreshToken,
+      expires_in: Math.round((r.tokenExpires - Date.now()) / 1000),
+      ...(device
+        ? { policy: await this.devices.policyFor(r.session.user.id) }
+        : {}),
+    };
+  }
+
+  private callbackUrl(): string {
+    return `${this.sso.publicUrl}/oauth/callback`;
+  }
+
+  private async redirectWithCode(p: Pending, userId: number): Promise<string> {
+    const code = b64url(randomBytes(32));
+    const issued: IssuedCode = {
+      userId,
+      clientId: p.clientId,
+      redirectUri: p.redirectUri,
+      codeChallenge: p.codeChallenge,
+    };
+    await this.store.put('code', code, issued, CODE_TTL);
+    return withQuery(p.redirectUri, { code, state: p.state });
+  }
+
+  redirectWithError(p: Pending, error: string, description: string): string {
+    return withQuery(p.redirectUri, {
+      error,
+      error_description: description,
+      state: p.state,
+    });
+  }
+}
+
+function withQuery(uri: string, q: Record<string, string>): string {
+  const sep = uri.includes('?') ? '&' : '?';
+  return uri + sep + new URLSearchParams(q).toString();
+}

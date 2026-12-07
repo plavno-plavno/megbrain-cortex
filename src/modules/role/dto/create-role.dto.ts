@@ -1,5 +1,8 @@
 import { UniqueValidatorPipe } from '@utils/pipes/unique-validator.pipe';
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -41,4 +44,23 @@ export class CreateRoleDto {
     message: 'permissionsNotExist',
   })
   permission?: PermissionEntity[];
+
+  /** Политика устройства (device-registry): открывать папки. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  allowRoots?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  allowWrite?: boolean;
+
+  /** Расширения файлов для отправки (`pdf`, `docx`; `*` — любые). */
+  @ApiPropertyOptional({ type: [String], example: ['pdf', 'docx'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  uploadFileTypes?: string[];
 }

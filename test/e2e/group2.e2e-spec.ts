@@ -102,8 +102,8 @@ describe('группа 2: клиент, роли, права, учётки, кл
 
   describe('2.3 несколько ролей', () => {
     it('пользователь с двумя ролями проходит маршруты обеих, с одной — только своей', async () => {
-      const a = await createRole(t, ['View all user']);
-      const b = await createRole(t, ['View all organizations']);
+      const a = await createRole(t, ['admin:users:read']);
+      const b = await createRole(t, ['admin:organization:read']);
       const both = await createUser(t, { roles: [a, b] });
       const onlyA = await createUser(t, { roles: [a] });
       const tb = (await login(t, both.email, both.password)).token;

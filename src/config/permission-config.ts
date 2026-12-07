@@ -1,3 +1,7 @@
+import {
+  SUPERUSER_ROLE,
+  TYPICAL_ROLES,
+} from 'src/database/seeds/roles/typical-roles';
 import { MethodList } from '@utils/enum/methods';
 
 // All permissions are now handled by decorators in controllers
@@ -53,15 +57,11 @@ export interface PermissionPayload {
 // carries the seeded roles.
 export const PermissionConfiguration: PermissionConfigInterface = {
   roles: [
-    {
-      id: 1,
-      name: 'superuser',
-      description: 'superuser of the system',
-    },
-    {
-      id: 2,
-      name: 'normal',
-      description: 'normal user of the system',
-    },
+    SUPERUSER_ROLE,
+    ...TYPICAL_ROLES.map(({ id, name, description }) => ({
+      id,
+      name,
+      description,
+    })),
   ],
 };

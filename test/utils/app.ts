@@ -20,16 +20,35 @@ export interface TestApp {
 }
 
 /** Приложение cortex в процессе теста на случайном порту, с той же настройкой, что `main.ts`. */
-export async function startApp(): Promise<TestApp> {
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
+export async function startApp(
+  env: Record<string, string | undefined> = {},
+  port = 0,
+): Promise<TestApp> {
+  // Настройки читаются при сборке модулей: окружение подменяется только на время сборки.
+  const saved = Object.fromEntries(
+    Object.keys(env).map((k) => [k, process.env[k]]),
+  );
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  let moduleRef: import('@nestjs/testing').TestingModule;
+  try {
+    moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter(),
     { logger: ['error'] },
   );
-  configureApp(app);
-  await app.listen(0, '127.0.0.1');
+  await configureApp(app);
+  await app.listen(port, '127.0.0.1');
   const url = await app.getUrl();
   return {
     app,
@@ -120,3 +139,15 @@ export async function login(
 /** Claims без проверки подписи (для чтения в тестах). */
 export const claimsOf = (token: string): Record<string, any> =>
   JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+
+/** Свободный порт: для адреса возврата OIDC, известного до запуска приложения. */
+export async function freePort(): Promise<number> {
+  const net = await import('node:net');
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const p = (s.address() as import('node:net').AddressInfo).port;
+      s.close(() => resolve(p));
+    });
+  });
+}

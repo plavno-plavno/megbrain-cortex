@@ -167,6 +167,7 @@ export type AllConfigType = {
   paysystem: PaySystemConfig;
   stripe: StripeConfig;
   cortex: CortexConfig;
+  sso: import('./sso.config').SsoConfig;
 };
 
 /** Настройки установки cortex. */

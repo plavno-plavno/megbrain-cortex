@@ -2,6 +2,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -13,6 +14,19 @@ import { DeleteRecordResponseDto } from '@utils/dto/delete-record-response.dto';
 import { ModuleRef } from '@nestjs/core';
 import { ServiceAbstract } from '@utils/abstracts/serviceAbstract';
 import { User } from '@usersModule/entities/user.entity';
+import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { normalizeFileTypes } from '@modules/devices/device-policy';
+
+function withFileTypes<T extends { uploadFileTypes?: string[] }>(dto: T): T {
+  if (dto.uploadFileTypes === undefined) return dto;
+  const t = normalizeFileTypes(dto.uploadFileTypes);
+  if (!t) {
+    throw new UnprocessableEntityException({
+      errors: { uploadFileTypes: 'invalidFileType' },
+    });
+  }
+  return { ...dto, uploadFileTypes: t };
+}
 
 @Injectable()
 export class RolesService extends ServiceAbstract<RoleEntity> {
@@ -31,7 +45,7 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
    * @returns Promise resolving to the created RoleEntity.
    */
   async create(createRoleDto: CreateRoleDto): Promise<RoleEntity> {
-    return this.repository.save(createRoleDto);
+    return this.repository.save(withFileTypes(createRoleDto));
   }
 
   /**
@@ -51,11 +65,19 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
    * @throws NotFoundException if the role does not exist.
    */
   async update(id: number, updateRoleDto: UpdateRoleDto): Promise<RoleEntity> {
-    const role = await this.repository.preload({ id, ...updateRoleDto });
-    if (!role) {
-      throw new NotFoundException(`Role with id ${id} not found`);
-    }
-    return this.repository.save(role);
+    return this.repository.manager.transaction(async (m) => {
+      const role = await m.preload(RoleEntity, {
+        id,
+        ...withFileTypes(updateRoleDto),
+      });
+      if (!role) {
+        throw new NotFoundException(`Role with id ${id} not found`);
+      }
+      const saved = await m.save(RoleEntity, role);
+      // Права и политика устройства роли влияют на токены её пользователей.
+      await this.moduleRef.get(PolicyVersionService, { strict: false }).bump(m);
+      return saved;
+    });
   }
   /**
    * Counts everything that would keep the database from dropping the role.

@@ -23,7 +23,7 @@ async function bootstrap() {
     { cors: CorsObject, bufferLogs: true, logger: ['error', 'warn'] },
   );
   app.useLogger(app.get(NovaLogger));
-  configureApp(app);
+  await configureApp(app);
   swaggerSetup(app);
 
   const configService = app.get(ConfigService<AllConfigType>);

@@ -1,12 +1,9 @@
-import {
-  PermissionConfiguration,
-  RoutePayloadInterface,
-} from '@config/permission-config';
 import { PermissionEntity } from '@modules/permission/entities/permission.entity';
 import { RoleEntity } from '@modules/role/entities/role.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Like, Repository } from 'typeorm';
+import { SUPERUSER_ROLE, TYPICAL_ROLES } from './typical-roles';
 
 @Injectable()
 export class RolesSeedService {
@@ -16,60 +13,55 @@ export class RolesSeedService {
     @InjectRepository(PermissionEntity)
     private permissionRepository: Repository<PermissionEntity>,
   ) {}
-  permissions: RoutePayloadInterface[] = [];
+
   async run() {
-    const roles = PermissionConfiguration.roles;
+    // Оператор платформы получает все права при каждом запуске сида.
     await this.repository
       .createQueryBuilder()
       .insert()
       .into(RoleEntity)
-      .values(roles)
+      .values([{ ...SUPERUSER_ROLE }])
       .orIgnore()
       .execute();
+    const all = await this.permissionRepository.find({ select: { id: true } });
+    await this.repository.save(
+      { id: SUPERUSER_ROLE.id, permission: all },
+      { reload: false },
+    );
 
-    // Assign all permission to superUser
-    const adminRole = await this.repository.findOne({
-      where: { name: 'superuser' },
+    // Типовые роли: только на чистой базе (существующую роль администратор мог изменить).
+    const defaults = await this.permissionRepository.find({
+      where: { isDefault: true },
+      select: { id: true },
     });
-
-    if (adminRole) {
-      const adminRolePermission = await this.permissionRepository
-        .createQueryBuilder('permission')
-        .select('permission.id')
-        .getMany();
+    for (const r of TYPICAL_ROLES) {
+      const exists = await this.repository.findOne({
+        where: [{ id: r.id }, { name: r.name }],
+      });
+      if (exists) continue;
+      const admin = r.admin.includes('*')
+        ? await this.permissionRepository.find({
+            where: { description: Like('admin:%') },
+            select: { id: true },
+          })
+        : r.admin.length
+          ? await this.permissionRepository.find({
+              where: { description: In([...r.admin]) },
+              select: { id: true },
+            })
+          : [];
       await this.repository.save(
-        {
-          id: adminRole.id,
-          name: adminRole.name,
-          description: adminRole.description,
-          permission: adminRolePermission,
-        },
-        { reload: false },
+        this.repository.create({
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          ...r.device,
+          permission: [...defaults, ...admin],
+        }),
       );
     }
-
-    // Assign right permission to defaultRole
-    const defaultRole = await this.repository.findOne({
-      where: { name: 'normal' },
-    });
-
-    if (defaultRole) {
-      const defaultRolePermission = await this.permissionRepository
-        .createQueryBuilder('permission')
-        .where('permission.isDefault = :isDefault', {
-          isDefault: true,
-        })
-        .select('permission.id')
-        .getMany();
-      await this.repository.save(
-        {
-          id: defaultRole.id,
-          name: defaultRole.name,
-          description: defaultRole.description,
-          permission: defaultRolePermission,
-        },
-        { reload: false },
-      );
-    }
+    await this.repository.query(
+      `SELECT setval(pg_get_serial_sequence('role','id'), GREATEST((SELECT MAX(id) FROM role), 1))`,
+    );
   }
 }

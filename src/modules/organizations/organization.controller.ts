@@ -42,7 +42,7 @@ export class OrganizationController extends ControllerBase<OrganizationsService>
   }
 
   @Permission({
-    name: 'View all organizations',
+    name: 'admin:organization:read',
     description: 'View paginated list of all organizations',
     resource: 'organizations',
   })
@@ -56,7 +56,7 @@ export class OrganizationController extends ControllerBase<OrganizationsService>
   }
 
   @Permission({
-    name: 'Get organizations by id',
+    name: 'admin:organization:read-one',
     description: 'Retrieve specific organization by ID',
     resource: 'organizations',
   })
@@ -70,7 +70,7 @@ export class OrganizationController extends ControllerBase<OrganizationsService>
   }
 
   @Permission({
-    name: 'Update organizations by id',
+    name: 'admin:organization:update',
     description: 'Update existing organization information',
     resource: 'organizations',
   })

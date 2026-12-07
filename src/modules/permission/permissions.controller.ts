@@ -33,7 +33,7 @@ export class PermissionsController extends ControllerBase<PermissionsService> {
   }
 
   @Permission({
-    name: 'Store new permission',
+    name: 'admin:permissions:create',
     description: 'Create new permissions in the system',
     resource: 'permission',
   })
@@ -47,7 +47,7 @@ export class PermissionsController extends ControllerBase<PermissionsService> {
   }
 
   @Permission({
-    name: 'View all permission',
+    name: 'admin:permissions:read',
     description: 'View paginated list of all permissions',
     resource: 'permission',
   })
@@ -60,8 +60,8 @@ export class PermissionsController extends ControllerBase<PermissionsService> {
   }
 
   @Permission({
-    name: 'View all permission resources',
-    description: 'View all permission resources',
+    name: 'admin:permissions:resources',
+    description: 'admin:permissions:resources',
     resource: 'permission',
   })
   @Get('/resources')
@@ -72,7 +72,7 @@ export class PermissionsController extends ControllerBase<PermissionsService> {
   }
 
   @Permission({
-    name: 'View permission by id',
+    name: 'admin:permissions:read-one',
     description: 'Retrieve specific permission by ID',
     resource: 'permission',
   })
@@ -85,7 +85,7 @@ export class PermissionsController extends ControllerBase<PermissionsService> {
   }
 
   @Permission({
-    name: 'Update permission by id',
+    name: 'admin:permissions:update',
     description: 'Update existing permission information',
     resource: 'permission',
   })
@@ -100,7 +100,7 @@ export class PermissionsController extends ControllerBase<PermissionsService> {
   }
 
   @Permission({
-    name: 'Delete permission by id',
+    name: 'admin:permissions:delete',
     description: 'Remove permission from the system',
     resource: 'permission',
   })

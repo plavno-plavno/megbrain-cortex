@@ -31,9 +31,18 @@ export class SessionTokenService {
     sessionId: number;
     deviceId?: string | null;
     twofa?: boolean;
+    /**
+     * Время последнего отзыва устройства: шлюз отклоняет токены устройства с `iat` не позже него,
+     * поэтому токен после восстановления выпускается строго позже (device-registry, «Отзыв и
+     * немедленное восстановление»).
+     */
+    revokedAt?: Date | null;
   }): Promise<{ token: string; tokenExpires: number }> {
     const c = this.config.getOrThrow('cortex', { infer: true });
-    const iat = Math.floor(Date.now() / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const iat = input.revokedAt
+      ? Math.max(nowSec, Math.floor(input.revokedAt.getTime() / 1000) + 1)
+      : nowSec;
     const exp = iat + c.sessionTokenTtlSec;
     const claims: CortexSessionClaims = {
       iss: c.issuer,

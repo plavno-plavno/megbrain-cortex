@@ -31,7 +31,7 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
   }
 
   @Permission({
-    name: 'Post new department to organization',
+    name: 'admin:departments:create',
     description: 'Create a new department',
     resource: 'departments',
     isDefault: true,
@@ -46,7 +46,7 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
   }
 
   @Permission({
-    name: 'Get particular department by id',
+    name: 'admin:departments:read',
     description: 'Retrieve specific department by ID',
     resource: 'departments',
     isDefault: true,
@@ -61,7 +61,7 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
   }
 
   @Permission({
-    name: 'Update particular department',
+    name: 'admin:departments:update',
     description: 'Update existing department information',
     resource: 'departments',
     isDefault: true,
@@ -76,7 +76,7 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
   }
 
   @Permission({
-    name: 'Delete particular department',
+    name: 'admin:departments:delete',
     description: 'Remove department from the system',
     resource: 'departments',
     isDefault: true,

@@ -1,7 +1,7 @@
 {
   "name": "megabrain-cortex",
   "version": "0.1.0",
-  "description": "megabrain-cortex: управляющий контур megabrain2 (ответвление nova 41bc2f6)",
+  "description": "megabrain-cortex: \u0443\u043f\u0440\u0430\u0432\u043b\u044f\u044e\u0449\u0438\u0439 \u043a\u043e\u043d\u0442\u0443\u0440 megabrain2 (\u043e\u0442\u0432\u0435\u0442\u0432\u043b\u0435\u043d\u0438\u0435 nova 41bc2f6)",
   "author": "",
   "private": true,
   "license": "MIT",
@@ -28,7 +28,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.config.js",
-    "account": "ts-node -r tsconfig-paths/register src/cli/technical-account.ts"
+    "account": "ts-node -r tsconfig-paths/register src/cli/technical-account.ts",
+    "dev:idp": "ts-node -r tsconfig-paths/register scripts/dev-idp.ts"
   },
   "dependencies": {
     "@fastify/formbody": "^8.0.2",
@@ -56,6 +57,7 @@
     "handlebars": "^4.7.9",
     "ioredis": "^5.4.1",
     "jsonwebtoken": "^9.0.3",
+    "kafkajs": "^2.2.4",
     "ms": "2.1.3",
     "nest-commander": "^3.20.1",
     "nestjs-i18n": "10.5.1",

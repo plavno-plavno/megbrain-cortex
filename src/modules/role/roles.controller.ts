@@ -40,7 +40,7 @@ export class RolesController extends ControllerBase<RolesService> {
   }
 
   @Permission({
-    name: 'Store new role',
+    name: 'admin:roles:create',
     description: 'Create new roles in the system',
     resource: 'role',
   })
@@ -53,7 +53,7 @@ export class RolesController extends ControllerBase<RolesService> {
   }
 
   @Permission({
-    name: 'View all role',
+    name: 'admin:roles:list',
     description: 'View paginated list of all roles',
     resource: 'role',
   })
@@ -66,7 +66,7 @@ export class RolesController extends ControllerBase<RolesService> {
   }
 
   @Permission({
-    name: 'View role by id',
+    name: 'admin:roles:read-one',
     description: 'Retrieve specific role by ID',
     resource: 'role',
   })
@@ -80,7 +80,7 @@ export class RolesController extends ControllerBase<RolesService> {
   }
 
   @Permission({
-    name: 'Update role by id',
+    name: 'admin:roles:update',
     description: 'Update existing role information',
     resource: 'role',
   })
@@ -94,7 +94,7 @@ export class RolesController extends ControllerBase<RolesService> {
   }
 
   @Permission({
-    name: 'Delete role by id',
+    name: 'admin:roles:delete',
     description: 'Remove role from the system',
     resource: 'role',
   })
