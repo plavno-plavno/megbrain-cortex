@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Request,
   VERSION_NEUTRAL,
 } from '@nestjs/common';
@@ -72,6 +73,19 @@ export class LlmAdminController {
   @Permission(EDIT)
   probe(@Body() body: unknown) {
     return this.llm.probe(body);
+  }
+
+  /** Модель встроенного помощника cortex (конструктор агентов). */
+  @Get('harness')
+  @Permission(READ)
+  harness() {
+    return this.llm.harnessModel();
+  }
+
+  @Put('harness')
+  @Permission(EDIT)
+  setHarness(@Body() body: unknown, @Request() req: { user: User }) {
+    return this.llm.setHarnessModel(body, userRef(req.user.id));
   }
 
   @Patch(':id')

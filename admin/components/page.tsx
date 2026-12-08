@@ -3,23 +3,7 @@ import { MaskedHeading } from "@/components/ui/rolling-text";
 import { useSmoothScroll } from "@/lib/smooth-scroll";
 
 /** Страница раздела: заголовок из-под маски, подзаголовок, содержимое по очереди поднимается. */
-export function Page({
-  testId,
-  title,
-  lead,
-  children,
-  as = "div",
-  onSubmit,
-  actions,
-}: {
-  testId: string;
-  title: string;
-  lead: string;
-  children: ReactNode;
-  as?: "div" | "form";
-  onSubmit?: (e: FormEvent) => void;
-  actions?: ReactNode;
-}) {
+export function Page({ testId, title, lead, children, as = "div", onSubmit, actions }: { testId: string; title: string; lead: string; children: ReactNode; as?: "div" | "form"; onSubmit?: (e: FormEvent) => void; actions?: ReactNode }) {
   const Tag = as;
   const { ref } = useSmoothScroll<HTMLDivElement>();
   return (

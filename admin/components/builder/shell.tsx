@@ -93,7 +93,7 @@ export function BuilderShell({
 }
 
 /** Вкладки правой колонки. */
-export function PanelTabs({ value, onChange, tabs }: { value: string; onChange: (v: string) => void; tabs: { key: string; label: string; content: ReactNode }[] }) {
+export function PanelTabs({ value, onChange, tabs }: { value: string; onChange: (v: string) => void; tabs: { key: string; label: string; content: ReactNode; keep?: boolean }[] }) {
   const t = useT();
   return (
     <Tabs.Root value={value} onValueChange={onChange} className="flex min-h-0 flex-1 flex-col">
@@ -110,7 +110,14 @@ export function PanelTabs({ value, onChange, tabs }: { value: string; onChange: 
         ))}
       </Tabs.List>
       {tabs.map((tab) => (
-        <Tabs.Content key={tab.key} value={tab.key} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 outline-none" data-testid={`bp-${tab.key}`}>
+        // keep — вкладка не размонтируется при переключении (разговор с помощником не теряется).
+        <Tabs.Content
+          key={tab.key}
+          value={tab.key}
+          forceMount={tab.keep ? true : undefined}
+          className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4 outline-none data-[state=inactive]:hidden", tab.keep && "overflow-hidden")}
+          data-testid={`bp-${tab.key}`}
+        >
           {tab.content}
         </Tabs.Content>
       ))}

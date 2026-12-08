@@ -19,7 +19,6 @@ import { ToolsSection } from "./sections/tools";
 import { DatabasesSection } from "./sections/databases";
 
 // Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
-const BuilderMock = dynamic(() => import("./builder/mock").then((m) => m.BuilderMock), { ssr: false });
 const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });
 // Настройки системы используют выпадающие списки конструктора — тоже грузятся по требованию.
 const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
@@ -131,7 +130,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
   const [access, setAccess] = useState<Access | null | "anon">(null);
   // Раздел — в адресе (/users, /databases, …): ссылки в меню открываются в новой вкладке, работают «назад» и обновление.
   const [screen, setScreenState] = useState<Key | null>(null);
-  // Вложенный адрес раздела: «_mock» или «{id}/edit» у агентов.
+  // Вложенный адрес раздела: «{id}/edit» у агентов, пункт настроек.
   const [sub, setSub] = useState<string | null>(null);
   useEffect(() => {
     const read = () => {
@@ -201,7 +200,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
   const settingsSub = settingsItems.find((c) => c.key === sub)?.key ?? settingsItems[0]?.key;
   return (
     <div className="anim-enter flex h-full bg-background text-foreground">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar">
+      <aside className="flex w-72 shrink-0 flex-col border-r border-border bg-sidebar">
         <div className="flex items-center gap-2 px-4 pt-4 pb-1">
           <SpringLogo compact className="h-7 w-7" />
           <VideoWordmark compact />
@@ -293,7 +292,6 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         </div>
       </aside>
       <main className="min-w-0 flex-1" key={`${current.key}/${sub ?? ""}`}>
-        {current.key === "agents" && sub === "_mock" ? <BuilderMock /> : null}
         {current.key === "agents" && sub?.endsWith("/edit") ? <BuilderEditor agentId={sub.slice(0, -5)} me={access.user.id} canEdit={can("admin:agents:edit")} canPublish={can("admin:agents:publish")} /> : null}
         {current.key === "users" && <UsersSection can={can} />}
         {current.key === "devices" && <DevicesSection can={can} />}

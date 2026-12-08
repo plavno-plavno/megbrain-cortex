@@ -1,3 +1,4 @@
+import { BuilderAssistantService } from './builder/builder-assistant.service';
 import { LlmModule } from '@modules/llm/llm.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -42,6 +43,7 @@ import {
   providers: [
     AgentsService,
     BuilderService,
+    BuilderAssistantService,
     {
       // Хранилище текстов агентов: S3 из CORTEX_S3_*, без настроек — публикация из конструктора выключена.
       provide: BLOB_STORE,

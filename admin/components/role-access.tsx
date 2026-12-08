@@ -298,7 +298,7 @@ export function RoleAccessEditor({ roleId, roleName, initial, canEdit, onSaved }
                     })
                   }
                 >
-                  <span className="flex-1 text-[15px] font-medium">{c.title}</span>
+                  <span className="flex-1 text-[18px] font-medium">{c.title}</span>
                   <Badge tone={on ? "ok" : "muted"}>{t("{on} из {all}", { on, all: all.length })}</Badge>
                   <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform duration-500", isClosed && "-rotate-90")} />
                 </button>
@@ -344,7 +344,7 @@ export function RoleAccessEditor({ roleId, roleName, initial, canEdit, onSaved }
                                     {i.risk ? <Badge tone={i.risk === "read" ? "muted" : i.risk === "irreversible" ? "bad" : "warn"}>{RISK[i.risk] ? t(RISK[i.risk]) : i.risk}</Badge> : null}
                                     {c.key !== "console" && i.risk === null ? <Badge tone="warn">{t("без класса")}</Badge> : null}
                                   </span>
-                                  <span className="block truncate font-mono text-[11px] text-muted-foreground">{i.value}</span>
+                                  <span className="block truncate font-mono text-[13px] text-muted-foreground">{i.value}</span>
                                 </span>
                               </label>
                             ))}
@@ -359,7 +359,7 @@ export function RoleAccessEditor({ roleId, roleName, initial, canEdit, onSaved }
           })}
           {others.grants.length + others.console.length ? (
             <section className="rounded-2xl border border-border bg-card px-5 py-4" data-testid="access-other">
-              <p className="mb-1 text-[15px] font-medium">{t("Другие права")}</p>
+              <p className="mb-1 text-[18px] font-medium">{t("Другие права")}</p>
               <p className="mb-3 text-xs text-muted-foreground">{t("Права вне каталога: шаблоны (например, agent:run:*) или права удалённых агентов и подключений.")}</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {(["grants", "console"] as const).flatMap((target) =>

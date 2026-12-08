@@ -19,6 +19,7 @@ import { BuilderShell, PanelTabs } from "./shell";
 import { SECTION_VIEW } from "./sections";
 import { DiffView } from "./diff-view";
 import { PublishDialog } from "./publish-dialog";
+import { AssistantPanel } from "./assistant";
 
 interface Texts {
   instructions: string;
@@ -232,7 +233,7 @@ function Editor({
   const methods = useForm<BuilderForm>({ defaultValues: initial, resolver: zodResolver(BuilderForm), mode: "onChange" });
   const form = useWatch({ control: methods.control }) as BuilderForm;
   const [active, setActive] = useState<SectionKey>("basics");
-  const [tab, setTab] = useState("check");
+  const [tab, setTab] = useState(canEdit ? "assist" : "check");
   const [publish, setPublish] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [rollback, setRollback] = useState<number | null>(null);
@@ -362,13 +363,14 @@ function Editor({
               value={tab}
               onChange={setTab}
               tabs={[
+                ...(readOnly ? [] : [{ key: "assist", label: t("Помощник"), keep: true, content: <AssistantPanel agentId={summary.id} issues={[...errors, ...warnings]} /> }]),
                 { key: "check", label: t("Проверка"), content: <CheckPanel errors={errors} warnings={warnings} onGo={(p) => setActive(sectionOf(p))} /> },
                 { key: "diff", label: t("Отличия"), content: <DiffView baseVersion={summary.currentVersion} dangers={dangers} changes={changes} texts={texts} /> },
                 {
                   key: "spec",
                   label: t("Спека"),
                   content: (
-                    <pre className="overflow-x-auto rounded-xl bg-muted/60 p-4 font-mono text-[11.5px] leading-5" data-testid="spec-text">
+                    <pre className="overflow-x-auto rounded-xl bg-muted/60 p-4 font-mono text-[14px] leading-5" data-testid="spec-text">
                       {specText || JSON.stringify(toSpec(form, { tenant: "-", version: nextVersion, createdBy: form.owner }), null, 2)}
                     </pre>
                   ),

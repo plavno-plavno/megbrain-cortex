@@ -11,6 +11,7 @@ import { AgentsService } from '../../src/modules/agents/agents.service';
 import { ConnectionsService } from '../../src/modules/connections/connections.service';
 import { BuilderService } from '../../src/modules/agents/builder/builder.service';
 import { MemoryBlobStore } from '../../src/modules/agents/builder/blob-store';
+import { LlmService } from '../../src/modules/llm/llm.service';
 import { createUser, login, startApp, TestApp, unique } from '../utils/app';
 import { startTestVault, TestVault } from '../utils/test-vault';
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
@@ -521,71 +522,6 @@ describe('группа 11: консоль администратора', () => {
     });
   });
 
-  describe('agent-builder: макет конструктора', () => {
-    it('Открытие макета: все разделы с данными сверки платежей, пометка «макет», сервер не вызывается', async () => {
-      const { page } = await officer();
-      await page.getByTestId('nav-agents').click();
-      await page.getByTestId('builder-mock-open').click();
-      await page.getByTestId('builder').waitFor();
-      expect(page.url()).toMatch(/\/agents\/_mock$/);
-      await expect(
-        page.getByTestId('mock-badge').textContent(),
-      ).resolves.toContain('макет');
-      await expect(
-        page.getByTestId('builder-title').textContent(),
-      ).resolves.toContain('Сверка платежей');
-
-      // С этого момента макет не ходит в админ-API.
-      const calls: string[] = [];
-      page.on('request', (r) => {
-        if (r.url().includes('/api/')) calls.push(r.url());
-      });
-      const sections: [string, string, string][] = [
-        ['basics', 'Основное', 'f-title'],
-        ['launch', 'Запуск', 'trigger'],
-        ['instructions', 'Инструкции', 'f-instructions'],
-        ['model', 'Модель', 'f-model'],
-        ['tools', 'Инструменты', 'tool-row'],
-        ['approvals', 'Согласования', 'approval-rule'],
-        ['limits', 'Лимиты', 'f-max-steps'],
-        ['access', 'Доступ', 'f-run-roles'],
-        ['starters', 'Примеры', 'starter'],
-        ['journal', 'Журнал запусков', 'journal-row'],
-      ];
-      for (const [key, label, probe] of sections) {
-        await expect(
-          page.getByTestId(`bs-${key}`).textContent(),
-        ).resolves.toContain(label);
-        await page.getByTestId(`bs-${key}`).click();
-        await page.getByTestId(`section-${key}`).waitFor();
-        expect(await page.getByTestId(probe).count()).toBeGreaterThan(0);
-      }
-      await expect(
-        page.getByTestId('section-journal').textContent(),
-      ).resolves.toContain('выписка Сбер 0812');
-      await page.getByTestId('bs-tools').click();
-      await expect(
-        page.getByTestId('section-tools').textContent(),
-      ).resolves.toContain('payments.apply');
-
-      // Тестовая панель: пробный запуск показывает ход.
-      await page.getByTestId('test-run').click();
-      await page.getByTestId('trace').waitFor();
-      expect(await page.getByTestId('trace-step').count()).toBe(6);
-
-      // Отличия от v2: стало опаснее — новый инструмент записи и поднятый лимит; публикация уходит на проверку.
-      await page.getByTestId('bt-diff').click();
-      expect(await page.getByTestId('danger').count()).toBe(2);
-      await page.getByTestId('publish-open').click();
-      await page.getByTestId('publish-note').fill('отчёт файлом');
-      await page.getByTestId('publish-ok').click();
-      await expect(
-        page.getByTestId('mock-msg').textContent(),
-      ).resolves.toContain('на проверку');
-      expect(calls).toEqual([]);
-    });
-  });
-
   describe('11.9 инструменты и подключения', () => {
     it('мастер MCP вручную: адрес → ключ и название → проверка; ключ в vault, подключение открывается', async () => {
       const id = unique('m')
@@ -814,6 +750,8 @@ describe('группа 11: консоль администратора', () => {
       await page
         .locator('[data-testid="bs-instructions"][data-state="ok"]')
         .waitFor();
+      // По умолчанию справа — помощник; проверка — на своей вкладке.
+      await page.getByTestId('bt-check').click();
       await page.getByTestId('check-ok').waitFor();
       await publishNow(page, 'первая версия');
       await page
@@ -942,6 +880,132 @@ describe('группа 11: консоль администратора', () => {
       expect(
         (await page.locator('main').innerText()).replace('Русский', ''),
       ).not.toMatch(/[А-Яа-яЁё]/);
+    });
+  });
+
+  describe('agent-builder: помощник конструктора', () => {
+    it('модель помощника вызывает правку формы: описание меняется слева, черновик сохраняется, разговор не теряется при смене вкладки', async () => {
+      // Поддельный OpenAI-совместимый сервер: первый шаг — вызов set_basics, второй — ответ текстом.
+      const seen: {
+        tools?: { function: { name: string } }[];
+        messages: { role: string }[];
+      }[] = [];
+      const provider = httpServer((q, r) => {
+        let raw = '';
+        q.on('data', (c: Buffer) => (raw += c.toString()));
+        q.on('end', () => {
+          const body = JSON.parse(raw || '{}');
+          seen.push(body);
+          const answered = body.messages?.some(
+            (m: { role: string }) => m.role === 'tool',
+          );
+          const message = answered
+            ? { role: 'assistant', content: 'Готово: описание обновлено.' }
+            : {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_1',
+                    type: 'function',
+                    function: {
+                      name: 'set_basics',
+                      arguments: JSON.stringify({
+                        description: 'Сверяет платежи банка со счетами',
+                      }),
+                    },
+                  },
+                ],
+              };
+          r.writeHead(200, { 'content-type': 'application/json' }).end(
+            JSON.stringify({
+              id: 'x',
+              object: 'chat.completion',
+              created: 0,
+              model: 'fake-model',
+              choices: [
+                {
+                  index: 0,
+                  message,
+                  finish_reason: answered ? 'stop' : 'tool_calls',
+                },
+              ],
+              usage: {
+                prompt_tokens: 5,
+                completion_tokens: 5,
+                total_tokens: 10,
+              },
+            }),
+          );
+        });
+      });
+      await new Promise<void>((ok) => provider.listen(0, '127.0.0.1', ok));
+      const port = (provider.address() as { port: number }).port;
+      const llm = t.app.get(LlmService);
+      const prev = await llm.harnessModel();
+      const connId = slug('fake-llm');
+      await llm.create(
+        {
+          id: connId,
+          title: 'Fake',
+          kind: 'openai-compatible',
+          baseUrl: `http://127.0.0.1:${port}/v1`,
+          models: [{ id: 'fake-model' }],
+        },
+        'user:test',
+      );
+      await llm.setHarnessModel(
+        { model: { provider: connId, id: 'fake-model' } },
+        'user:test',
+      );
+      try {
+        const { page } = await admin();
+        const id = slug('bld');
+        await page.getByTestId('nav-agents').click();
+        await page.getByTestId('agent-create-open').click();
+        await page.getByTestId('create-title').fill('Помощник рисует');
+        await page.getByTestId('create-id').fill(id);
+        await page.getByTestId('create-submit').click();
+        await page.getByTestId('assistant').waitFor();
+        await page
+          .getByTestId('assistant-input')
+          .fill('Опиши агента для сверки платежей');
+        await page.getByTestId('assistant-send').click();
+        await page
+          .getByTestId('assistant-reply')
+          .filter({ hasText: 'описание обновлено' })
+          .waitFor();
+        expect(await page.getByTestId('assistant-action').count()).toBe(1);
+        await page
+          .locator('[data-testid="saved-at"][data-state="saved"]')
+          .waitFor();
+        await page.getByTestId('bs-basics').click();
+        await expect(
+          page.getByTestId('f-description').inputValue(),
+        ).resolves.toBe('Сверяет платежи банка со счетами');
+        // Модель видела инструменты правки и состояние формы; второй шаг — с результатом инструмента.
+        expect(seen).toHaveLength(2);
+        expect(seen[0].tools?.map((x) => x.function.name)).toContain(
+          'set_tools',
+        );
+        expect(seen[1].messages.map((m) => m.role)).toContain('tool');
+        // Разговор остаётся после переключения вкладок.
+        await page.getByTestId('bt-diff').click();
+        await page.getByTestId('bt-assist').click();
+        expect(await page.getByTestId('assistant-user').count()).toBe(1);
+        const [d] = await ds().query(
+          `SELECT meta FROM agent_draft WHERE "agentId" = $1`,
+          [id],
+        );
+        expect(d.meta.description).toBe('Сверяет платежи банка со счетами');
+      } finally {
+        await llm.setHarnessModel(
+          prev.source === 'setting' ? { model: prev.model } : null,
+          'user:test',
+        );
+        await llm.remove(connId, 'user:test');
+        await new Promise((ok) => provider.close(ok));
+      }
     });
   });
 

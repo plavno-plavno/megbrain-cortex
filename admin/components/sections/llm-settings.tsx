@@ -93,6 +93,7 @@ export function LlmSettingsSection({ can }: { can: Can }) {
         </Notice>
       ) : null}
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
+      {list.data && editing === null ? <HarnessModel items={items} edit={edit} onSaved={(text) => setMsg(text)} /> : null}
       {editing !== null && list.data ? (
         <LlmForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? null : editing} defaults={list.data.defaults} taken={items.map((i) => i.id)} onDone={done} onCancel={() => setEditing(null)} />
       ) : null}
@@ -384,6 +385,47 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
             await onDone(t("Подключение «{title}» удалено.", { title: initial.title }));
           }}
         />
+      ) : null}
+    </Card>
+  );
+}
+
+/** Модель встроенного помощника cortex (помощник конструктора агентов): из открытых подключений или по умолчанию. */
+function HarnessModel({ items, edit, onSaved }: { items: LlmView[]; edit: boolean; onSaved: (text: string) => void }) {
+  const t = useT();
+  const cur = useOne<{ model: { provider: string; id: string } | null; source: "setting" | "default" | null }>("/admin/settings/llm/harness");
+  const [error, setError] = useState<string | null>(null);
+  const options = [
+    { value: "default", label: t("По умолчанию"), hint: t("модель по умолчанию основного подключения") },
+    ...items.filter((c) => c.status === "open").flatMap((c) => c.models.map((m) => ({ value: `${c.id}/${m.id}`, label: m.label || m.id, hint: c.title }))),
+  ];
+  const value = cur.data?.source === "setting" && cur.data.model ? `${cur.data.model.provider}/${cur.data.model.id}` : "default";
+  const choose = async (v: string) => {
+    setError(null);
+    const slash = v.indexOf("/");
+    try {
+      const r = await api<typeof cur.data>("/admin/settings/llm/harness", { method: "PUT", body: { model: v !== "default" ? { provider: v.slice(0, slash), id: v.slice(slash + 1) } : null } });
+      cur.setData(r);
+      onSaved(t("Модель помощника cortex сохранена."));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("Не удалось сохранить"));
+    }
+  };
+  return (
+    <Card testId="llm-harness">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{t("Модель встроенного помощника cortex")}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("Помогает собирать и править агентов в конструкторе.")} {cur.data?.model ? t("Сейчас: {model}.", { model: `${cur.data.model.provider}/${cur.data.model.id}` }) : t("Модель не выбрана: нет основного подключения с моделью.")}
+          </p>
+        </div>
+        <Choice value={value} options={options} onChange={(v) => void choose(v)} disabled={!edit} testId="llm-harness-model" className="w-72 justify-between" />
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
       ) : null}
     </Card>
   );

@@ -175,7 +175,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
                 <o.icon className="h-5 w-5" />
               </span>
               <span>
-                <span className="block text-[15px] font-medium">{o.title}</span>
+                <span className="block text-[18px] font-medium">{o.title}</span>
                 <span className="mt-1 block text-sm text-muted-foreground">{o.text}</span>
               </span>
             </button>
@@ -208,7 +208,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
               <div className="flex items-start gap-3">
                 <ServerIcon entry={entry} />
                 <div className="min-w-0">
-                  <p className="text-[15px] font-medium">{titleOf(entry)}</p>
+                  <p className="text-[18px] font-medium">{titleOf(entry)}</p>
                   <p className="truncate text-xs text-muted-foreground">{entry.url}</p>
                 </div>
               </div>
@@ -502,14 +502,14 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
               <ServerIcon entry={e} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
-                  <span className="truncate text-[15px] font-medium">{titleOf(e)}</span>
+                  <span className="truncate text-[18px] font-medium">{titleOf(e)}</span>
                   {e.official ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 px-2 py-0.5 text-[10px] text-emerald-300" data-testid="catalog-official">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 px-2 py-0.5 text-[12px] text-emerald-300" data-testid="catalog-official">
                       <BadgeCheck className="h-3 w-3" /> {t("официальный")}
                     </span>
                   ) : null}
                   {e.headers.some((h) => /^authorization$/i.test(h.name)) ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input px-2 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input px-2 py-0.5 text-[12px] text-muted-foreground">
                       <KeyRound className="h-3 w-3" /> {t("ключ")}
                     </span>
                   ) : null}

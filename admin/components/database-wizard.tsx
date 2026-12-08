@@ -176,7 +176,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
               if (!list.length) return null;
               return (
                 <div key={g} className="flex flex-col gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{t(g)}</p>
+                  <p className="text-[13px] uppercase tracking-wider text-muted-foreground/70">{t(g)}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                     {list.map(([k, e]) => {
                       const ok = !!specs?.[k];
@@ -197,7 +197,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
                         >
                           <DbIcon engine={k} className="h-8 w-8 rounded-lg" />
                           <span className="min-w-0 flex-1 truncate">{t(e.label)}</span>
-                          {ok ? null : <span className="text-[10px] text-muted-foreground">{t("вручную")}</span>}
+                          {ok ? null : <span className="text-[12px] text-muted-foreground">{t("вручную")}</span>}
                         </button>
                       );
                     })}
@@ -221,7 +221,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
             <div className="flex items-center gap-3">
               <DbIcon engine={engine!} className="h-10 w-10" />
               <div>
-                <p className="text-[15px] font-medium">{label}</p>
+                <p className="text-[18px] font-medium">{label}</p>
                 <p className="text-xs text-muted-foreground">{t("Данные для входа в базу")}</p>
               </div>
             </div>
@@ -311,7 +311,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
             <div className="flex items-center gap-3">
               <DbIcon engine={engine!} className="h-10 w-10" />
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-medium">{title}</p>
+                <p className="truncate text-[18px] font-medium">{title}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {label} · mcp:{id} · {access === "read" ? t("только чтение") : t("чтение и запись")}
                 </p>

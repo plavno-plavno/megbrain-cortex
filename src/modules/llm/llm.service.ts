@@ -14,7 +14,10 @@ import {
 } from '@megabrain/contracts/cortex';
 import { AuditService } from '@modules/audit/audit.service';
 import { VaultKv } from '@modules/mailbox/vault-kv';
+import type { LanguageModel } from 'ai';
 import { LlmConnection, type LlmModel } from './llm-connection.entity';
+import { languageModelOf } from './llm-client';
+import { SystemSetting } from './system-setting.entity';
 
 /** Ключ API провайдера в vault; в cortex хранится только ссылка `путь#apiKey`. */
 export const llmSecretPath = (id: string) => `megabrain/llm/${id}`;
@@ -28,6 +31,14 @@ export const LLM_DEFAULT_URL: Record<LlmProviderKind, string | null> = {
 };
 
 export const LLM_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/** Ключ настройки: модель встроенного помощника cortex (конструктор агентов). */
+const HARNESS_KEY = 'llm.harness_model';
+const HarnessModel = z.object({
+  provider: z.string().regex(LLM_ID),
+  id: z.string().min(1).max(200),
+});
+export type HarnessModelRef = z.infer<typeof HarnessModel>;
 
 const Model = z.object({
   id: z.string().trim().min(1).max(200),
@@ -377,5 +388,83 @@ export class LlmService {
       defaultModel: c.defaultModel,
       status: c.status,
     };
+  }
+
+  /**
+   * Модель встроенного помощника cortex: из настройки; без неё — модель по умолчанию основного подключения.
+   * `source` — откуда взята; `null` — модели нет (нет ни настройки, ни основного подключения с моделью).
+   */
+  async harnessModel(): Promise<{
+    model: HarnessModelRef | null;
+    source: 'setting' | 'default' | null;
+  }> {
+    const row = await this.ds
+      .getRepository(SystemSetting)
+      .findOneBy({ key: HARNESS_KEY });
+    const set = HarnessModel.safeParse(row?.value);
+    if (set.success) return { model: set.data, source: 'setting' };
+    const def = await this.repo.findOneBy({ isDefault: true, status: 'open' });
+    const id = def?.defaultModel ?? def?.models[0]?.id;
+    return def && id
+      ? { model: { provider: def.id, id }, source: 'default' }
+      : { model: null, source: null };
+  }
+
+  /** Выбор модели помощника; `null` — снова по умолчанию. Подключение — открытое, модель — из его списка. */
+  async setHarnessModel(raw: unknown, actor: string) {
+    const value =
+      raw === null || (raw as { model?: unknown })?.model === null
+        ? null
+        : parse(HarnessModel, (raw as { model?: unknown })?.model ?? raw);
+    if (value) {
+      const c = await this.get(value.provider);
+      if (c.status !== 'open')
+        throw new UnprocessableEntityException({
+          code: 'invalid_llm_connection',
+          message: 'LLM connection is closed',
+          errors: [{ path: 'provider', message: 'closed' }],
+        });
+      if (c.models.length && !c.models.some((m) => m.id === value.id))
+        throw new UnprocessableEntityException({
+          code: 'invalid_llm_connection',
+          message: 'model is not in the connection model list',
+          errors: [{ path: 'id', message: 'not in models' }],
+        });
+    }
+    await this.ds.transaction(async (m) => {
+      if (value)
+        await m
+          .getRepository(SystemSetting)
+          .save({ key: HARNESS_KEY, value, updatedBy: actor });
+      else await m.getRepository(SystemSetting).delete({ key: HARNESS_KEY });
+      await this.audit.record(m, {
+        actor,
+        action: 'llm.harness_model_set',
+        subjectType: 'system_setting',
+        subjectId: HARNESS_KEY,
+        details: { model: value },
+      });
+    });
+    return this.harnessModel();
+  }
+
+  /** Модель AI SDK для помощника cortex; ключ — из vault на каждый вызов, нигде не хранится. */
+  async harnessLanguageModel(): Promise<{
+    model: LanguageModel;
+    ref: HarnessModelRef;
+  }> {
+    const { model: ref } = await this.harnessModel();
+    const c = ref
+      ? await this.repo.findOneBy({ id: ref.provider, status: 'open' })
+      : null;
+    if (!ref || !c)
+      throw new ServiceUnavailableException({
+        code: 'harness_model_not_configured',
+        message: 'no LLM model is configured for the cortex assistant',
+      });
+    const key = c.secretRef
+      ? ((await this.vault.get(llmSecretPath(c.id)))?.apiKey ?? undefined)
+      : undefined;
+    return { model: languageModelOf(c, ref.id, key), ref };
   }
 }

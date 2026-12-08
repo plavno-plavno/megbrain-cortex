@@ -104,7 +104,7 @@ export function DatabasesSection({ can }: { can: Can }) {
               <DbIcon engine={db.engine} className="h-10 w-10" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <p className="truncate text-[15px] font-medium">{db.title}</p>
+                  <p className="truncate text-[18px] font-medium">{db.title}</p>
                   {db.status === "closed" ? <Badge tone="bad">{t("закрыта")}</Badge> : null}
                 </div>
                 <p className="truncate text-xs text-muted-foreground">

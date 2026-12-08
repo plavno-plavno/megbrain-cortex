@@ -40,13 +40,7 @@ export function VideoWordmark({ compact = false }: { compact?: boolean }) {
       data-testid={compact ? undefined : "wordmark"}
     >
       {/* Постоянная подложка: буквы видны и там, где кадр волны тёмный. */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-0",
-          compact ? "bg-[linear-gradient(90deg,#2a1d6e_0%,#34207a_50%,#241a66_100%)]" : "bg-[linear-gradient(90deg,#1c1450_0%,#24145a_50%,#171246_100%)]",
-        )}
-      />
+      <span aria-hidden="true" className={cn("absolute inset-0", compact ? "bg-[linear-gradient(90deg,#2a1d6e_0%,#34207a_50%,#241a66_100%)]" : "bg-[linear-gradient(90deg,#1c1450_0%,#24145a_50%,#171246_100%)]")} />
       <video
         className={cn("absolute inset-0 h-full w-full object-cover mix-blend-screen", compact ? "brightness-[1.4] contrast-[1.1]" : "scale-110 brightness-[1.2] contrast-[1.1]")}
         src="/media/login-wave.mp4"
@@ -61,7 +55,7 @@ export function VideoWordmark({ compact = false }: { compact?: boolean }) {
         className={cn(
           "relative block font-black text-white mix-blend-multiply",
           compact
-            ? "bg-black px-0.5 pb-[0.12em] text-[1.6rem] leading-[1.05] tracking-[-0.04em]"
+            ? "bg-black px-0.5 pb-[0.12em] text-[1.92rem] leading-[1.05] tracking-[-0.04em]"
             : "bg-black px-[0.06em] pt-[0.05em] pb-[0.22em] text-center whitespace-nowrap text-[clamp(3.5rem,12.5vw,9.5rem)] leading-[1] tracking-[-0.045em]",
         )}
       >

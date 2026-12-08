@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@utils/decorators/permission.decorator';
 import { User } from '@usersModule/entities/user.entity';
 import { BuilderService, type DraftInput } from './builder.service';
+import { BuilderAssistantService } from './builder-assistant.service';
 
 const READ = {
   name: 'admin:agents:read',
@@ -38,7 +39,10 @@ const PUBLISH = {
 @ApiTags('Agent builder')
 @Controller({ path: 'admin/agents', version: '1' })
 export class BuilderController {
-  constructor(private readonly builder: BuilderService) {}
+  constructor(
+    private readonly builder: BuilderService,
+    private readonly assistant: BuilderAssistantService,
+  ) {}
 
   @Get('builder/catalog')
   @Permission(READ)
@@ -95,6 +99,18 @@ export class BuilderController {
     @Request() req: { user: User },
   ) {
     return this.builder.saveDraft(agentId, b, req.user.id);
+  }
+
+  /** Шаг помощника конструктора: модель предлагает правки формы, экран их применяет и присылает следующий шаг. */
+  @Post(':agentId/draft/assist')
+  @HttpCode(200)
+  @Permission(EDIT)
+  assist(
+    @Param('agentId') agentId: string,
+    @Body() body: unknown,
+    @Request() req: { user: User },
+  ) {
+    return this.assistant.step(agentId, body, req.user.id);
   }
 
   @Post(':agentId/draft/validate')

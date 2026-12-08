@@ -418,7 +418,7 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
             <div className="flex flex-col gap-4" data-testid="conn-engine">
               {ENGINE_GROUPS.map((g) => (
                 <div key={g} className="flex flex-col gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{t(g)}</p>
+                  <p className="text-[13px] uppercase tracking-wider text-muted-foreground/70">{t(g)}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                     {Object.entries(ENGINES)
                       .filter(([, e]) => e.group === g)

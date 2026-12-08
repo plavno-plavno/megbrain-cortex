@@ -51,6 +51,19 @@
   --ring: #707070;
 }
 
+/* Размер шрифтов консоли: шкала Tailwind ×1.2 (2026-12-08: по просьбе — крупнее на 20 %). Межстрочные — пропорциональны. */
+@theme {
+  --text-xs: 0.9rem;
+  --text-sm: 1.05rem;
+  --text-base: 1.2rem;
+  --text-lg: 1.35rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 1.8rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 2.7rem;
+  --text-5xl: 3.6rem;
+}
+
 @theme inline {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
@@ -135,52 +148,132 @@
 .roll[aria-current="page"] .roll-char > span {
   transform: translateY(-100%);
 }
-.roll-char:nth-child(2) > span { transition-delay: 25ms; }
-.roll-char:nth-child(3) > span { transition-delay: 50ms; }
-.roll-char:nth-child(4) > span { transition-delay: 75ms; }
-.roll-char:nth-child(5) > span { transition-delay: 100ms; }
-.roll-char:nth-child(6) > span { transition-delay: 125ms; }
-.roll-char:nth-child(7) > span { transition-delay: 150ms; }
-.roll-char:nth-child(8) > span { transition-delay: 175ms; }
-.roll-char:nth-child(9) > span { transition-delay: 200ms; }
-.roll-char:nth-child(10) > span { transition-delay: 225ms; }
-.roll-char:nth-child(11) > span { transition-delay: 250ms; }
-.roll-char:nth-child(12) > span { transition-delay: 275ms; }
-.roll-char:nth-child(13) > span { transition-delay: 300ms; }
-.roll-char:nth-child(14) > span { transition-delay: 325ms; }
-.roll-char:nth-child(15) > span { transition-delay: 350ms; }
-.roll-char:nth-child(16) > span { transition-delay: 375ms; }
-.roll-char:nth-child(17) > span { transition-delay: 400ms; }
-.roll-char:nth-child(18) > span { transition-delay: 425ms; }
-.roll-char:nth-child(19) > span { transition-delay: 450ms; }
-.roll-char:nth-child(20) > span { transition-delay: 475ms; }
-.roll-char:nth-child(21) > span { transition-delay: 500ms; }
-.roll-char:nth-child(22) > span { transition-delay: 525ms; }
-.roll-char:nth-child(23) > span { transition-delay: 550ms; }
-.roll-char:nth-child(24) > span { transition-delay: 575ms; }
-.roll-char:nth-child(25) > span { transition-delay: 600ms; }
-.roll-char:nth-child(26) > span { transition-delay: 625ms; }
-.roll-char:nth-child(27) > span { transition-delay: 650ms; }
-.roll-char:nth-child(28) > span { transition-delay: 675ms; }
-.roll-char:nth-child(29) > span { transition-delay: 700ms; }
-.roll-char:nth-child(30) > span { transition-delay: 725ms; }
-.roll-char:nth-child(31) > span { transition-delay: 750ms; }
-.roll-char:nth-child(32) > span { transition-delay: 775ms; }
-.roll-char:nth-child(33) > span { transition-delay: 800ms; }
-.roll-char:nth-child(34) > span { transition-delay: 825ms; }
-.roll-char:nth-child(35) > span { transition-delay: 850ms; }
-.roll-char:nth-child(36) > span { transition-delay: 875ms; }
-.roll-char:nth-child(37) > span { transition-delay: 900ms; }
-.roll-char:nth-child(38) > span { transition-delay: 925ms; }
-.roll-char:nth-child(39) > span { transition-delay: 950ms; }
-.roll-char:nth-child(40) > span { transition-delay: 975ms; }
+.roll-char:nth-child(2) > span {
+  transition-delay: 25ms;
+}
+.roll-char:nth-child(3) > span {
+  transition-delay: 50ms;
+}
+.roll-char:nth-child(4) > span {
+  transition-delay: 75ms;
+}
+.roll-char:nth-child(5) > span {
+  transition-delay: 100ms;
+}
+.roll-char:nth-child(6) > span {
+  transition-delay: 125ms;
+}
+.roll-char:nth-child(7) > span {
+  transition-delay: 150ms;
+}
+.roll-char:nth-child(8) > span {
+  transition-delay: 175ms;
+}
+.roll-char:nth-child(9) > span {
+  transition-delay: 200ms;
+}
+.roll-char:nth-child(10) > span {
+  transition-delay: 225ms;
+}
+.roll-char:nth-child(11) > span {
+  transition-delay: 250ms;
+}
+.roll-char:nth-child(12) > span {
+  transition-delay: 275ms;
+}
+.roll-char:nth-child(13) > span {
+  transition-delay: 300ms;
+}
+.roll-char:nth-child(14) > span {
+  transition-delay: 325ms;
+}
+.roll-char:nth-child(15) > span {
+  transition-delay: 350ms;
+}
+.roll-char:nth-child(16) > span {
+  transition-delay: 375ms;
+}
+.roll-char:nth-child(17) > span {
+  transition-delay: 400ms;
+}
+.roll-char:nth-child(18) > span {
+  transition-delay: 425ms;
+}
+.roll-char:nth-child(19) > span {
+  transition-delay: 450ms;
+}
+.roll-char:nth-child(20) > span {
+  transition-delay: 475ms;
+}
+.roll-char:nth-child(21) > span {
+  transition-delay: 500ms;
+}
+.roll-char:nth-child(22) > span {
+  transition-delay: 525ms;
+}
+.roll-char:nth-child(23) > span {
+  transition-delay: 550ms;
+}
+.roll-char:nth-child(24) > span {
+  transition-delay: 575ms;
+}
+.roll-char:nth-child(25) > span {
+  transition-delay: 600ms;
+}
+.roll-char:nth-child(26) > span {
+  transition-delay: 625ms;
+}
+.roll-char:nth-child(27) > span {
+  transition-delay: 650ms;
+}
+.roll-char:nth-child(28) > span {
+  transition-delay: 675ms;
+}
+.roll-char:nth-child(29) > span {
+  transition-delay: 700ms;
+}
+.roll-char:nth-child(30) > span {
+  transition-delay: 725ms;
+}
+.roll-char:nth-child(31) > span {
+  transition-delay: 750ms;
+}
+.roll-char:nth-child(32) > span {
+  transition-delay: 775ms;
+}
+.roll-char:nth-child(33) > span {
+  transition-delay: 800ms;
+}
+.roll-char:nth-child(34) > span {
+  transition-delay: 825ms;
+}
+.roll-char:nth-child(35) > span {
+  transition-delay: 850ms;
+}
+.roll-char:nth-child(36) > span {
+  transition-delay: 875ms;
+}
+.roll-char:nth-child(37) > span {
+  transition-delay: 900ms;
+}
+.roll-char:nth-child(38) > span {
+  transition-delay: 925ms;
+}
+.roll-char:nth-child(39) > span {
+  transition-delay: 950ms;
+}
+.roll-char:nth-child(40) > span {
+  transition-delay: 975ms;
+}
 
 /* Заливка из центра: фон кнопки вырастает кругом, текст инвертируется. */
 .fill-hover {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  transition: color 0.5s var(--ease-out), border-color 0.5s var(--ease-out);
+  transition:
+    color 0.5s var(--ease-out),
+    border-color 0.5s var(--ease-out);
 }
 .fill-hover::before {
   content: "";
@@ -209,7 +302,9 @@
   transition: transform 0.5s var(--ease-out);
 }
 .row-hover .row-thumb {
-  transition: transform 0.6s var(--ease-out), background-color 0.5s var(--ease-out);
+  transition:
+    transform 0.6s var(--ease-out),
+    background-color 0.5s var(--ease-out);
 }
 .row-hover:hover .row-title {
   transform: translateX(8px);
@@ -220,7 +315,9 @@
 .row-hover .row-arrow {
   opacity: 0;
   transform: translateX(-8px);
-  transition: opacity 0.4s var(--ease-out), transform 0.5s var(--ease-out);
+  transition:
+    opacity 0.4s var(--ease-out),
+    transform 0.5s var(--ease-out);
 }
 .row-hover:hover .row-arrow {
   opacity: 1;
@@ -248,12 +345,15 @@
 }
 .float-label {
   transform: translateY(1.9rem);
-  transition: color 0.4s var(--ease-out), transform 0.3s var(--ease-out), font-size 0.3s var(--ease-out);
+  transition:
+    color 0.4s var(--ease-out),
+    transform 0.3s var(--ease-out),
+    font-size 0.3s var(--ease-out);
 }
 .underline-field:focus-within .float-label,
 .underline-field[data-filled="true"] .float-label {
   transform: translateY(0);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: #8a8a8a;
 }
 
@@ -329,7 +429,7 @@
 .fly-letter:nth-child(1) {
   animation-name: mb-fly-1;
   animation-duration: 1.05s;
-  animation-delay: 0.0s;
+  animation-delay: 0s;
   animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes mb-fly-2 {
@@ -412,7 +512,7 @@
 }
 .fly-letter:nth-child(5) {
   animation-name: mb-fly-5;
-  animation-duration: 1.0s;
+  animation-duration: 1s;
   animation-delay: 0.3s;
   animation-timing-function: cubic-bezier(0.22, 1.6, 0.36, 1);
 }
@@ -522,40 +622,100 @@
   display: inline-block;
   animation: mb-mask-up 0.9s var(--ease-io) both;
 }
-.mask-line:nth-child(2) > span { animation-delay: 70ms; }
-.mask-line:nth-child(3) > span { animation-delay: 140ms; }
-.mask-line:nth-child(4) > span { animation-delay: 210ms; }
-.mask-line:nth-child(5) > span { animation-delay: 280ms; }
-.mask-line:nth-child(6) > span { animation-delay: 350ms; }
-.mask-line:nth-child(7) > span { animation-delay: 420ms; }
-.mask-line:nth-child(8) > span { animation-delay: 490ms; }
-.mask-line:nth-child(9) > span { animation-delay: 560ms; }
-.mask-line:nth-child(10) > span { animation-delay: 630ms; }
-.mask-line:nth-child(11) > span { animation-delay: 700ms; }
-.mask-line:nth-child(12) > span { animation-delay: 770ms; }
-.stagger > :nth-child(1) { animation-delay: 120ms; }
-.stagger > :nth-child(2) { animation-delay: 190ms; }
-.stagger > :nth-child(3) { animation-delay: 260ms; }
-.stagger > :nth-child(4) { animation-delay: 330ms; }
-.stagger > :nth-child(5) { animation-delay: 400ms; }
-.stagger > :nth-child(6) { animation-delay: 470ms; }
-.stagger > :nth-child(7) { animation-delay: 540ms; }
-.stagger > :nth-child(8) { animation-delay: 610ms; }
-.stagger > :nth-child(9) { animation-delay: 680ms; }
-.stagger > :nth-child(10) { animation-delay: 750ms; }
+.mask-line:nth-child(2) > span {
+  animation-delay: 70ms;
+}
+.mask-line:nth-child(3) > span {
+  animation-delay: 140ms;
+}
+.mask-line:nth-child(4) > span {
+  animation-delay: 210ms;
+}
+.mask-line:nth-child(5) > span {
+  animation-delay: 280ms;
+}
+.mask-line:nth-child(6) > span {
+  animation-delay: 350ms;
+}
+.mask-line:nth-child(7) > span {
+  animation-delay: 420ms;
+}
+.mask-line:nth-child(8) > span {
+  animation-delay: 490ms;
+}
+.mask-line:nth-child(9) > span {
+  animation-delay: 560ms;
+}
+.mask-line:nth-child(10) > span {
+  animation-delay: 630ms;
+}
+.mask-line:nth-child(11) > span {
+  animation-delay: 700ms;
+}
+.mask-line:nth-child(12) > span {
+  animation-delay: 770ms;
+}
+.stagger > :nth-child(1) {
+  animation-delay: 120ms;
+}
+.stagger > :nth-child(2) {
+  animation-delay: 190ms;
+}
+.stagger > :nth-child(3) {
+  animation-delay: 260ms;
+}
+.stagger > :nth-child(4) {
+  animation-delay: 330ms;
+}
+.stagger > :nth-child(5) {
+  animation-delay: 400ms;
+}
+.stagger > :nth-child(6) {
+  animation-delay: 470ms;
+}
+.stagger > :nth-child(7) {
+  animation-delay: 540ms;
+}
+.stagger > :nth-child(8) {
+  animation-delay: 610ms;
+}
+.stagger > :nth-child(9) {
+  animation-delay: 680ms;
+}
+.stagger > :nth-child(10) {
+  animation-delay: 750ms;
+}
 
 /* Индикатор активного раздела скользит между пунктами меню. */
 .nav-indicator {
-  transition: transform 0.55s var(--ease-snap), height 0.55s var(--ease-snap);
+  transition:
+    transform 0.55s var(--ease-snap),
+    height 0.55s var(--ease-snap);
 }
-.nav-indicator[data-index="0"] { transform: translateY(0%); }
-.nav-indicator[data-index="1"] { transform: translateY(100%); }
-.nav-indicator[data-index="2"] { transform: translateY(200%); }
-.nav-indicator[data-index="3"] { transform: translateY(300%); }
-.nav-indicator[data-index="4"] { transform: translateY(400%); }
-.nav-indicator[data-index="5"] { transform: translateY(500%); }
-.nav-indicator[data-index="6"] { transform: translateY(600%); }
-.nav-indicator[data-index="7"] { transform: translateY(700%); }
+.nav-indicator[data-index="0"] {
+  transform: translateY(0%);
+}
+.nav-indicator[data-index="1"] {
+  transform: translateY(100%);
+}
+.nav-indicator[data-index="2"] {
+  transform: translateY(200%);
+}
+.nav-indicator[data-index="3"] {
+  transform: translateY(300%);
+}
+.nav-indicator[data-index="4"] {
+  transform: translateY(400%);
+}
+.nav-indicator[data-index="5"] {
+  transform: translateY(500%);
+}
+.nav-indicator[data-index="6"] {
+  transform: translateY(600%);
+}
+.nav-indicator[data-index="7"] {
+  transform: translateY(700%);
+}
 
 /* Плавная прокрутка Lenis. */
 html.lenis,
@@ -572,7 +732,57 @@ html.lenis body {
 /* Логотип-спираль: раскрывается как пружина — разворот с затухающими колебаниями (кривая --spring,
  * ζ≈0,32) и проявление от центра к краю: маска логотипа пересекается с растущим кругом. */
 :root {
-  --spring: linear(0.0000, 0.0344, 0.1280, 0.2651, 0.4295, 0.6060, 0.7807, 0.9423, 1.0821, 1.1941, 1.2753, 1.3252, 1.3453, 1.3391, 1.3113, 1.2670, 1.2119, 1.1513, 1.0903, 1.0330, 0.9825, 0.9413, 0.9106, 0.8907, 0.8813, 0.8814, 0.8893, 0.9035, 0.9218, 0.9424, 0.9637, 0.9839, 1.0021, 1.0172, 1.0287, 1.0365, 1.0406, 1.0413, 1.0392, 1.0348, 1.0287, 1.0217, 1.0144, 1.0072, 1.0007, 0.9952, 0.9909, 0.9879, 0.9862);
+  --spring: linear(
+    0,
+    0.0344,
+    0.128,
+    0.2651,
+    0.4295,
+    0.606,
+    0.7807,
+    0.9423,
+    1.0821,
+    1.1941,
+    1.2753,
+    1.3252,
+    1.3453,
+    1.3391,
+    1.3113,
+    1.267,
+    1.2119,
+    1.1513,
+    1.0903,
+    1.033,
+    0.9825,
+    0.9413,
+    0.9106,
+    0.8907,
+    0.8813,
+    0.8814,
+    0.8893,
+    0.9035,
+    0.9218,
+    0.9424,
+    0.9637,
+    0.9839,
+    1.0021,
+    1.0172,
+    1.0287,
+    1.0365,
+    1.0406,
+    1.0413,
+    1.0392,
+    1.0348,
+    1.0287,
+    1.0217,
+    1.0144,
+    1.0072,
+    1.0007,
+    0.9952,
+    0.9909,
+    0.9879,
+    0.9862
+  );
 }
 @property --reveal {
   syntax: "<percentage>";
@@ -685,26 +895,61 @@ html.lenis body {
 
 /* Мастер уведомлений: неверный код — клетки вздрагивают; успех — галочка выпрыгивает пружиной. */
 @keyframes mb-otp-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-8px); }
-  40% { transform: translateX(7px); }
-  60% { transform: translateX(-5px); }
-  80% { transform: translateX(3px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
 }
-.otp-shake { animation: mb-otp-shake .45s var(--ease-out); }
+.otp-shake {
+  animation: mb-otp-shake 0.45s var(--ease-out);
+}
 @keyframes mb-done-pop {
-  from { transform: scale(.2) rotate(-40deg); opacity: 0; }
-  to { transform: none; opacity: 1; }
+  from {
+    transform: scale(0.2) rotate(-40deg);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }
-.done-pop { animation: mb-done-pop .9s var(--spring) both; box-shadow: 0 0 0 0 rgba(122,92,255,.5); }
+.done-pop {
+  animation: mb-done-pop 0.9s var(--spring) both;
+  box-shadow: 0 0 0 0 rgba(122, 92, 255, 0.5);
+}
 @media (prefers-reduced-motion: reduce) {
-  .otp-shake, .done-pop { animation: none; }
+  .otp-shake,
+  .done-pop {
+    animation: none;
+  }
 }
 
 /* Медленное непрерывное вращение пружины на главной. */
-@keyframes mb-spin-slow { to { transform: rotate(360deg); } }
-.spin-slow { animation: mb-spin-slow 14s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .spin-slow { animation: none; } }
+@keyframes mb-spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin-slow {
+  animation: mb-spin-slow 14s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin-slow {
+    animation: none;
+  }
+}
 
 /* Tailwind 4 оставляет у кнопок курсор-стрелку: всё кликабельное показывает руку, недоступное — запрет. */
 @layer base {
@@ -735,6 +980,6 @@ html.lenis body {
 }
 .underline-field:has(input:autofill) .float-label {
   transform: translateY(0);
-  font-size: 0.75rem;
+  font-size: 0.9rem;
   color: #8a8a8a;
 }

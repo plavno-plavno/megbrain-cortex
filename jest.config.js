@@ -20,11 +20,13 @@ module.exports = {
   testRegex: '.*\\.spec\\.ts$',
   transform: {
     // allowJs so ts-jest can also transpile the ESM-only deps below
-    '^.+\\.(t|j)s$': ['ts-jest', { tsconfig: { allowJs: true } }],
+    '^.+\\.(t|j)s$': ['ts-jest', { tsconfig: { allowJs: true, module: 'commonjs' } }],
   },
   // node_modules is not transformed by default, but `uuid` (v13) ships ESM only
   // and is imported by src — let ts-jest transpile it instead of choking on it.
-  transformIgnorePatterns: ['/node_modules/(?!.*(uuid|path-to-regexp|jose)/)'],
+  transformIgnorePatterns: [
+    '/node_modules/(?!.*(uuid|path-to-regexp|jose|ai|@ai-sdk|@standard-schema|eventsource-parser|@vercel|zod|@workflow/serde)/)',
+  ],
   collectCoverageFrom: ['src/**/*.(t|j)s'],
   coverageDirectory: '<rootDir>/coverage',
   testEnvironment: 'node',

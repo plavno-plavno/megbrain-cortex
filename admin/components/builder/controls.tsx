@@ -161,5 +161,5 @@ export function Label({ children, hint }: { children: ReactNode; hint?: ReactNod
 /** Пометка «следующий этап» у частей макета, которых нет в текущей спеке. */
 export function Later({ children }: { children?: ReactNode }) {
   const t = useT();
-  return <span className="inline-flex items-center rounded-full border border-dashed border-input px-2 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground">{children ?? t("следующий этап")}</span>;
+  return <span className="inline-flex items-center rounded-full border border-dashed border-input px-2 py-0.5 text-[13px] whitespace-nowrap text-muted-foreground">{children ?? t("следующий этап")}</span>;
 }

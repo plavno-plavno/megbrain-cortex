@@ -122,7 +122,7 @@ export function Badge({ tone = "muted", children, testId }: { tone?: "muted" | "
     <span
       data-testid={testId}
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] whitespace-nowrap",
+        "inline-flex items-center rounded-full border px-2 py-0.5 text-[13px] whitespace-nowrap",
         tone === "ok" && "border-emerald-400/30 text-emerald-300",
         tone === "bad" && "border-destructive/40 text-destructive",
         tone === "warn" && "border-amber-300/30 text-amber-200",

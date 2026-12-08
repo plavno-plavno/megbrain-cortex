@@ -24,4 +24,3 @@ export const jsonHighlight = HighlightStyle.define([
   { tag: [t.number, t.bool, t.null], color: "#7dd3fc" },
   { tag: t.punctuation, color: "#8a8a8a" },
 ]);
-

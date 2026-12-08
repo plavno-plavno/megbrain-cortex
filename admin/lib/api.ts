@@ -128,6 +128,8 @@ const ERRORS: Record<string, string> = {
   llm_connection_exists: "Подключение LLM с таким идентификатором уже есть",
   invalid_llm_connection: "Подключение LLM заполнено неверно",
   invalid_language: "Язык не поддерживается",
+  harness_model_not_configured: "Модель помощника cortex не выбрана: задайте её в «Настройки системы → Подключения LLM»",
+  assistant_model_failed: "Модель помощника не ответила: {detail}",
   invalid_phone: "Неверный номер телефона",
   phone_requires_verification: "Номер нужно подтвердить",
   too_soon: "Подождите перед следующей попыткой",

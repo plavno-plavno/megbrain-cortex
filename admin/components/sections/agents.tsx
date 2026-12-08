@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Bot, ChevronRight, LayoutTemplate, PencilLine, Plus, Upload } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight, PencilLine, Plus, Upload } from "lucide-react";
 import { navigate } from "@/lib/nav";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
@@ -53,9 +53,6 @@ export function AgentsSection({ can }: { can: Can }) {
       lead={t("Каталог агентов клиента и их версии.")}
       actions={
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => navigate("/agents/_mock")} data-testid="builder-mock-open">
-            <LayoutTemplate className="h-4 w-4" /> {t("Макет конструктора")}
-          </Button>
           {can("admin:agents:edit") ? (
             <Button onClick={() => setCreating(true)} data-testid="agent-create-open">
               <Plus className="h-4 w-4" /> {t("Создать агента")}
