@@ -61,6 +61,12 @@ export class BuilderController {
     return this.builder.create(b ?? { title: '' }, req.user.id);
   }
 
+  @Get(':agentId/builder')
+  @Permission(READ)
+  summary(@Param('agentId') agentId: string) {
+    return this.builder.summary(agentId);
+  }
+
   @Get(':agentId/draft')
   @Permission(READ)
   async draft(@Param('agentId') agentId: string) {

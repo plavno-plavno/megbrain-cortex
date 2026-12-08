@@ -761,6 +761,7 @@ export class BuilderService {
           source: 'builder',
           title: d.meta.title.trim() || agentId,
           description: d.meta.description,
+          starters: d.meta.starters.slice(0, 6),
         },
       );
       const grantsChanged = await this.syncRunRoles(agentId, d.meta.run, m);
@@ -912,6 +913,38 @@ export class BuilderService {
     });
   }
 
+  /** Сводка агента для экрана конструктора: источник версий, действующая версия, список версий. */
+  async summary(agentId: string) {
+    const a = await this.ds
+      .getRepository(Agent)
+      .findOne({ where: { id: agentId }, relations: { owner: true } });
+    if (!a)
+      throw new NotFoundException({
+        code: 'not_found',
+        message: 'agent not found',
+      });
+    const versions = await this.ds.getRepository(AgentVersion).find({
+      where: { agent: { id: agentId } },
+      select: { version: true, uploadedBy: true, createdAt: true },
+      order: { version: 'DESC' },
+    });
+    return {
+      id: a.id,
+      title: a.title,
+      description: a.description,
+      owner: userRef(a.owner.id),
+      status: a.status,
+      source: a.source,
+      currentVersion: a.currentVersion,
+      starters: a.starters,
+      versions: versions.map((v) => ({
+        version: v.version,
+        uploadedBy: v.uploadedBy,
+        createdAt: v.createdAt,
+      })),
+    };
+  }
+
   // ---------- служебное ----------
 
   /** Содержимое нового черновика из действующей версии (или пустое, если версий нет). */
@@ -937,7 +970,7 @@ export class BuilderService {
       meta: {
         title: agent.title,
         description: agent.description,
-        starters: [],
+        starters: agent.starters ?? [],
         run: cur.run,
       },
       baseVersion: cur.version,

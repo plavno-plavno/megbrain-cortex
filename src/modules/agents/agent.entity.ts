@@ -37,6 +37,10 @@ export class Agent {
   @Column({ type: 'varchar', length: 10, default: 'ci' })
   source: AgentSource;
 
+  /** Примеры запросов, которые клиент показывает при выборе агента (до шести). */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  starters: string[];
+
   /** Указатель «текущая»: опубликованная версия; `null` — ещё не публиковался. */
   @Column({ type: 'int', nullable: true })
   currentVersion: number | null;
