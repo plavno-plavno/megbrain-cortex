@@ -23,6 +23,9 @@ interface Entry {
   websiteUrl: string | null;
   headers: Header[];
   version: string | null;
+  category: string;
+  official: boolean;
+  hasIcon: boolean;
 }
 interface Status {
   entries: number;
@@ -51,17 +54,29 @@ const host = (u: string) => {
     return u;
   }
 };
-/** Сервер самого сервиса: имя реестра `com.notion/…`, а адрес — на домене notion. */
-const vendorOf = (e: Entry) => {
-  const m = /^(?:com|io|ai|dev|app|so|co|net|org)\.([a-z0-9-]+)\//.exec(e.name);
-  if (!m || m[1] === "github") return null;
-  return host(e.url).split(".").includes(m[1]) ? m[1] : null;
-};
+const vendorOf = (e: Entry) => /^(?:com|io|ai|dev|app|so|co|net|org|us|cloud)\.(?:github\.)?([a-z0-9-]+)\//.exec(e.name)?.[1] ?? null;
 const titleOf = (e: Entry) => {
   if (e.title !== e.name) return e.title;
-  const v = vendorOf(e) ?? e.name.split("/").pop() ?? e.name;
+  const v = (e.official ? vendorOf(e) : null) ?? e.name.split("/").pop() ?? e.name;
   return v.charAt(0).toUpperCase() + v.slice(1);
 };
+const CATEGORIES: { key: string; label: string }[] = [
+  { key: "dev", label: "Разработка" },
+  { key: "tasks", label: "Задачи и проекты" },
+  { key: "docs", label: "Документы и знания" },
+  { key: "crm", label: "CRM и продажи" },
+  { key: "finance", label: "Финансы и платежи" },
+  { key: "commerce", label: "Интернет-магазины" },
+  { key: "marketing", label: "Маркетинг и аналитика" },
+  { key: "comms", label: "Почта и общение" },
+  { key: "data", label: "Данные и базы" },
+  { key: "cloud", label: "Облако и DevOps" },
+  { key: "security", label: "Безопасность" },
+  { key: "design", label: "Дизайн и медиа" },
+  { key: "search", label: "Поиск и веб" },
+  { key: "ai", label: "ИИ и агенты" },
+  { key: "other", label: "Другое" },
+];
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "—");
 
 /** Мастер MCP-подключения: из каталога (официальный реестр MCP) или вручную → ключ и название → проверка. */
@@ -179,7 +194,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
           <div className="flex flex-col gap-5">
             {entry && path === "catalog" ? (
               <div className="flex items-start gap-3">
-                <Mono text={titleOf(entry)} />
+                <ServerIcon entry={entry} />
                 <div className="min-w-0">
                   <p className="text-[15px] font-medium">{titleOf(entry)}</p>
                   <p className="truncate text-xs text-muted-foreground">{entry.url}</p>
@@ -302,6 +317,65 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
   );
 }
 
+const chip = (on: boolean) =>
+  cn("rounded-full border px-3 py-1 text-xs transition-colors duration-500", on ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground");
+
+type Brand = { path: string; hex: string };
+let brands: Promise<Map<string, Brand>> | null = null;
+/** Логотипы брендов simple-icons — отдельным куском, только когда открыт каталог. */
+const loadBrands = () =>
+  (brands ??= import("simple-icons").then((m) => {
+    const out = new Map<string, Brand>();
+    for (const v of Object.values(m) as unknown[]) {
+      const i = v as { slug?: string; path?: string; hex?: string };
+      if (i?.slug && i.path && i.hex) out.set(i.slug, { path: i.path, hex: i.hex });
+    }
+    return out;
+  }));
+
+/** Ключи бренда для официального сервера: имя сервиса и основной домен (mcp.notion.com → notion). */
+const brandKeys = (e: Entry) => {
+  if (!e.official) return [];
+  const labels = host(e.url).toLowerCase().split(".");
+  const site = labels.length >= 2 ? labels[labels.length - 2] : "";
+  return [vendorOf(e), site].filter((x): x is string => !!x).map((x) => x.replace(/[^a-z0-9]/g, ""));
+};
+
+/** Иконка сервера: логотип бренда (официальные) → иконка из реестра через cortex → буква. */
+function ServerIcon({ entry }: { entry: Entry }) {
+  const [brand, setBrand] = useState<Brand | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    const keys = brandKeys(entry);
+    if (!keys.length) return;
+    let live = true;
+    void loadBrands().then((m) => {
+      const b = keys.map((k) => m.get(k)).find(Boolean);
+      if (live && b) setBrand(b);
+    });
+    return () => {
+      live = false;
+    };
+  }, [entry]);
+  if (brand) {
+    const light = parseInt(brand.hex.slice(0, 2), 16) * 0.299 + parseInt(brand.hex.slice(2, 4), 16) * 0.587 + parseInt(brand.hex.slice(4, 6), 16) * 0.114 > 160;
+    return (
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10" style={{ background: `#${brand.hex}`, color: light ? "#000" : "#fff" }} data-icon="brand" aria-hidden>
+        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor">
+          <path d={brand.path} />
+        </svg>
+      </span>
+    );
+  }
+  if (entry.hasIcon && !imgFailed)
+    return (
+      <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/10 bg-white" data-icon="registry" aria-hidden>
+        <img src={`/api/connections/catalog/${entry.id}/icon`} alt="" className="h-full w-full object-contain" loading="lazy" onError={() => setImgFailed(true)} />
+      </span>
+    );
+  return <Mono text={titleOf(entry)} />;
+}
+
 function Mono({ text }: { text: string }) {
   const letter = (text.trim()[0] ?? "?").toUpperCase();
   let h = 0;
@@ -316,20 +390,24 @@ function Mono({ text }: { text: string }) {
 /** Каталог: поиск по названию, описанию и адресу; загрузка из официального реестра MCP. */
 function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Entry) => void }) {
   const [q, setQ] = useState("");
-  const [res, setRes] = useState<{ data: Entry[]; total: number; status: Status } | null>(null);
+  const [category, setCategory] = useState("");
+  const [official, setOfficial] = useState<"" | "true" | "false">("true");
+  const [res, setRes] = useState<{ data: Entry[]; total: number; facets: Record<string, number>; status: Status } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const h = setTimeout(
       () =>
-        void api<{ data: Entry[]; total: number; status: Status }>(`/connections/catalog?limit=30&q=${encodeURIComponent(q)}`)
+        void api<{ data: Entry[]; total: number; facets: Record<string, number>; status: Status }>(
+          `/connections/catalog?limit=30&q=${encodeURIComponent(q)}${category ? `&category=${category}` : ""}${official ? `&official=${official}` : ""}`,
+        )
           .then((r) => (setRes(r), setError(null)))
           .catch((e) => setError(e instanceof ApiError ? e.message : "Каталог не загрузился")),
       q ? 250 : 0,
     );
     return () => clearTimeout(h);
-  }, [q, tick]);
+  }, [q, tick, category, official]);
 
   const refreshing = res?.status.refreshing;
   useEffect(() => {
@@ -359,6 +437,31 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
         {refreshing ? `Загрузка из реестра MCP… записей: ${st?.loaded ?? 0}` : st ? `Серверов в каталоге: ${st.entries.toLocaleString("ru-RU")} · обновлён ${fmt(st.updatedAt)} · источник — официальный реестр MCP` : "…"}
         {st?.error ? <span className="text-destructive"> · ошибка загрузки: {st.error}</span> : null}
       </p>
+      <div className="flex flex-col gap-3" data-testid="catalog-filters">
+        <div className="flex flex-wrap gap-1.5" data-testid="catalog-official-filter">
+          {(
+            [
+              { v: "true", label: "Официальные" },
+              { v: "false", label: "Неофициальные" },
+              { v: "", label: "Все" },
+            ] as const
+          ).map((o) => (
+            <button key={o.v || "all"} type="button" aria-pressed={official === o.v} data-value={o.v || "all"} onClick={() => setOfficial(o.v)} className={chip(official === o.v)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1.5" data-testid="catalog-categories">
+          <button type="button" aria-pressed={!category} data-value="all" onClick={() => setCategory("")} className={chip(!category)}>
+            Все категории
+          </button>
+          {CATEGORIES.filter((c) => (res?.facets[c.key] ?? 0) > 0 || category === c.key).map((c) => (
+            <button key={c.key} type="button" aria-pressed={category === c.key} data-value={c.key} onClick={() => setCategory(category === c.key ? "" : c.key)} className={chip(category === c.key)}>
+              {c.label} <span className="opacity-60">{(res?.facets[c.key] ?? 0).toLocaleString("ru-RU")}</span>
+            </button>
+          ))}
+        </div>
+      </div>
       {error ? <Notice tone="bad">{error}</Notice> : null}
       {st && st.entries === 0 && !refreshing ? <Notice testId="catalog-empty">Каталог пуст. Нажмите «Загрузить каталог» — cortex загрузит удалённые MCP-серверы из официального реестра (несколько минут).</Notice> : null}
       {res && res.data.length ? (
@@ -372,11 +475,11 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
               data-testid="catalog-entry"
               data-name={e.name}
             >
-              <Mono text={titleOf(e)} />
+              <ServerIcon entry={e} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
                   <span className="truncate text-[15px] font-medium">{titleOf(e)}</span>
-                  {vendorOf(e) ? (
+                  {e.official ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 px-2 py-0.5 text-[10px] text-emerald-300" data-testid="catalog-official">
                       <BadgeCheck className="h-3 w-3" /> официальный
                     </span>
@@ -395,7 +498,7 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
           ))}
         </div>
       ) : res && st && st.entries > 0 ? (
-        <Notice>Ничего не найдено. Попробуйте другое слово или подключите сервер вручную.</Notice>
+        <Notice>{official === "true" ? "Официальных серверов не найдено — посмотрите «Все» или подключите сервер вручную." : "Ничего не найдено. Попробуйте другое слово, другую категорию или подключите сервер вручную."}</Notice>
       ) : null}
       {res && res.total > res.data.length ? <p className="text-xs text-muted-foreground">Показаны первые {res.data.length} из {res.total.toLocaleString("ru-RU")} — уточните поиск.</p> : null}
     </div>

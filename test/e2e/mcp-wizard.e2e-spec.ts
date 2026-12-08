@@ -136,7 +136,7 @@ describe('мастер MCP-подключения и каталог', () => {
               remotes: [
                 {
                   type: 'streamable-http',
-                  url: 'https://acme.dev/mcp',
+                  url: 'https://crm-hub.example.net/mcp',
                   headers: [
                     { name: 'Authorization', isSecret: true, isRequired: true },
                   ],
@@ -171,6 +171,25 @@ describe('мастер MCP-подключения и каталог', () => {
       .get('/api/v1/connections/catalog?q=acme')
       .auth(admin, bearer)
       .expect(200);
+    expect(jira.body.data[0]).toMatchObject({
+      official: true,
+      category: 'tasks',
+      hasIcon: false,
+    });
+    expect(jira.body.data[0].iconUrl).toBeUndefined();
+    const official = await request(t.url)
+      .get('/api/v1/connections/catalog?official=true')
+      .auth(admin, bearer)
+      .expect(200);
+    expect(official.body.data.map((e: { name: string }) => e.name)).toEqual([
+      'com.atlassian/rovo',
+    ]);
+    const tasks = await request(t.url)
+      .get('/api/v1/connections/catalog?category=tasks')
+      .auth(admin, bearer)
+      .expect(200);
+    expect(tasks.body.total).toBe(1);
+    expect(all.body.facets).toEqual({ tasks: 1, crm: 1 });
     expect(crm.body.data[0].headers).toEqual([
       { name: 'Authorization', isSecret: true, isRequired: true },
     ]);

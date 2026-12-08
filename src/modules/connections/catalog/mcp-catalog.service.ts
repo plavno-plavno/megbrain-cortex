@@ -3,6 +3,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AuditService } from '@modules/audit/audit.service';
 import { CatalogHeader, McpCatalogEntry } from './mcp-catalog.entity';
+import { fetchIcon, Icon } from './catalog-icon';
+import { categoryOf, isOfficial } from './catalog-classify';
 
 export const REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
 
@@ -13,6 +15,7 @@ interface RegistryServer {
     description?: string;
     version?: string;
     websiteUrl?: string;
+    icons?: { src?: string; mimeType?: string }[];
     remotes?: { type: string; url: string; headers?: CatalogHeader[] }[];
   };
   _meta?: Record<
@@ -31,12 +34,22 @@ export function fromRegistry(
   if (!remote) return null;
   const meta = s._meta?.['io.modelcontextprotocol.registry/official'];
   if (meta?.status && meta.status !== 'active') return null;
+  const title = (s.server.title || s.server.name).slice(0, 300);
   return {
+    // Имя без `io.github.`: иначе всё с GitHub-аккаунта автора попадало бы в «Разработку».
+    category: categoryOf(
+      `${title} ${s.server.name.replace(/^io\.github\.[^/]+\//, '')} ${s.server.description ?? ''}`,
+    ),
+    official: isOfficial(s.server.name, remote.url),
     name: s.server.name.slice(0, 300),
-    title: (s.server.title || s.server.name).slice(0, 300),
+    title,
     description: (s.server.description ?? '').slice(0, 2000),
     url: remote.url.slice(0, 1000),
     websiteUrl: s.server.websiteUrl?.slice(0, 1000) ?? null,
+    iconUrl:
+      s.server.icons
+        ?.map((i) => i.src ?? '')
+        .find((src) => /^https:\/\/[^\s]{1,990}$/.test(src)) ?? null,
     headers: (remote.headers ?? []).slice(0, 10).map((h) => ({
       name: String(h.name).slice(0, 100),
       description: h.description?.slice(0, 500),
@@ -55,13 +68,20 @@ export class McpCatalogService {
   private readonly log = new Logger(McpCatalogService.name);
   private running: Promise<void> | null = null;
   private progress = { loaded: 0, error: null as string | null };
+  /** Иконки в памяти процесса: адрес → картинка (или `null` — не загрузилась). */
+  private readonly icons = new Map<string, Icon | null>();
 
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly audit: AuditService,
   ) {}
 
-  async search(q: string, limit: number, offset: number) {
+  async search(
+    q: string,
+    limit: number,
+    offset: number,
+    filter: { category?: string; official?: boolean } = {},
+  ) {
     const repo = this.ds.getRepository(McpCatalogEntry);
     const qb = repo.createQueryBuilder('e');
     const words = q
@@ -80,17 +100,29 @@ export class McpCatalogService {
         { [`w${i}`]: `%${esc(w)}%`, [`h${i}`]: `%.${esc(w)}.%` },
       ),
     );
+    // Счётчики категорий — по поиску и фильтру «официальный», без фильтра категории.
+    const facetsQb = qb.clone();
+    if (filter.official !== undefined) {
+      qb.andWhere('e.official = :official', { official: filter.official });
+      facetsQb.andWhere('e.official = :official', {
+        official: filter.official,
+      });
+    }
+    if (filter.category)
+      qb.andWhere('e.category = :category', { category: filter.category });
     if (words.length) {
       const w = esc(words[0]);
       // Сначала сервер самого сервиса (его домен или имя `com.<сервис>/…`), затем совпадение в названии.
-      qb.orderBy(
-        `CASE
+      // Официальные — всегда в начале выдачи, дальше — по близости совпадения.
+      qb.orderBy('e.official', 'DESC')
+        .addOrderBy(
+          `CASE
           WHEN lower(e.name) LIKE :own1 OR lower(e.name) LIKE :own2 OR ${hostOf} LIKE :own3 THEN 0
           WHEN lower(e.title) = :exact OR lower(e.title) LIKE :prefix THEN 1
           WHEN lower(e.title) LIKE :w0 THEN 2
           WHEN ${name} LIKE :w0 THEN 3
           ELSE 4 END`,
-      )
+        )
         .addOrderBy('length(e.title)')
         .addOrderBy('e.title')
         .setParameters({
@@ -100,9 +132,22 @@ export class McpCatalogService {
           exact: words[0],
           prefix: `${w} %`,
         });
-    } else qb.orderBy('e.publishedAt', 'DESC', 'NULLS LAST');
+    } else
+      qb.orderBy('e.official', 'DESC').addOrderBy(
+        'e.publishedAt',
+        'DESC',
+        'NULLS LAST',
+      );
     const [data, total] = await qb.skip(offset).take(limit).getManyAndCount();
-    return { data, total };
+    const facets = (
+      await facetsQb
+        .select('e.category', 'category')
+        .addSelect('count(*)::int', 'n')
+        .orderBy()
+        .groupBy('e.category')
+        .getRawMany<{ category: string; n: number }>()
+    ).reduce<Record<string, number>>((a, r) => ((a[r.category] = r.n), a), {});
+    return { data, total, facets };
   }
 
   async status() {
@@ -173,6 +218,9 @@ export class McpCatalogService {
               'description',
               'url',
               'websiteUrl',
+              'iconUrl',
+              'category',
+              'official',
               'headers',
               'version',
               'source',
@@ -195,5 +243,21 @@ export class McpCatalogService {
         details: { loaded: this.progress.loaded, pages },
       }),
     );
+  }
+
+  async icon(
+    id: number,
+    fetchImpl: typeof fetch = fetch,
+  ): Promise<Icon | null> {
+    const e = await this.ds
+      .getRepository(McpCatalogEntry)
+      .findOne({ where: { id }, select: { id: true, iconUrl: true } });
+    if (!e?.iconUrl) return null;
+    if (this.icons.has(e.iconUrl)) return this.icons.get(e.iconUrl) ?? null;
+    const icon = await fetchIcon(e.iconUrl, fetchImpl).catch(() => null);
+    if (this.icons.size >= 2000)
+      this.icons.delete(this.icons.keys().next().value as string);
+    this.icons.set(e.iconUrl, icon);
+    return icon;
   }
 }

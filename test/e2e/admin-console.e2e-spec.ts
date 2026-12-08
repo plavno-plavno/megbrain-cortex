@@ -561,6 +561,9 @@ describe('группа 11: консоль администратора', () => {
         `INSERT INTO mcp_catalog_entry (name, title, description, url, headers) VALUES ('com.example/crm', 'Example CRM', 'Customers and deals', $1, '[{"name":"Authorization","isRequired":true,"isSecret":true}]')`,
         [mcp.url],
       );
+      await page
+        .locator('[data-testid="catalog-official-filter"] [data-value="all"]')
+        .click();
       await page.getByTestId('catalog-search').fill('deals');
       await page
         .locator('[data-testid="catalog-entry"][data-name="com.example/crm"]')

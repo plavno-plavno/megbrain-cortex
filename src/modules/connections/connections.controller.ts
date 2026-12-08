@@ -9,10 +9,12 @@ import {
   Post,
   Put,
   Query,
+  Res,
   Request,
   VERSION_NEUTRAL,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply } from 'fastify';
 import { Permission } from '@utils/decorators/permission.decorator';
 import { userRef } from '@utils/ids/external-id';
 import { User } from '@usersModule/entities/user.entity';
@@ -66,11 +68,48 @@ export class ConnectionsAdminController {
     @Query('q') q?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
+    @Query('category') category?: string,
+    @Query('official') official?: string,
   ) {
     const lim = Math.min(Math.max(parseInt(limit ?? '30', 10) || 30, 1), 100);
     const off = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
-    const r = await this.catalog.search((q ?? '').slice(0, 200), lim, off);
-    return { ...r, status: await this.catalog.status() };
+    const r = await this.catalog.search((q ?? '').slice(0, 200), lim, off, {
+      category: /^[a-z]{2,20}$/.test(category ?? '') ? category : undefined,
+      official:
+        official === 'true' ? true : official === 'false' ? false : undefined,
+    });
+    return {
+      total: r.total,
+      facets: r.facets,
+      data: r.data.map(({ iconUrl, ...e }) => ({ ...e, hasIcon: !!iconUrl })),
+      status: await this.catalog.status(),
+    };
+  }
+
+  /** Иконка сервера каталога — через cortex: консоль не ходит на чужие сайты. */
+  @Get('catalog/:entry/icon')
+  @Permission({
+    name: 'admin:connections:read',
+    description: 'View MCP connections and their tools',
+    resource: 'admin',
+  })
+  async catalogIcon(@Param('entry') entry: string, @Res() res: FastifyReply) {
+    const icon = /^\d{1,10}$/.test(entry)
+      ? await this.catalog.icon(Number(entry))
+      : null;
+    if (!icon) return res.status(404).send({ code: 'not_found' });
+    return (
+      res
+        .header('content-type', icon.type)
+        .header('cache-control', 'private, max-age=86400')
+        .header('x-content-type-options', 'nosniff')
+        // SVG открывается только картинкой: скрипты внутри не выполняются.
+        .header(
+          'content-security-policy',
+          "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        )
+        .send(icon.body)
+    );
   }
 
   /** Загрузить каталог из реестра MCP заново (в фоне; ход — в `status`). */

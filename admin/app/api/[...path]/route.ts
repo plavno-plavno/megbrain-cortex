@@ -28,8 +28,14 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
     headers: { authorization: `Bearer ${s.access}`, ...(body ? { "content-type": "application/json" } : {}) },
     body,
   });
-  const text = await upstream.text();
-  const res = new NextResponse(text || null, { status: upstream.status, headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" } });
+  // Тело — байтами: через прокси идут и картинки (иконки каталога MCP).
+  const body2 = await upstream.arrayBuffer();
+  const headers: Record<string, string> = { "content-type": upstream.headers.get("content-type") ?? "application/json" };
+  for (const h of ["cache-control", "content-security-policy", "x-content-type-options"]) {
+    const v = upstream.headers.get(h);
+    if (v) headers[h] = v;
+  }
+  const res = new NextResponse(body2.byteLength ? body2 : null, { status: upstream.status, headers });
   if (upstream.status === 401) clearSession(res);
   else if (refreshed) writeSession(req, res, s);
   return res;
