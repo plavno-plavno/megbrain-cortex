@@ -38,6 +38,21 @@ export class RoleEntity extends EntityHelper {
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   uploadFileTypes: string[];
 
+  /** Лимиты запуска роли (agent-catalog «Единая валидация спеки», run-authorization «Лимиты»). */
+  @Column({ type: 'int', default: 200 })
+  maxSteps: number;
+
+  @Column({ type: 'int', default: 5_000_000 })
+  maxTokens: number;
+
+  /** Предельная длительность запуска, секунды. */
+  @Column({ type: 'int', default: 14_400 })
+  maxRunSeconds: number;
+
+  /** Квота объёма личного пространства, байты (user-provisioning, «Квоты по роли»). */
+  @Column({ type: 'bigint', default: 5_368_709_120 })
+  spaceQuotaBytes: string;
+
   /**
    * Права по умолчанию, которые сид типовых ролей уже выдал этой роли. Новые права (маршрут появился в
    * следующей версии) сид досыпает, а снятое администратором не возвращает.

@@ -129,6 +129,10 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/connections/connections.controller').then(
             (m) => m.ConnectionsAdminController,
           ),
+        () =>
+          import('../modules/agents/agents.controller').then(
+            (m) => m.AgentsAdminController,
+          ),
       ];
 
       // Load all controllers in parallel
