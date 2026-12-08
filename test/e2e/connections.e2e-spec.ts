@@ -318,6 +318,40 @@ describe('группа 5: реестр подключений', () => {
     });
   });
 
+  describe('класс риска для всех инструментов подключения', () => {
+    it('один запрос меняет класс у всех инструментов; повтор — без изменений; неверный класс — 422', async () => {
+      const cid = id();
+      await create(erp(cid));
+      await request(t.url)
+        .post(`/api/v1/connections/${cid}/tools/refresh`)
+        .auth(admin, bearer)
+        .expect(200);
+      const r = await request(t.url)
+        .put(`/api/v1/connections/${cid}/risk-class`)
+        .auth(admin, bearer)
+        .send({ riskClass: 'irreversible' });
+      expect(r.status).toBe(200);
+      expect([...r.body.changed].sort()).toEqual(['po.create', 'stock.get']);
+      const rows = await t.app
+        .get(DataSource)
+        .query(
+          `SELECT DISTINCT "riskClass" FROM connection_tool WHERE "connectionId" = $1`,
+          [cid],
+        );
+      expect(rows).toEqual([{ riskClass: 'irreversible' }]);
+      const again = await request(t.url)
+        .put(`/api/v1/connections/${cid}/risk-class`)
+        .auth(admin, bearer)
+        .send({ riskClass: 'irreversible' });
+      expect(again.body.changed).toEqual([]);
+      const bad = await request(t.url)
+        .put(`/api/v1/connections/${cid}/risk-class`)
+        .auth(admin, bearer)
+        .send({ riskClass: 'опасное' });
+      expect(bad.status).toBe(422);
+    });
+  });
+
   describe('удаление подключения (раздел «Базы данных»)', () => {
     it('удаляет запись, инструменты и права ролей; в журнале — причина; повтор — 404', async () => {
       const cid = id();

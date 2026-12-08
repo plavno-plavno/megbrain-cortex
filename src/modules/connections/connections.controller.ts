@@ -178,6 +178,24 @@ export class ConnectionsAdminController {
     return r;
   }
 
+  @Put(':id/risk-class')
+  @Permission({
+    name: 'admin:connections:update',
+    description: 'Refresh tools and assign risk classes of MCP connections',
+    resource: 'admin',
+  })
+  setRiskAll(
+    @Param('id') id: string,
+    @Body() body: { riskClass?: unknown },
+    @Request() req: { user: User },
+  ) {
+    return this.connections.setRiskClassAll(
+      id,
+      body?.riskClass,
+      userRef(req.user.id),
+    );
+  }
+
   @Put(':id/tools/:tool/risk-class')
   @Permission({
     name: 'admin:connections:update',

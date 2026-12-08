@@ -353,6 +353,38 @@ export class ConnectionsService {
     }
   }
 
+  /** Один класс риска для всех инструментов подключения (кнопки в карточке базы). */
+  async setRiskClassAll(id: string, raw: unknown, actor: string) {
+    const parsed = RiskClass.safeParse(raw);
+    if (!parsed.success)
+      throw new UnprocessableEntityException({
+        code: 'invalid_risk_class',
+        message: `riskClass must be one of ${RiskClass.options.join(', ')}`,
+      });
+    await this.get(id);
+    return this.ds.transaction(async (m) => {
+      const repo = m.getRepository(ConnectionTool);
+      const tools = await repo.find({
+        where: { connection: { id }, missing: false },
+      });
+      const changed = tools.filter((t) => t.riskClass !== parsed.data);
+      if (!changed.length) return { riskClass: parsed.data, changed: [] };
+      for (const t of changed) {
+        await this.audit.record(m, {
+          actor,
+          action: 'connection.tool_risk_class_changed',
+          subjectType: 'connection_tool',
+          subjectId: connectionToolKey(id, t.name),
+          details: { from: t.riskClass, to: parsed.data, bulk: true },
+        });
+        t.riskClass = parsed.data;
+      }
+      await repo.save(changed);
+      await this.policy.bump(m);
+      return { riskClass: parsed.data, changed: changed.map((t) => t.name) };
+    });
+  }
+
   async setRiskClass(
     id: string,
     tool: string,

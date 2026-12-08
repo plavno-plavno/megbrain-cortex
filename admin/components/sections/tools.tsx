@@ -175,6 +175,7 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
 export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: string; can: Can; roles: RoleRow[]; reloadRoles: () => Promise<void>; onBack: () => void }) {
   const c = useOne<Omit<ConnRow, "tools" | "pendingTools"> & { tools: ConnTool[] }>(`/connections/${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
+  const [bulkRisk, setBulkRisk] = useState<Risk | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const [roleOf, setRoleOf] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<string | null>(null);
@@ -245,6 +246,44 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
         <p className="mt-1 text-xs text-muted-foreground">Инструменты обновлены {fmt(d.toolsRefreshedAt)}</p>
       </Card>
       )}
+      {can("admin:connections:update") && d.tools.some((t) => !t.missing) ? (
+        <Card title={d.kind === "database" ? "Класс риска для всех таблиц и запросов" : "Класс риска для всех инструментов"} testId="risk-all">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap gap-2" data-testid="risk-all-buttons">
+              {RISK.map((r) => {
+                const live = d.tools.filter((t) => !t.missing);
+                const on = live.length > 0 && live.every((t) => t.riskClass === r.value);
+                return (
+                  <Button key={r.value} variant={on ? "default" : "outline"} aria-pressed={on} data-value={r.value} onClick={() => setBulkRisk(r.value)}>
+                    {r.label}
+                  </Button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Меняет класс сразу у всех инструментов {d.kind === "database" ? "базы" : "подключения"}; по одному — ниже. «Запись», «внешнее» и «необратимое» идут через согласование сотрудника.
+            </p>
+          </div>
+        </Card>
+      ) : null}
+      {bulkRisk ? (
+        <Confirm
+          title={`Класс «${riskLabel(bulkRisk)}» для всех инструментов?`}
+          object={`${d.title ?? d.id} (mcp:${d.id}): ${d.tools.filter((t) => !t.missing).length} инстр.`}
+          consequences={
+            bulkRisk === "read"
+              ? "Все инструменты станут «чтением» и будут выполняться без согласования — в том числе изменяющие данные. Выбирайте, только если учётка базы может лишь читать."
+              : "Классы отдельных инструментов будут заменены. Действия этих классов помощник выполняет только после согласования сотрудника."
+          }
+          action="Применить"
+          onClose={() => setBulkRisk(null)}
+          onConfirm={async () => {
+            const r = await api<{ changed: string[] }>(`${path}/risk-class`, { method: "PUT", body: { riskClass: bulkRisk } });
+            await c.reload();
+            setMsg({ tone: "ok", text: r.changed.length ? `Класс «${riskLabel(bulkRisk)}» назначен: ${r.changed.length} инстр.` : "Все инструменты уже в этом классе." });
+          }}
+        />
+      ) : null}
       <List testId="connection-tools" empty="Инструменты ещё не получены.">
         {tools.map((t) => (
           <li key={t.name} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="connection-tool" data-tool={t.name}>
