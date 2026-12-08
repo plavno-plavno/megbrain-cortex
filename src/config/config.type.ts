@@ -185,6 +185,11 @@ export type CortexConfig = {
   toolsHashThresholdBytes: number;
   /** Ключ шифрования закрытых ключей подписи в базе (32 байта, base64). */
   keyEncryptionKey: string;
+  /**
+   * Исполняющий контур для подготовки пользователей (user-provisioning): адрес Temporal, namespace
+   * (по умолчанию — клиент установки) и очередь workflow подготовки. `null` — подготовка не запускается.
+   */
+  temporal: { address: string; namespace: string; taskQueue: string } | null;
 };
 
 export interface GrafanaConfig {

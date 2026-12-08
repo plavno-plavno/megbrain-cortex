@@ -14,6 +14,7 @@ import { userRef } from '@utils/ids/external-id';
 import { b64url, OidcClient, pkceChallenge } from './oidc-client';
 import { OAuthStore } from './oauth-store';
 import { UserDisabledError, UserProvisioning } from './user-provisioning';
+import { ProvisioningService } from '@modules/provisioning/provisioning.service';
 
 /** Ошибка OAuth в ответе `/oauth/token`: `error` по RFC 6749 и `code` для клиента. */
 export class OAuthError extends HttpException {
@@ -68,6 +69,7 @@ export class SsoService {
     private readonly oidc: OidcClient,
     private readonly store: OAuthStore,
     private readonly provisioning: UserProvisioning,
+    private readonly environment: ProvisioningService,
     private readonly auth: AuthService,
     private readonly sessions: SessionService,
     private readonly users: UsersService,
@@ -173,7 +175,9 @@ export class SsoService {
         verifier: pending.rpVerifier as string,
         nonce: pending.nonce as string,
       });
-      const { user } = await this.provisioning.fromIdentity(identity);
+      const { user, created } = await this.provisioning.fromIdentity(identity);
+      // Окружение нового пользователя готовит core; вход его не ждёт (user-provisioning).
+      if (created) this.environment.startInBackground(user.id);
       return this.redirectWithCode(pending, user.id);
     } catch (e) {
       this.log.warn(`OIDC login rejected: ${(e as Error).message}`);

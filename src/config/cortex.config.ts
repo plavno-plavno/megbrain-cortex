@@ -58,5 +58,14 @@ export default registerAs<CortexConfig>('cortex', () => {
       8192,
     ),
     keyEncryptionKey: process.env.CORTEX_KEY_ENCRYPTION_KEY as string,
+    temporal: process.env.CORTEX_TEMPORAL_ADDRESS
+      ? {
+          address: process.env.CORTEX_TEMPORAL_ADDRESS,
+          namespace:
+            process.env.CORTEX_TEMPORAL_NAMESPACE ||
+            (process.env.CORTEX_TENANT as string),
+          taskQueue: process.env.CORTEX_PROVISION_TASK_QUEUE || 'harness',
+        }
+      : null,
   };
 });

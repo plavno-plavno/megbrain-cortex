@@ -48,6 +48,7 @@
     "@nestjs/schedule": "^6.0.1",
     "@nestjs/swagger": "^11.4.7",
     "@nestjs/typeorm": "^11.0.0",
+    "@temporalio/client": "1.27.0",
     "axios": "^1.19.0",
     "bcryptjs": "3.0.2",
     "class-transformer": "0.5.1",

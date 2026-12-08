@@ -9,6 +9,7 @@ import { OAuthStore } from './oauth-store';
 import { OidcClient } from './oidc-client';
 import { SsoService } from './sso.service';
 import { UserProvisioning } from './user-provisioning';
+import { ProvisioningModule } from '@modules/provisioning/provisioning.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { UserProvisioning } from './user-provisioning';
     UsersModule,
     SessionModule,
     DevicesModule,
+    ProvisioningModule,
     JwtModule.register({}),
   ],
   controllers: [OAuthController],
