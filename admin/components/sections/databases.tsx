@@ -10,6 +10,10 @@ import { DbIcon, ENGINE_LABEL } from "@/components/db-icon";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Notice, Pills } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
+import { Plus } from "lucide-react";
+import { useList } from "@/lib/use-list";
+import { ConnectionCard, CreateConnection } from "./tools";
+import type { RoleRow } from "./roles";
 
 type Mode = "none" | "read" | "full";
 type Cell = Mode | "custom";
@@ -93,6 +97,9 @@ export function DatabasesSection({ can }: { can: Can }) {
   const [bulkDbs, setBulkDbs] = useState<string[]>([]);
   const [bulkMode, setBulkMode] = useState<Mode>("read");
   const [confirm, setConfirm] = useState(false);
+  const [openDb, setOpenDb] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const roleRows = useList<RoleRow>("/admin/roles", { limit: 200 });
   const d = o.data;
   const roleName = useMemo(() => new Map(d?.roles.map((r) => [r.id, r.name]) ?? []), [d]);
   const dbTitle = useMemo(() => new Map(d?.databases.map((x) => [x.id, x.title]) ?? []), [d]);
@@ -117,12 +124,22 @@ export function DatabasesSection({ can }: { can: Can }) {
     }
   };
 
+  if (creating) return <CreateConnection kind="database" onBack={() => (setCreating(false), void o.reload())} />;
+  if (openDb)
+    return <ConnectionCard id={openDb} can={can} roles={roleRows.page?.data ?? []} reloadRoles={roleRows.reload} onBack={() => (setOpenDb(null), void o.reload())} />;
   if (!d) return <Page testId="databases" title="Базы данных" lead={o.error ?? "Загрузка…"}>{null}</Page>;
   return (
     <Page
       testId="databases"
       title="Базы данных"
-      lead="Базы, подключённые через MCP Toolbox. Роль получает доступ к базе целиком: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
+      actions={
+        can("admin:connections:create") ? (
+          <Button onClick={() => setCreating(true)} data-testid="database-create-open">
+            <Plus className="h-4 w-4" /> База данных
+          </Button>
+        ) : null
+      }
+      lead="Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Роль получает доступ к базе целиком: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
     >
       {msg ? <Notice tone={msg.tone} testId="databases-msg">{msg.text}</Notice> : null}
 
@@ -131,7 +148,14 @@ export function DatabasesSection({ can }: { can: Can }) {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="databases-list">
           {d.databases.map((db) => (
-            <div key={db.id} className="flex items-start gap-4 rounded-2xl border border-border bg-card px-5 py-5" data-testid="database-card" data-db={db.id}>
+            <button
+              type="button"
+              key={db.id}
+              onClick={() => setOpenDb(db.id)}
+              className="flex items-start gap-4 rounded-2xl border border-border bg-card px-5 py-5 text-left transition-colors duration-500 hover:border-white/30"
+              data-testid="database-card"
+              data-db={db.id}
+            >
               <DbIcon engine={db.engine} className="h-12 w-12" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -146,7 +170,7 @@ export function DatabasesSection({ can }: { can: Can }) {
                   {db.unclassified ? <span className="text-amber-300"> · {db.unclassified} без класса риска</span> : null}
                 </p>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}

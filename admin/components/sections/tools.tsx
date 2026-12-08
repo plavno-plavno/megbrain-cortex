@@ -85,7 +85,8 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const roles = useList<RoleRow>("/admin/roles", { limit: 200 });
-  const conns = useList<ConnRow>("/admin/connections", { limit: 200 });
+  // Базы данных — в своём разделе; здесь только MCP-серверы.
+  const conns = useList<ConnRow>("/admin/connections", { limit: 200, kind: "mcp" });
   const builtin = useList<BuiltinTool>("/admin/tools", { limit: 200 });
   const [msg, setMsg] = useState<Msg>(null);
   const [roleOf, setRoleOf] = useState<string | null>(null);
@@ -168,7 +169,7 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
   );
 }
 
-function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: string; can: Can; roles: RoleRow[]; reloadRoles: () => Promise<void>; onBack: () => void }) {
+export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: string; can: Can; roles: RoleRow[]; reloadRoles: () => Promise<void>; onBack: () => void }) {
   const c = useOne<Omit<ConnRow, "tools" | "pendingTools"> & { tools: ConnTool[] }>(`/connections/${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
@@ -303,8 +304,8 @@ function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: string; c
 }
 
 /** Регистрация подключения: для сервисной учётной записи — только ссылка на секрет в vault. */
-function CreateConnection({ onBack }: { onBack: () => void }) {
-  const [f, setF] = useState({ id: "", title: "", url: "", mode: "none" as "none" | "service_account" | "user_account", secretRef: "", kind: "mcp" as "mcp" | "database", engine: "postgres" });
+export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void; kind?: "mcp" | "database" }) {
+  const [f, setF] = useState({ id: "", title: "", url: "", mode: "none" as "none" | "service_account" | "user_account", secretRef: "", kind: kind as "mcp" | "database", engine: "postgres" });
   const [msg, setMsg] = useState<Msg>(null);
   const save = async () => {
     setMsg(null);
