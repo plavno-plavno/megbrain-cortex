@@ -38,7 +38,18 @@ const csrf = () => document.cookie.split("; ").find((c) => c.startsWith("mb_csrf
 
 export function Console({ error }: { error?: string }) {
   const [access, setAccess] = useState<Access | null | "anon">(null);
-  const [screen, setScreen] = useState<Key | null>(null);
+  // Раздел — в адресе (/users, /databases, …): ссылки в меню открываются в новой вкладке, работают «назад» и обновление.
+  const [screen, setScreenState] = useState<Key | null>(null);
+  useEffect(() => {
+    const read = () => setScreenState((SECTIONS.find((s) => `/${s.key}` === window.location.pathname)?.key as Key | undefined) ?? null);
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+  const setScreen = (key: Key) => {
+    if (window.location.pathname !== `/${key}`) window.history.pushState(null, "", `/${key}`);
+    setScreenState(key);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -86,10 +97,14 @@ export function Console({ error }: { error?: string }) {
         <p className="px-4 pb-3 text-xs text-muted-foreground">Консоль администратора</p>
         <nav className="relative px-2" data-testid="nav">
           {visible.map(({ key, label, icon: Icon }) => (
-            <button
+            <a
               key={key}
-              type="button"
-              onClick={() => setScreen(key)}
+              href={`/${key}`}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                setScreen(key);
+              }}
               data-testid={`nav-${key}`}
               aria-current={current.key === key ? "page" : undefined}
               className={cn(
@@ -99,7 +114,7 @@ export function Console({ error }: { error?: string }) {
             >
               <Icon className={cn("h-4 w-4 transition-transform duration-500", current.key === key && "scale-110")} />
               <RollingText text={label} />
-            </button>
+            </a>
           ))}
         </nav>
         <div className="mt-auto border-t border-border px-4 py-3">
