@@ -79,6 +79,7 @@ export class KeysService implements OnModuleInit {
   async verify<T extends object = Record<string, unknown>>(
     purpose: KeyPurpose,
     token: string,
+    opts: { ignoreExpiration?: boolean } = {},
   ): Promise<T> {
     const decoded = jwt.decode(token, { complete: true });
     const kid = decoded?.header?.kid;
@@ -91,6 +92,7 @@ export class KeysService implements OnModuleInit {
       return jwt.verify(token, this.publicKey(key), {
         algorithms: [TOKEN_ALG],
         audience: AUDIENCE[purpose],
+        ignoreExpiration: opts.ignoreExpiration ?? false,
       }) as T;
     } catch (e) {
       throw new UnauthorizedException((e as Error).message);

@@ -1,0 +1,104 @@
+# Токен полномочий запуска
+
+Контракт cortex ↔ megabrain-core. Схема claims — `CapabilityTokenClaims` в `@megabrain/contracts/cortex`; поведение — спека `run-authorization` (stage-1-first-launch).
+
+## Формат
+
+JWT, подпись **ES256** ключом назначения `capability` (отдельный от сессионного), `kid` в заголовке. Открытые ключи — `GET /.well-known/jwks.json`. Срок — настройка `CORTEX_CAPABILITY_TOKEN_TTL_SEC` (по умолчанию 300 с).
+
+| Claim | Значение |
+|---|---|
+| `iss`, `iat`, `exp`, `jti` | издатель, время выдачи и истечения, идентификатор |
+| `aud` | всегда `megabrain-run` |
+| `sub` | пользователь запуска, `user:{id}` |
+| `tenant` | клиент установки |
+| `run_id` | запуск |
+| `agent` | `{id, version}` — версия, на которой выданы права |
+| `tools` | перечень `{key, approval, risk}` по возрастанию `key`; **или** |
+| `tools_hash` | `sha256:…` канонического вида набора (`toolsHash` из contracts), если перечень больше `CORTEX_TOOLS_HASH_THRESHOLD_BYTES` (8 КБ) |
+| `limits` | `{maxSteps, maxTokens, timeout}` — наименьшие из спеки, ролей пользователя и политики клиента |
+| `pv` | версия политики клиента на момент выдачи |
+
+`key` — `web.fetch@1` для инструментов реестра, `mcp:erp/stock.get` для инструментов подключений. Секретов подключений и ссылок на них в токене нет.
+
+## Как считаются права
+
+Пересечение трёх наборов: инструменты спеки версии; инструменты, доступные пользователю (класс риска назначен, право `tool:use:{имя}` или `connection:use:{подключение}:{инструмент}`, подключение открыто, инструмент есть на сервере); не запрещённые политикой клиента (`deniedTools`, `mcp:erp/*` — всё подключение). Для дочернего запуска — ещё и не шире набора инициатора. `approval` — политика класса риска («чтение» — `never`, остальные — `always`), ужесточённая значением спеки по таблице `combineApproval`.
+
+## Внутренний API
+
+Токен технической учётки с правом `internal:runtime`.
+
+- `POST /internal/v1/runs` `{runId, userId, agentId, version, parentRunId?}` → `{token, expiresAt}`. Отказы: `403 forbidden` — нет `agent:run`; `403 user_disabled`; `403 agent_stopped`; `404 version_not_found`; `409 version_not_published`; `409 conflict` — `runId` занят другим запуском.
+- `POST /internal/v1/runs/{runId}/renew` `{token}` → новый токен на версии из `token`, права пересчитаны. Токен принимается до часа после истечения. Отказы — как при выдаче, плюс `401` для чужого или поддельного токена.
+- `POST /internal/v1/runs/{runId}/upgrade` `{token, version}` → токен для более новой опубликованной версии. Если пользователю недоступен инструмент новой версии — `403 forbidden` с перечнем; продление прежней версии остаётся возможным.
+- `GET /internal/v1/runs/{runId}/permissions?hash=sha256:…` → `{hash, tools}` — набор, выданный с этим хэшем. Набора с таким хэшем нет — `409 permissions_outdated`; другой набор не отдаётся никогда.
+
+## Пример
+
+Подписан учебным ключом; проверяется тестом `src/modules/runs/capability-token-doc.spec.ts`.
+
+```json jwks
+{
+  "keys": [
+    {
+      "kty": "EC",
+      "x": "NCYM9SbadQ3ZU1l5kTcvteL_70HOiHdWbiuNUnm8tVo",
+      "y": "x3tRN-hUqa_nS-XCsKxi0hShcL5LoY9FNj_DQ-oxPRo",
+      "crv": "P-256",
+      "kid": "capability-example-1",
+      "alg": "ES256",
+      "use": "sig"
+    }
+  ]
+}
+```
+
+```json claims
+{
+  "iss": "megabrain-cortex",
+  "iat": 1796634000,
+  "exp": 1796634300,
+  "jti": "tok-1",
+  "aud": "megabrain-run",
+  "sub": "user:42",
+  "tenant": "acme",
+  "run_id": "run-1",
+  "agent": {
+    "id": "supplier-monitor",
+    "version": 8
+  },
+  "limits": {
+    "maxSteps": 60,
+    "maxTokens": 2000000,
+    "timeout": "2h"
+  },
+  "pv": 17,
+  "tools": [
+    {
+      "key": "web.fetch@1",
+      "approval": "never",
+      "risk": "read"
+    },
+    {
+      "key": "doc.parse@2",
+      "approval": "never",
+      "risk": "read"
+    },
+    {
+      "key": "mcp:erp/stock.get",
+      "approval": "never",
+      "risk": "read"
+    },
+    {
+      "key": "mcp:erp/po.create",
+      "approval": "always",
+      "risk": "irreversible"
+    }
+  ]
+}
+```
+
+```text token
+eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImNhcGFiaWxpdHktZXhhbXBsZS0xIn0.eyJpc3MiOiJtZWdhYnJhaW4tY29ydGV4IiwiaWF0IjoxNzk2NjM0MDAwLCJleHAiOjE3OTY2MzQzMDAsImp0aSI6InRvay0xIiwiYXVkIjoibWVnYWJyYWluLXJ1biIsInN1YiI6InVzZXI6NDIiLCJ0ZW5hbnQiOiJhY21lIiwicnVuX2lkIjoicnVuLTEiLCJhZ2VudCI6eyJpZCI6InN1cHBsaWVyLW1vbml0b3IiLCJ2ZXJzaW9uIjo4fSwibGltaXRzIjp7Im1heFN0ZXBzIjo2MCwibWF4VG9rZW5zIjoyMDAwMDAwLCJ0aW1lb3V0IjoiMmgifSwicHYiOjE3LCJ0b29scyI6W3sia2V5Ijoid2ViLmZldGNoQDEiLCJhcHByb3ZhbCI6Im5ldmVyIiwicmlzayI6InJlYWQifSx7ImtleSI6ImRvYy5wYXJzZUAyIiwiYXBwcm92YWwiOiJuZXZlciIsInJpc2siOiJyZWFkIn0seyJrZXkiOiJtY3A6ZXJwL3N0b2NrLmdldCIsImFwcHJvdmFsIjoibmV2ZXIiLCJyaXNrIjoicmVhZCJ9LHsia2V5IjoibWNwOmVycC9wby5jcmVhdGUiLCJhcHByb3ZhbCI6ImFsd2F5cyIsInJpc2siOiJpcnJldmVyc2libGUifV19.ZwSVrLqZbrNNxX-QbxNN8aZEhrOWnpQPWrDHAlJ_a0gMDe_HVIuCa7Oa3bl0wv_862JLqlBaV42R8zjNk9UrMQ
+```

@@ -72,6 +72,7 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
       'admin:connections:close',
       'admin:roles:read',
       'admin:tools:read',
+      'admin:policy:read',
     ],
     device: { allowRoots: false, allowWrite: false, uploadFileTypes: [] },
   },

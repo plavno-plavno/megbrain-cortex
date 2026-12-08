@@ -1,0 +1,145 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Query,
+  Request,
+  UnprocessableEntityException,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { DataSource } from 'typeorm';
+import { z } from 'zod';
+import {
+  AuthorizeRunRequest,
+  RenewRunRequest,
+  UpgradeRunRequest,
+} from '@megabrain/contracts/cortex';
+import { Permission } from '@utils/decorators/permission.decorator';
+import { userRef } from '@utils/ids/external-id';
+import { User } from '@usersModule/entities/user.entity';
+import { AuditService } from '@modules/audit/audit.service';
+import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { Internal } from '@modules/technical-accounts/internal.decorator';
+import { InternalError } from '@modules/technical-accounts/internal-error';
+import { TenantPolicy } from './run.entity';
+import { RunsService } from './runs.service';
+
+const parse = <T>(schema: z.ZodType<T>, raw: unknown): T => {
+  const r = schema.safeParse(raw);
+  if (!r.success)
+    throw new InternalError(400, 'invalid_request', r.error.message);
+  return r.data;
+};
+
+/** Выдача и продление токенов полномочий для runtime (run-authorization; задачи 7.3–7.6b). */
+@ApiTags('Internal')
+@Controller({ path: 'internal/v1/runs', version: VERSION_NEUTRAL })
+export class InternalRunsController {
+  constructor(private readonly runs: RunsService) {}
+
+  @Post()
+  @HttpCode(200)
+  @Internal('internal:runtime')
+  authorize(@Body() raw: unknown) {
+    return this.runs.authorize(parse(AuthorizeRunRequest, raw));
+  }
+
+  @Post(':runId/renew')
+  @HttpCode(200)
+  @Internal('internal:runtime')
+  renew(@Param('runId') runId: string, @Body() raw: unknown) {
+    return this.runs.renew(runId, parse(RenewRunRequest, raw).token);
+  }
+
+  @Post(':runId/upgrade')
+  @HttpCode(200)
+  @Internal('internal:runtime')
+  upgrade(@Param('runId') runId: string, @Body() raw: unknown) {
+    const b = parse(UpgradeRunRequest, raw);
+    return this.runs.upgrade(runId, b.token, b.version);
+  }
+
+  @Get(':runId/permissions')
+  @Internal('internal:runtime')
+  permissions(@Param('runId') runId: string, @Query('hash') hash: string) {
+    if (!hash)
+      throw new InternalError(400, 'invalid_request', 'hash is required');
+    return this.runs.permissions(runId, hash);
+  }
+}
+
+const PolicyBody = z
+  .object({
+    deniedTools: z.array(z.string().min(1).max(300)).max(1000),
+    maxSteps: z.number().int().positive().nullable(),
+    maxTokens: z.number().int().positive().nullable(),
+    maxRunSeconds: z.number().int().positive().nullable(),
+  })
+  .strict();
+
+/** Минимальная политика клиента (задача 7.2). */
+@ApiBearerAuth()
+@ApiTags('Policy')
+@Controller({ path: 'policy', version: '1' })
+export class PolicyAdminController {
+  constructor(
+    private readonly runs: RunsService,
+    private readonly policy: PolicyVersionService,
+    private readonly audit: AuditService,
+    @InjectDataSource() private readonly ds: DataSource,
+  ) {}
+
+  @Get()
+  @Permission({
+    name: 'admin:policy:read',
+    description: 'View tenant policy',
+    resource: 'admin',
+  })
+  async get() {
+    const p = await this.runs.tenantPolicy();
+    return { ...p, pv: await this.policy.current() };
+  }
+
+  @Put()
+  @Permission({
+    name: 'admin:policy:update',
+    description: 'Change tenant policy',
+    resource: 'admin',
+  })
+  async put(@Body() raw: unknown, @Request() req: { user: User }) {
+    const r = PolicyBody.safeParse(raw);
+    if (!r.success)
+      throw new UnprocessableEntityException({
+        code: 'invalid_policy',
+        message: r.error.message,
+      });
+    return this.ds.transaction(async (m) => {
+      const repo = m.getRepository(TenantPolicy);
+      const before = await this.runs.tenantPolicy(m);
+      const saved = await repo.save({ id: 1, ...r.data });
+      const pv = await this.policy.bump(m);
+      await this.audit.record(m, {
+        actor: userRef(req.user.id),
+        action: 'policy.updated',
+        subjectType: 'policy',
+        subjectId: 'tenant',
+        details: {
+          before: {
+            deniedTools: before.deniedTools,
+            maxSteps: before.maxSteps,
+            maxTokens: before.maxTokens,
+            maxRunSeconds: before.maxRunSeconds,
+          },
+          after: r.data,
+        },
+      });
+      return { ...saved, pv };
+    });
+  }
+}
