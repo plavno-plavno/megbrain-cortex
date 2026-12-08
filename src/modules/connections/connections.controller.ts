@@ -80,6 +80,32 @@ export class ConnectionsAdminController {
     return this.wizard.create(body, userRef(req.user.id));
   }
 
+  /** Параметры подключения базы из папки MCP Toolbox (без паролей). */
+  @Get(':id/database')
+  @Permission({
+    name: 'admin:connections:read',
+    description: 'View MCP connections and their tools',
+    resource: 'admin',
+  })
+  database(@Param('id') id: string) {
+    return this.wizard.describe(id);
+  }
+
+  /** Новые параметры подключения базы: проверка в toolbox, затем правка файла; пароль — в vault. */
+  @Put(':id/database')
+  @Permission({
+    name: 'admin:connections:update',
+    description: 'Refresh tools and assign risk classes of MCP connections',
+    resource: 'admin',
+  })
+  updateDatabase(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Request() req: { user: User },
+  ) {
+    return this.wizard.update(id, body, userRef(req.user.id));
+  }
+
   @Post()
   @Permission({
     name: 'admin:connections:create',

@@ -15,6 +15,8 @@ export interface TestMcpServer {
 
 export async function startTestMcpServer(
   tools: { name: string; description?: string }[] = [],
+  /** Список инструментов по пути запроса (как наборы `/mcp/{toolset}` у MCP Toolbox). */
+  toolsFor?: (path: string) => { name: string; description?: string }[],
 ): Promise<TestMcpServer> {
   const state = { tools, down: false };
   const http: HttpServer = createServer((req, res) => {
@@ -26,8 +28,9 @@ export async function startTestMcpServer(
         { name: 'test-mcp', version: '1.0.0' },
         { capabilities: { tools: {} } },
       );
+      const list = toolsFor ? toolsFor(req.url ?? '/') : state.tools;
       server.setRequestHandler(ListToolsRequestSchema, () => ({
-        tools: state.tools.map((t) => ({
+        tools: list.map((t) => ({
           name: t.name,
           description: t.description,
           inputSchema: { type: 'object' as const },

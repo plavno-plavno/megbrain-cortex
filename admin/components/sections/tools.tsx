@@ -11,6 +11,7 @@ import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/componen
 import type { Can } from "@/components/console";
 import type { RoleRow } from "./roles";
 import { DbIcon, ENGINE_GROUPS, ENGINES } from "@/components/db-icon";
+import { DatabaseParams } from "@/components/database-params";
 import { cn } from "@/lib/utils";
 
 type Risk = "read" | "write" | "external" | "irreversible";
@@ -37,6 +38,8 @@ interface ConnRow {
   transport: string;
   auth: { mode: "none" | "user_account" } | { mode: "service_account"; secretRef: string };
   status: "open" | "closed";
+  kind?: "mcp" | "database";
+  engine?: string | null;
   tools: number;
   pendingTools: number;
   toolsRefreshedAt: string | null;
@@ -226,6 +229,9 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
         ) : null}
       </div>
       {msg ? <Notice tone={msg.tone} testId="connection-msg">{msg.text}</Notice> : null}
+      {d.kind === "database" ? (
+        <DatabaseParams id={d.id} canEdit={can("admin:connections:update")} onSaved={c.reload} />
+      ) : (
       <Card title="Учётная запись" testId="connection-auth">
         {d.auth.mode === "service_account" ? (
           <p className="text-sm">
@@ -238,6 +244,7 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
         {d.lastError ? <p className="mt-2 text-xs text-destructive">Последняя ошибка: {d.lastError}</p> : null}
         <p className="mt-1 text-xs text-muted-foreground">Инструменты обновлены {fmt(d.toolsRefreshedAt)}</p>
       </Card>
+      )}
       <List testId="connection-tools" empty="Инструменты ещё не получены.">
         {tools.map((t) => (
           <li key={t.name} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="connection-tool" data-tool={t.name}>
