@@ -6,6 +6,7 @@ import { ArrowUp, Loader2, Sparkles } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { Markdown } from "@/lib/markdown";
 import type { BuilderForm, Policy } from "@/lib/builder/model";
 import type { Issue } from "@/lib/builder/states";
 import { useBuilder } from "./context";
@@ -177,8 +178,8 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
               {l.ok ? "✓" : "✕"} {l.text}
             </p>
           ) : (
-            <div key={i} data-testid={l.kind === "user" ? "assistant-user" : "assistant-reply"} className={cn("rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap", l.kind === "user" ? "ms-8 bg-white text-black" : "me-4 bg-muted/60")}>
-              {l.kind === "assistant" ? <Inline text={l.text} /> : l.text}
+            <div key={i} data-testid={l.kind === "user" ? "assistant-user" : "assistant-reply"} className={cn("rounded-2xl px-3.5 py-2.5 text-sm", l.kind === "user" ? "ms-8 bg-white whitespace-pre-wrap text-black" : "me-4 bg-muted/60")}>
+              {l.kind === "assistant" ? <Markdown text={l.text} openLink={(url) => window.open(url, "_blank", "noopener,noreferrer")} /> : l.text}
             </div>
           ),
         )}
@@ -228,24 +229,5 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
         {model ? <p className="mt-1 text-[13px] text-muted-foreground">{t("Модель помощника: {model}", { model })}</p> : null}
       </form>
     </div>
-  );
-}
-
-/** Ответ помощника: **жирный** и `код` — без полного markdown, остальное как есть. */
-function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((part, i) =>
-        part.startsWith("**") && part.endsWith("**") ? (
-          <strong key={i}>{part.slice(2, -2)}</strong>
-        ) : part.startsWith("`") && part.endsWith("`") ? (
-          <code key={i} className="rounded bg-black/30 px-1 font-mono text-[0.85em]">
-            {part.slice(1, -1)}
-          </code>
-        ) : (
-          part
-        ),
-      )}
-    </>
   );
 }
