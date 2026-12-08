@@ -19,6 +19,9 @@ import {
   unique,
 } from '../utils/app';
 import { localFormLogin, pkce, tokenRequest } from '../utils/oauth';
+import { startTestMcpServer } from '../utils/test-mcp-server';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { TOOLS } from '../../src/modules/mcp/catalog';
 
@@ -252,6 +255,19 @@ describe('cortex как MCP-сервер', () => {
       const again = await mcpLogin(client, u);
       expect(again.consentShown).toBe(false);
       expect(again.tokens?.status).toBe(200);
+    });
+
+    it('право admin:mcp:use: у администратора клиента есть, у офицера безопасности нет', async () => {
+      const has = async (role: string) =>
+        (
+          await ds().query(
+            `SELECT 1 FROM role_permission rp JOIN role r ON r.id = rp."roleId" JOIN permission p ON p.id = rp."permissionId"
+              WHERE r.name = $1 AND p.description = 'admin:mcp:use'`,
+            [role],
+          )
+        ).length > 0;
+      expect(await has('client-admin')).toBe(true);
+      expect(await has('security-officer')).toBe(false);
     });
 
     it('Встроенные клиенты без согласия', async () => {
@@ -570,7 +586,191 @@ describe('cortex как MCP-сервер', () => {
     });
   });
 
+  describe('разделы консоли через MCP', () => {
+    /** Последняя запись аудита по объекту — с пометкой канала MCP. */
+    const viaMcp = async (action: string, subjectId: string) => {
+      const [a] = await ds().query(
+        `SELECT details FROM audit_record WHERE action = $1 AND "subjectId" = $2 ORDER BY id DESC LIMIT 1`,
+        [action, subjectId],
+      );
+      expect({ action, details: a?.details }).toMatchObject({
+        details: { via: 'mcp', client: 'Claude Code' },
+      });
+    };
+    const ok = async (
+      c: Client,
+      name: string,
+      args: Record<string, unknown>,
+    ) => {
+      const r = await c.callTool({ name, arguments: args });
+      if (r.isError)
+        console.log('DBG', name, JSON.stringify(r.structuredContent));
+      expect({
+        name,
+        isError: r.isError,
+        body: r.structuredContent,
+      }).toMatchObject({
+        isError: false,
+      });
+      return r.structuredContent as any;
+    };
+
+    it('роли: создание, изменение, удаление', async () => {
+      const c = await connect(opToken);
+      const name = unique('mcp-role');
+      const created = await ok(c, 'role_create', {
+        name,
+        description: 'Создана из Claude',
+      });
+      const id = created.id as number;
+      expect(id).toBeGreaterThan(0);
+      await ok(c, 'role_update', { roleId: id, name: `${name}-2` });
+      const [row] = await ds().query(`SELECT name FROM role WHERE id = $1`, [
+        id,
+      ]);
+      expect(row.name).toBe(`${name}-2`);
+      await ok(c, 'role_delete', { roleId: id });
+      const [gone] = await ds().query(`SELECT 1 FROM role WHERE id = $1`, [id]);
+      expect(gone).toBeUndefined();
+      await c.close();
+    });
+
+    it('пользователи: роли, отключение и включение; устройства: отзыв и восстановление', async () => {
+      const role = await roleWith(['admin:agents:read']);
+      const u = await createUser(t, { roles: [] });
+      const { token } = await login(t, u.email, u.password);
+      const deviceId = unique('dev');
+      await request(t.url)
+        .post('/api/v1/me/devices')
+        .auth(token, { type: 'bearer' })
+        .send({ deviceId, name: 'Ноутбук', platform: 'darwin' })
+        .expect(200);
+      const c = await connect(opToken);
+      const list = await ok(c, 'users_list', { search: u.email });
+      expect(JSON.stringify(list)).toContain(u.email);
+      await ok(c, 'user_set_roles', { userId: u.user.id, roleIds: [role.id] });
+      const card = await ok(c, 'user_get', { userId: u.user.id });
+      expect(JSON.stringify(card.roles)).toContain(role.name);
+      await ok(c, 'device_revoke', { deviceId, reason: 'потерян' });
+      await viaMcp('device.revoke', deviceId);
+      await ok(c, 'device_restore', { deviceId });
+      await ok(c, 'user_disable', { userId: u.user.id, reason: 'проверка' });
+      expect((await ok(c, 'user_get', { userId: u.user.id })).status).toBe(
+        'disabled',
+      );
+      await ok(c, 'user_enable', { userId: u.user.id });
+      expect((await ok(c, 'user_get', { userId: u.user.id })).status).toBe(
+        'active',
+      );
+      await c.close();
+    });
+
+    it('MCP-подключения: создание без ключа, класс риска, закрытие, удаление; вход сотрудника; ключ — ссылка на консоль', async () => {
+      const srv = await startTestMcpServer([
+        { name: 'issues.search', description: 'Поиск задач' },
+      ]);
+      const locked = createServer((_, res) => void res.writeHead(401).end());
+      await new Promise<void>((r) => locked.listen(0, '127.0.0.1', r));
+      const lockedUrl = `http://127.0.0.1:${(locked.address() as AddressInfo).port}/mcp`;
+      const c = await connect(opToken);
+      try {
+        const id = unique('mcpc')
+          .toLowerCase()
+          .replace(/[^a-z0-9-]/g, '')
+          .slice(0, 30);
+        const created = await ok(c, 'connection_create_mcp', {
+          id,
+          title: 'Трекер',
+          url: srv.url,
+        });
+        expect(created.tools).toEqual(['issues.search']);
+        await viaMcp('mcp.connected', `mcp:${id}`);
+        await ok(c, 'connection_tool_set_risk', {
+          connectionId: id,
+          tool: 'issues.search',
+          riskClass: 'read',
+        });
+        const got = await ok(c, 'connection_get', { connectionId: id });
+        expect(JSON.stringify(got)).toContain('"riskClass":"read"');
+        await ok(c, 'connection_close', {
+          connectionId: id,
+          reason: 'больше не нужен',
+        });
+        await ok(c, 'connection_delete', { connectionId: id });
+        expect(
+          await ds().query(`SELECT 1 FROM connection WHERE id = $1`, [id]),
+        ).toHaveLength(0);
+        // Серверу нужен ключ: общий ключ вводит человек — ошибка со ссылкой на консоль.
+        const needKey = await c.callTool({
+          name: 'connection_create_mcp',
+          arguments: { id: `${id}-k`, title: 'Jira', url: lockedUrl },
+        });
+        expect(needKey.isError).toBe(true);
+        expect(needKey.structuredContent).toMatchObject({
+          code: 'mcp_needs_auth',
+        });
+        expect(
+          (needKey.structuredContent as { console: string }).console,
+        ).toMatch(/\/connections$/);
+        // Вход каждого сотрудника: пустое подключение без ключа.
+        const user = await ok(c, 'connection_create_mcp', {
+          id: `${id}-u`,
+          title: 'Jira',
+          url: lockedUrl,
+          access: 'user',
+        });
+        expect(user).toMatchObject({ tools: [], pendingLogin: true });
+      } finally {
+        await c.close();
+        await srv.close();
+        await new Promise((r) => locked.close(r));
+      }
+    });
+
+    it('реестр инструментов, модель помощника, базы и поиск по журналу', async () => {
+      const c = await connect(opToken);
+      const tools = await ok(c, 'tools_list', {});
+      const items = (tools.items ?? tools) as {
+        name: string;
+        version: number;
+        riskClass: string | null;
+      }[];
+      if (items.length) {
+        const x = items[0];
+        const risk = x.riskClass ?? 'read';
+        await ok(c, 'tool_set_risk', {
+          name: x.name,
+          version: x.version,
+          riskClass: risk,
+        });
+      }
+      const harness = await ok(c, 'llm_harness_get', {});
+      expect(harness).toBeDefined();
+      await ok(c, 'databases_list', {});
+      const audit = await ok(c, 'audit_search', {
+        subjectType: 'role',
+        limit: 5,
+      });
+      expect(JSON.stringify(audit)).toContain('"subjectType":"role"');
+      await c.close();
+    });
+  });
+
   describe('управление доступом в консоли', () => {
+    it('API экрана без права настроек — 403 на чтение и изменения', async () => {
+      const role = await roleWith(['admin:agents:read']);
+      const u = await createUser(t, { roles: [role] });
+      const { token } = await login(t, u.email, u.password);
+      const call = (m: 'get' | 'put' | 'delete', path = '') =>
+        request(t.url)
+          [m](`/api/v1/admin/settings/mcp${path}`)
+          .auth(token, { type: 'bearer' });
+      await call('get').expect(403);
+      await call('put').send({ enabled: false }).expect(403);
+      await call('delete', '/sessions/1').expect(403);
+      await call('delete', '/clients/mcp-x').expect(403);
+    });
+
     it('Команда подключения, отзыв сессии и выключение сервера', async () => {
       const op = await login(t, OPERATOR.email(), OPERATOR.password());
       const s = await request(t.url)

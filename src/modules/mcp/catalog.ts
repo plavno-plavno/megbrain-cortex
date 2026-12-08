@@ -577,7 +577,7 @@ export const TOOLS: readonly ToolDef[] = [
     name: 'connection_create_mcp',
     title: 'Connect MCP server',
     description:
-      'Connect a remote MCP server (streamable HTTP) without credentials and load its tools. Servers that need an access key: the key is entered by a human in the console — this tool never accepts keys.',
+      'Connect a remote MCP server (streamable HTTP) and load its tools. access="service" (default): one shared connection without a key — servers that need a shared access key get it from a human in the console (the error links there); this tool never accepts keys. access="user": no key in cortex, each employee who runs an agent signs in to the service with their own account; if the server requires sign-in the connection is created empty and tools appear after the first employee sign-in.',
     permission: 'admin:connections:create',
     readOnly: false,
     input: z.object({
@@ -587,13 +587,14 @@ export const TOOLS: readonly ToolDef[] = [
         .describe('Connection id'),
       title: z.string().min(1).max(200),
       url: z.string().max(1000),
+      access: z.enum(['service', 'user']).optional(),
       catalogName: z.string().max(300).optional(),
     }),
     routes: ['POST /connections/mcp'],
     consolePath: () => '/connections',
     run: (i, api) =>
       api('POST', '/connections/mcp', {
-        body: pick(i, ['id', 'title', 'url', 'catalogName']),
+        body: pick(i, ['id', 'title', 'url', 'access', 'catalogName']),
       }),
   }),
   t({

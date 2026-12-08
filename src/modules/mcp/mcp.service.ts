@@ -226,7 +226,20 @@ export class McpService {
               : r.status === 404
                 ? 'not_found'
                 : `http_${r.status}`;
-        return result({ status: r.status, ...stripSecrets(b), code }, true);
+        // Серверу подключения нужен ключ — его вводит человек в консоли: ссылка туда.
+        const console =
+          code === 'mcp_needs_auth'
+            ? `${this.consoleBase()}${def.consolePath?.(parsed.data as Record<string, unknown>) ?? ''}`
+            : undefined;
+        return result(
+          {
+            status: r.status,
+            ...stripSecrets(b),
+            code,
+            ...(console ? { console } : {}),
+          },
+          true,
+        );
       }
       return result(stripSecrets(r.body ?? { ok: true }), false);
     } catch (e) {

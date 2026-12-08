@@ -1109,6 +1109,108 @@ describe('группа 11: консоль администратора', () => {
     });
   });
 
+  describe('настройки системы: доступ через MCP', () => {
+    it('команда подключения, клиенты и сессии, завершение сессии, отзыв клиента, выключение сервера', async () => {
+      const { u, page } = await admin();
+      const clientId = slug('mcp-e2e');
+      await ds().query(
+        `INSERT INTO oauth_client (id, name, "redirectUris") VALUES ($1, 'Claude Code', '["http://localhost:53122/callback"]')`,
+        [clientId],
+      );
+      const [{ id: sid }] = await ds().query(
+        `INSERT INTO session ("userId", channel, "clientId", "lastSeenAt") VALUES ($1, 'mcp', $2, now()) RETURNING id`,
+        [u.user.id, clientId],
+      );
+      await ds().query(
+        `INSERT INTO session ("userId", channel, "clientId") VALUES ($1, 'mcp', $2)`,
+        [u.user.id, clientId],
+      );
+      try {
+        await page.getByTestId('nav-settings').click();
+        await page.getByTestId('nav-settings-mcp').click();
+        await page.getByTestId('mcp-access').waitFor();
+        expect(page.url()).toMatch(/\/settings\/mcp$/);
+        await expect(
+          page.getByTestId('mcp-command').textContent(),
+        ).resolves.toMatch(
+          /^claude mcp add --transport http megabrain-cortex http.+\/mcp$/,
+        );
+        const client = page
+          .getByTestId('mcp-client')
+          .filter({ hasText: 'Claude Code' });
+        await expect(client.textContent()).resolves.toContain('сессий: 2');
+        expect(
+          await page
+            .getByTestId('mcp-session')
+            .filter({ hasText: u.email })
+            .count(),
+        ).toBe(2);
+        // Завершение одной сессии.
+        await page
+          .getByTestId('mcp-session')
+          .filter({ hasText: 'активность' })
+          .getByTestId('mcp-session-revoke')
+          .click();
+        await page.getByTestId('confirm-ok').click();
+        await page.getByTestId('mcp-access-msg').waitFor();
+        expect(
+          await ds().query(
+            `SELECT 1 FROM session WHERE id = $1 AND "deletedAt" IS NULL`,
+            [sid],
+          ),
+        ).toHaveLength(0);
+        await expect(client.textContent()).resolves.toContain('сессий: 1');
+        // Отзыв клиента закрывает остальные сессии.
+        await client.getByTestId('mcp-client-revoke').click();
+        await page.getByTestId('confirm-ok').click();
+        await page.getByTestId('mcp-revoked').waitFor();
+        const [c] = await ds().query(
+          `SELECT "revokedAt" FROM oauth_client WHERE id = $1`,
+          [clientId],
+        );
+        expect(c.revokedAt).not.toBeNull();
+        expect(
+          await ds().query(
+            `SELECT 1 FROM session WHERE "clientId" = $1 AND "deletedAt" IS NULL`,
+            [clientId],
+          ),
+        ).toHaveLength(0);
+        // Выключение и включение сервера.
+        const toggle = page.getByTestId('mcp-enabled');
+        const before = await toggle.isChecked();
+        await page.locator('label:has([data-testid="mcp-enabled"])').click();
+        await page
+          .getByTestId('mcp-access-msg')
+          .filter({ hasText: before ? 'выключен' : 'включён' })
+          .waitFor();
+        expect(await toggle.isChecked()).toBe(!before);
+        const [row] = await ds().query(
+          `SELECT value FROM system_setting WHERE key = 'mcp.enabled'`,
+        );
+        expect(row.value).toBe(!before);
+        const audit = await ds().query(
+          `SELECT action FROM audit_record WHERE action IN ('mcp.session_revoked', 'mcp.client_revoked', 'mcp.settings_set') AND actor LIKE $1`,
+          [`%${u.user.id}%`],
+        );
+        expect(audit.map((x: { action: string }) => x.action).sort()).toEqual([
+          'mcp.client_revoked',
+          'mcp.session_revoked',
+          'mcp.settings_set',
+        ]);
+      } finally {
+        await ds().query(
+          `DELETE FROM system_setting WHERE key = 'mcp.enabled'`,
+        );
+      }
+    });
+
+    it('офицер безопасности не видит экран (нет права на настройки)', async () => {
+      const { page } = await officer();
+      await page.getByTestId('nav-settings').click();
+      expect(await page.getByTestId('nav-settings-mcp').count()).toBe(0);
+    });
+  });
+
   describe('настройки системы: подключения LLM', () => {
     it('меню раскрывается; подключение добавляется с проверкой и моделями, ключ не возвращается, удаляется', async () => {
       const KEY = 'sk-ui-' + Math.random().toString(36).slice(2);

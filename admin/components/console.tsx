@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, BrainCircuit, Cable, ChevronDown, Database, Languages, LogOut, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, BrainCircuit, Cable, ChevronDown, Database, Languages, LogOut, PlugZap, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -20,6 +20,7 @@ import { DatabasesSection } from "./sections/databases";
 // Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
 const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });
 // Настройки системы используют выпадающие списки конструктора — тоже грузятся по требованию.
+const McpAccessSection = dynamic(() => import("./sections/mcp-access").then((m) => m.McpAccessSection), { ssr: false });
 const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
 const LanguageSection = dynamic(() => import("./sections/language").then((m) => m.LanguageSection), { ssr: false });
 
@@ -81,6 +82,7 @@ const SECTIONS = [
     children: [
       { key: "language", label: "Язык", icon: Languages, need: [] },
       { key: "llm", label: "Подключения LLM", icon: BrainCircuit, need: ["admin:settings:read"] },
+      { key: "mcp", label: "Доступ через MCP", icon: PlugZap, need: ["admin:settings:read"] },
     ],
   },
 ] as const satisfies readonly Section[];
@@ -294,6 +296,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
         {current.key === "settings" && settingsSub === "language" ? <LanguageSection /> : null}
         {current.key === "settings" && settingsSub === "llm" ? <LlmSettingsSection can={can} /> : null}
+        {current.key === "settings" && settingsSub === "mcp" ? <McpAccessSection can={can} /> : null}
       </main>
     </div>
   );

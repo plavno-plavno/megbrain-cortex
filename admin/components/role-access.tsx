@@ -54,6 +54,7 @@ const ACTION: Record<string, string> = {
   provisioning: "подготовка",
   revoke: "отзыв",
   run: "запуск",
+  use: "доступ через MCP (Claude)",
 };
 const SECTION: Record<string, string> = {
   users: "Пользователи",
@@ -65,6 +66,7 @@ const SECTION: Record<string, string> = {
   departments: "Отделы",
   audit: "Журнал",
   settings: "Настройки системы",
+  mcp: "MCP",
 };
 export function localizeCatalog(cats: Category[], t: T): Category[] {
   return cats.map((c) => ({
