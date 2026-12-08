@@ -1,0 +1,131 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Request,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '@utils/decorators/permission.decorator';
+import { userRef } from '@utils/ids/external-id';
+import { User } from '@usersModule/entities/user.entity';
+import { Internal } from '@modules/technical-accounts/internal.decorator';
+import { InternalError } from '@modules/technical-accounts/internal-error';
+import { Connection } from './connection.entity';
+import { ConnectionsService, CreateConnection } from './connections.service';
+
+/** Вид записи для админ-API: ссылка на секрет есть, значения нет и быть не может — его нет в базе. */
+const view = (c: Connection) => ({
+  id: c.id,
+  title: c.title,
+  url: c.url,
+  transport: c.transport,
+  auth:
+    c.authMode === 'service_account'
+      ? { mode: c.authMode, secretRef: c.secretRef }
+      : { mode: c.authMode },
+  status: c.status,
+  toolsRefreshedAt: c.toolsRefreshedAt,
+  lastError: c.lastError,
+  createdAt: c.createdAt,
+});
+
+/** Реестр подключений для администратора клиента (connection-registry; задачи 5.1–5.4). */
+@ApiBearerAuth()
+@ApiTags('Connections')
+@Controller({ path: 'connections', version: '1' })
+export class ConnectionsAdminController {
+  constructor(private readonly connections: ConnectionsService) {}
+
+  @Post()
+  @Permission({
+    name: 'admin:connections:create',
+    description: 'Create MCP connections',
+    resource: 'admin',
+  })
+  async create(@Body() body: unknown, @Request() req: { user: User }) {
+    const r = CreateConnection.safeParse(body);
+    if (!r.success)
+      // Текст ошибки без значений полей: в теле мог быть секрет.
+      throw new BadRequestException({
+        code: 'invalid_connection',
+        message: r.error.issues
+          .map((i) => `${i.path.join('.') || '(body)'}: ${i.code}`)
+          .join('; '),
+      });
+    return view(await this.connections.create(r.data, userRef(req.user.id)));
+  }
+
+  @Get()
+  @Permission({
+    name: 'admin:connections:read',
+    description: 'View MCP connections and their tools',
+    resource: 'admin',
+  })
+  async list() {
+    return (await this.connections.list()).map(view);
+  }
+
+  @Get(':id')
+  @Permission({
+    name: 'admin:connections:read',
+    description: 'View MCP connections and their tools',
+    resource: 'admin',
+  })
+  async get(@Param('id') id: string) {
+    const c = await this.connections.get(id);
+    return { ...view(c), tools: await this.connections.tools(id) };
+  }
+
+  @Post(':id/tools/refresh')
+  @HttpCode(200)
+  @Permission({
+    name: 'admin:connections:update',
+    description: 'Refresh tools and assign risk classes of MCP connections',
+    resource: 'admin',
+  })
+  refresh(@Param('id') id: string, @Request() req: { user: User }) {
+    return this.connections.refreshTools(id, userRef(req.user.id));
+  }
+
+  @Put(':id/tools/:tool/risk-class')
+  @Permission({
+    name: 'admin:connections:update',
+    description: 'Refresh tools and assign risk classes of MCP connections',
+    resource: 'admin',
+  })
+  setRisk(
+    @Param('id') id: string,
+    @Param('tool') tool: string,
+    @Body() body: { riskClass?: unknown },
+    @Request() req: { user: User },
+  ) {
+    return this.connections.setRiskClass(
+      id,
+      tool,
+      body?.riskClass,
+      userRef(req.user.id),
+    );
+  }
+}
+
+/** Данные подключения для runtime (`ConnectionInfo`; задача 5.5). */
+@ApiTags('Internal')
+@Controller({ path: 'internal/v1/connections', version: VERSION_NEUTRAL })
+export class InternalConnectionsController {
+  constructor(private readonly connections: ConnectionsService) {}
+
+  @Get(':connectionId')
+  @Internal('internal:runtime')
+  async get(@Param('connectionId') connectionId: string) {
+    const id = connectionId.startsWith('mcp:') ? connectionId.slice(4) : null;
+    const c = id ? await this.connections.get(id).catch(() => null) : null;
+    if (!c) throw new InternalError(404, 'not_found', 'connection not found');
+    return this.connections.info(c);
+  }
+}

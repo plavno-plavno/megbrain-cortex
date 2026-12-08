@@ -51,6 +51,17 @@ export class VaultKv {
     return body.data?.data ?? null;
   }
 
+  /** Есть ли секрет по пути — по метаданным, без чтения значения. */
+  async exists(path: string): Promise<boolean> {
+    const res = await fetch(this.url(path, 'metadata'), {
+      headers: { 'x-vault-token': this.opts.token },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.status === 404) return false;
+    if (!res.ok) throw new Error(`secret store returned HTTP ${res.status}`);
+    return true;
+  }
+
   /** Удаляет секрет со всеми версиями. */
   async remove(path: string): Promise<void> {
     const res = await fetch(this.url(path, 'metadata'), {

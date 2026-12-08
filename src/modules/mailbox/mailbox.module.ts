@@ -18,6 +18,6 @@ import { VaultKv } from './vault-kv';
     InternalMailboxController,
   ],
   providers: [MailboxService, VaultKv],
-  exports: [MailboxService],
+  exports: [MailboxService, VaultKv],
 })
 export class MailboxModule {}

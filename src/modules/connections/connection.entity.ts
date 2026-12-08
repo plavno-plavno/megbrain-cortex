@@ -1,0 +1,89 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  ManyToOne,
+  PrimaryColumn,
+  PrimaryGeneratedColumn,
+  Unique,
+  UpdateDateColumn,
+} from 'typeorm';
+import type { RiskClass } from '@megabrain/contracts/cortex';
+
+export type ConnectionAuthMode = 'none' | 'service_account' | 'user_account';
+export type ConnectionStatus = 'open' | 'closed';
+
+/**
+ * MCP-подключение клиента (connection-registry, «Запись подключения»). Секрета нет: только ссылка
+ * `путь#поле` в KV v2 хранилища секретов для режима сервисной учётки.
+ */
+@Entity({ name: 'connection' })
+export class Connection {
+  /** Короткое имя: `erp`. Во внутреннем API — `mcp:erp`, в правах — `connection:use:erp:{tool}`. */
+  @PrimaryColumn({ type: 'varchar', length: 64 })
+  id: string;
+
+  @Column({ type: 'varchar', length: 200, default: '' })
+  title: string;
+
+  @Column({ type: 'varchar', length: 2000 })
+  url: string;
+
+  @Column({ type: 'varchar', length: 30 })
+  transport: 'streamable-http';
+
+  @Column({ type: 'varchar', length: 30 })
+  authMode: ConnectionAuthMode;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  secretRef: string | null;
+
+  @Column({ type: 'varchar', length: 10, default: 'open' })
+  status: ConnectionStatus;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  toolsRefreshedAt: Date | null;
+
+  /** Последняя ошибка получения списка инструментов (без секретов). */
+  @Column({ type: 'text', nullable: true })
+  lastError: string | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt: Date;
+}
+
+/** Инструмент подключения, полученный с MCP-сервера (connection-registry, «Получение списка инструментов»). */
+@Entity({ name: 'connection_tool' })
+@Unique(['connection', 'name'])
+export class ConnectionTool {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @ManyToOne(() => Connection, { onDelete: 'CASCADE', nullable: false })
+  connection: Connection;
+
+  @Column({ type: 'varchar', length: 200 })
+  name: string;
+
+  @Column({ type: 'text', default: '' })
+  description: string;
+
+  @Column({ type: 'jsonb', default: () => `'{}'` })
+  inputSchema: Record<string, unknown>;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  riskClass: RiskClass | null;
+
+  /** Сервер больше не объявляет инструмент: в права новых запусков он не попадает. */
+  @Column({ type: 'boolean', default: false })
+  missing: boolean;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt: Date;
+}

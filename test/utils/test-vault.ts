@@ -37,6 +37,12 @@ export async function startTestVault(mount = 'secret'): Promise<TestVault> {
           .writeHead(200, { 'content-type': 'application/json' })
           .end(JSON.stringify({ data: { data: v } }));
       }
+      if (kind === 'metadata' && req.method === 'GET') {
+        if (!data.has(path)) return void res.writeHead(404).end();
+        return void res
+          .writeHead(200, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ data: { current_version: 1 } }));
+      }
       if (kind === 'metadata' && req.method === 'DELETE') {
         data.delete(path);
         return void res.writeHead(204).end();
