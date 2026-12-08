@@ -1,0 +1,727 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Токены shadcn/ui; шрифты системные — внешних источников стилей и шрифтов нет (design, решение 10). */
+:root {
+  --radius: 0.75rem;
+  --sidebar: oklch(0.97 0.003 85);
+  --brand: oklch(0.62 0.15 45);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+}
+
+.dark {
+  /* Монохромная тёмная палитра: чистый чёрный фон, серые поверхности, белый как акцент. */
+  --background: #000000;
+  --foreground: #f5f5f5;
+  --sidebar: #000000;
+  --card: #111111;
+  --card-foreground: #f5f5f5;
+  --popover: #111111;
+  --popover-foreground: #f5f5f5;
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #f5f5f5;
+  --muted: #161616;
+  --muted-foreground: #8a8a8a;
+  --accent: #1a1a1a;
+  --accent-foreground: #ffffff;
+  --brand: #ffffff;
+  --destructive: #ff6b6b;
+  --border: #242424;
+  --input: #343434;
+  --ring: #707070;
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-brand: var(--brand);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+}
+
+/* Тонкие полосы прокрутки в тёмной теме. */
+.dark ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: oklch(1 0 0 / 12%);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Движение. Кривые: --ease-out — основная (.53,.21,0,1), --ease-io — перекат букв (.76,0,.24,1),
+ * --ease-snap — смена состояний (.625,.05,0,1). Всё выключается при prefers-reduced-motion.
+ * ------------------------------------------------------------------------------------------- */
+:root {
+  --ease-out: cubic-bezier(0.53, 0.21, 0, 1);
+  --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-snap: cubic-bezier(0.625, 0.05, 0, 1);
+}
+
+/* Перекат букв: каждая буква — окно в одну строку с двумя копиями; при наведении обе уезжают вверх. */
+.roll-char {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  line-height: 1.25;
+  height: 1.25em;
+}
+.roll-char > span {
+  display: block;
+  transition: transform 0.45s var(--ease-io);
+}
+.roll-space {
+  display: inline-block;
+  width: 0.28em;
+}
+.roll:hover .roll-char > span,
+.roll:focus-visible .roll-char > span,
+.roll[aria-current="page"] .roll-char > span {
+  transform: translateY(-100%);
+}
+.roll-char:nth-child(2) > span { transition-delay: 25ms; }
+.roll-char:nth-child(3) > span { transition-delay: 50ms; }
+.roll-char:nth-child(4) > span { transition-delay: 75ms; }
+.roll-char:nth-child(5) > span { transition-delay: 100ms; }
+.roll-char:nth-child(6) > span { transition-delay: 125ms; }
+.roll-char:nth-child(7) > span { transition-delay: 150ms; }
+.roll-char:nth-child(8) > span { transition-delay: 175ms; }
+.roll-char:nth-child(9) > span { transition-delay: 200ms; }
+.roll-char:nth-child(10) > span { transition-delay: 225ms; }
+.roll-char:nth-child(11) > span { transition-delay: 250ms; }
+.roll-char:nth-child(12) > span { transition-delay: 275ms; }
+.roll-char:nth-child(13) > span { transition-delay: 300ms; }
+.roll-char:nth-child(14) > span { transition-delay: 325ms; }
+.roll-char:nth-child(15) > span { transition-delay: 350ms; }
+.roll-char:nth-child(16) > span { transition-delay: 375ms; }
+.roll-char:nth-child(17) > span { transition-delay: 400ms; }
+.roll-char:nth-child(18) > span { transition-delay: 425ms; }
+.roll-char:nth-child(19) > span { transition-delay: 450ms; }
+.roll-char:nth-child(20) > span { transition-delay: 475ms; }
+.roll-char:nth-child(21) > span { transition-delay: 500ms; }
+.roll-char:nth-child(22) > span { transition-delay: 525ms; }
+.roll-char:nth-child(23) > span { transition-delay: 550ms; }
+.roll-char:nth-child(24) > span { transition-delay: 575ms; }
+.roll-char:nth-child(25) > span { transition-delay: 600ms; }
+.roll-char:nth-child(26) > span { transition-delay: 625ms; }
+.roll-char:nth-child(27) > span { transition-delay: 650ms; }
+.roll-char:nth-child(28) > span { transition-delay: 675ms; }
+.roll-char:nth-child(29) > span { transition-delay: 700ms; }
+.roll-char:nth-child(30) > span { transition-delay: 725ms; }
+.roll-char:nth-child(31) > span { transition-delay: 750ms; }
+.roll-char:nth-child(32) > span { transition-delay: 775ms; }
+.roll-char:nth-child(33) > span { transition-delay: 800ms; }
+.roll-char:nth-child(34) > span { transition-delay: 825ms; }
+.roll-char:nth-child(35) > span { transition-delay: 850ms; }
+.roll-char:nth-child(36) > span { transition-delay: 875ms; }
+.roll-char:nth-child(37) > span { transition-delay: 900ms; }
+.roll-char:nth-child(38) > span { transition-delay: 925ms; }
+.roll-char:nth-child(39) > span { transition-delay: 950ms; }
+.roll-char:nth-child(40) > span { transition-delay: 975ms; }
+
+/* Заливка из центра: фон кнопки вырастает кругом, текст инвертируется. */
+.fill-hover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition: color 0.5s var(--ease-out), border-color 0.5s var(--ease-out);
+}
+.fill-hover::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 160%;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: var(--fill, #fff);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.5s var(--ease-out);
+  z-index: -1;
+}
+.fill-hover:hover:not(:disabled)::before,
+.fill-hover:focus-visible::before {
+  transform: translate(-50%, -50%) scale(1);
+}
+.fill-hover:hover:not(:disabled) {
+  color: var(--fill-fg, #000);
+  border-color: var(--fill, #fff);
+}
+
+/* Строки списков: при наведении заголовок сдвигается, значок чуть растёт. */
+.row-hover .row-title {
+  transition: transform 0.5s var(--ease-out);
+}
+.row-hover .row-thumb {
+  transition: transform 0.6s var(--ease-out), background-color 0.5s var(--ease-out);
+}
+.row-hover:hover .row-title {
+  transform: translateX(8px);
+}
+.row-hover:hover .row-thumb {
+  transform: scale(1.08);
+}
+.row-hover .row-arrow {
+  opacity: 0;
+  transform: translateX(-8px);
+  transition: opacity 0.4s var(--ease-out), transform 0.5s var(--ease-out);
+}
+.row-hover:hover .row-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* Подчёркивание поля: растёт слева направо при фокусе. */
+.underline-field {
+  position: relative;
+}
+.underline-field::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.6s var(--ease-out);
+}
+.underline-field:focus-within::after {
+  transform: scaleX(1);
+}
+.float-label {
+  transform: translateY(1.9rem);
+  transition: color 0.4s var(--ease-out), transform 0.3s var(--ease-out), font-size 0.3s var(--ease-out);
+}
+.underline-field:focus-within .float-label,
+.underline-field[data-filled="true"] .float-label {
+  transform: translateY(0);
+  font-size: 0.75rem;
+  color: #8a8a8a;
+}
+
+/* Появление: подъём с проявлением; заголовки — из-под маски по словам. */
+@keyframes mb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes mb-mask-up {
+  from {
+    transform: translateY(105%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes mb-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes mb-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mb-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(255 255 255 / 35%);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgb(255 255 255 / 0%);
+  }
+}
+/* Вступление экрана входа: буквы надписи слетаются слева (m e g a), справа (r a i n) и сверху (b),
+ * у каждой своя кривая — с перелётом, отскоком, резким стартом или мягким торможением. */
+.fly-letter {
+  display: inline-block;
+  animation-fill-mode: both;
+  will-change: transform, opacity, filter;
+}
+@keyframes mb-fly-1 {
+  from {
+    transform: translate(-70vw, 0) rotate(-25deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(1) {
+  animation-name: mb-fly-1;
+  animation-duration: 1.05s;
+  animation-delay: 0.0s;
+  animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes mb-fly-2 {
+  from {
+    transform: translate(-60vw, 0) rotate(18deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(2) {
+  animation-name: mb-fly-2;
+  animation-duration: 1.2s;
+  animation-delay: 0.12s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes mb-fly-3 {
+  from {
+    transform: translate(-55vw, 0) rotate(-12deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(3) {
+  animation-name: mb-fly-3;
+  animation-duration: 1.1s;
+  animation-delay: 0.06s;
+  animation-timing-function: cubic-bezier(0.68, -0.55, 0.27, 1.55);
+}
+@keyframes mb-fly-4 {
+  from {
+    transform: translate(-50vw, 0) rotate(30deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(4) {
+  animation-name: mb-fly-4;
+  animation-duration: 0.95s;
+  animation-delay: 0.2s;
+  animation-timing-function: cubic-bezier(0.87, 0, 0.13, 1);
+}
+@keyframes mb-fly-5 {
+  from {
+    transform: translate(0, -60vh) rotate(0deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(5) {
+  animation-name: mb-fly-5;
+  animation-duration: 1.0s;
+  animation-delay: 0.3s;
+  animation-timing-function: cubic-bezier(0.22, 1.6, 0.36, 1);
+}
+@keyframes mb-fly-6 {
+  from {
+    transform: translate(50vw, 0) rotate(-30deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(6) {
+  animation-name: mb-fly-6;
+  animation-duration: 0.95s;
+  animation-delay: 0.18s;
+  animation-timing-function: cubic-bezier(0.87, 0, 0.13, 1);
+}
+@keyframes mb-fly-7 {
+  from {
+    transform: translate(55vw, 0) rotate(12deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(7) {
+  animation-name: mb-fly-7;
+  animation-duration: 1.1s;
+  animation-delay: 0.04s;
+  animation-timing-function: cubic-bezier(0.68, -0.55, 0.27, 1.55);
+}
+@keyframes mb-fly-8 {
+  from {
+    transform: translate(60vw, 0) rotate(-18deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(8) {
+  animation-name: mb-fly-8;
+  animation-duration: 1.2s;
+  animation-delay: 0.14s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes mb-fly-9 {
+  from {
+    transform: translate(70vw, 0) rotate(25deg);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: none;
+  }
+}
+.fly-letter:nth-child(9) {
+  animation-name: mb-fly-9;
+  animation-duration: 1.05s;
+  animation-delay: 0.02s;
+  animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.anim-rise {
+  animation: mb-rise 0.7s var(--ease-out) var(--delay, 0ms) both;
+}
+.anim-fade {
+  animation: mb-fade 0.6s var(--ease-out) var(--delay, 0ms) both;
+}
+.anim-scale {
+  animation: mb-scale-in 0.6s var(--ease-out) var(--delay, 0ms) both;
+}
+.anim-pulse {
+  animation: mb-pulse-ring 1.6s var(--ease-out) infinite;
+}
+.mask-line {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-bottom: 0.08em;
+}
+.mask-line > span {
+  display: inline-block;
+  animation: mb-mask-up 0.9s var(--ease-io) both;
+}
+.mask-line:nth-child(2) > span { animation-delay: 70ms; }
+.mask-line:nth-child(3) > span { animation-delay: 140ms; }
+.mask-line:nth-child(4) > span { animation-delay: 210ms; }
+.mask-line:nth-child(5) > span { animation-delay: 280ms; }
+.mask-line:nth-child(6) > span { animation-delay: 350ms; }
+.mask-line:nth-child(7) > span { animation-delay: 420ms; }
+.mask-line:nth-child(8) > span { animation-delay: 490ms; }
+.mask-line:nth-child(9) > span { animation-delay: 560ms; }
+.mask-line:nth-child(10) > span { animation-delay: 630ms; }
+.mask-line:nth-child(11) > span { animation-delay: 700ms; }
+.mask-line:nth-child(12) > span { animation-delay: 770ms; }
+.stagger > :nth-child(1) { animation-delay: 120ms; }
+.stagger > :nth-child(2) { animation-delay: 190ms; }
+.stagger > :nth-child(3) { animation-delay: 260ms; }
+.stagger > :nth-child(4) { animation-delay: 330ms; }
+.stagger > :nth-child(5) { animation-delay: 400ms; }
+.stagger > :nth-child(6) { animation-delay: 470ms; }
+.stagger > :nth-child(7) { animation-delay: 540ms; }
+.stagger > :nth-child(8) { animation-delay: 610ms; }
+.stagger > :nth-child(9) { animation-delay: 680ms; }
+.stagger > :nth-child(10) { animation-delay: 750ms; }
+
+/* Индикатор активного раздела скользит между пунктами меню. */
+.nav-indicator {
+  transition: transform 0.55s var(--ease-snap), height 0.55s var(--ease-snap);
+}
+.nav-indicator[data-index="0"] { transform: translateY(0%); }
+.nav-indicator[data-index="1"] { transform: translateY(100%); }
+.nav-indicator[data-index="2"] { transform: translateY(200%); }
+.nav-indicator[data-index="3"] { transform: translateY(300%); }
+.nav-indicator[data-index="4"] { transform: translateY(400%); }
+.nav-indicator[data-index="5"] { transform: translateY(500%); }
+.nav-indicator[data-index="6"] { transform: translateY(600%); }
+.nav-indicator[data-index="7"] { transform: translateY(700%); }
+
+/* Плавная прокрутка Lenis. */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+/* Логотип-спираль: раскрывается как пружина — разворот с затухающими колебаниями (кривая --spring,
+ * ζ≈0,32) и проявление от центра к краю: маска логотипа пересекается с растущим кругом. */
+:root {
+  --spring: linear(0.0000, 0.0344, 0.1280, 0.2651, 0.4295, 0.6060, 0.7807, 0.9423, 1.0821, 1.1941, 1.2753, 1.3252, 1.3453, 1.3391, 1.3113, 1.2670, 1.2119, 1.1513, 1.0903, 1.0330, 0.9825, 0.9413, 0.9106, 0.8907, 0.8813, 0.8814, 0.8893, 0.9035, 0.9218, 0.9424, 0.9637, 0.9839, 1.0021, 1.0172, 1.0287, 1.0365, 1.0406, 1.0413, 1.0392, 1.0348, 1.0287, 1.0217, 1.0144, 1.0072, 1.0007, 0.9952, 0.9909, 0.9879, 0.9862);
+}
+@property --reveal {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.spring-logo {
+  mask:
+    radial-gradient(circle at 50% 49.7%, #000 var(--reveal), transparent calc(var(--reveal) + 9%)),
+    url("/media/logo-mask.png") center / contain no-repeat;
+  mask-composite: intersect;
+  transform-origin: 50% 49.7%;
+  animation:
+    mb-coil 1.7s var(--spring) both,
+    mb-reveal 1.25s var(--ease-out) 0.05s both;
+}
+@keyframes mb-coil {
+  from {
+    transform: rotate(-420deg) scale(0.12);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes mb-reveal {
+  from {
+    --reveal: 0%;
+  }
+  to {
+    --reveal: 80%;
+  }
+}
+
+.spiral-mark {
+  mask: url("/media/logo-mask.png") center / contain no-repeat;
+}
+.spiral-brand {
+  background: linear-gradient(135deg, #5b45d6, #3a2593 55%, #2a1b74);
+}
+/* Вращение пружиной: оборот с разгоном и торможением, лёгкое «дыхание» масштаба. */
+@keyframes mb-spiral-spin {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(200deg) scale(0.86);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+.spiral-spin {
+  animation: mb-spiral-spin 1.1s var(--ease-io) infinite;
+}
+
+/* Переход после входа: остальное на экране входа растворяется, спираль сворачивается,
+ * затем интерфейс проявляется из лёгкого размытия. */
+.login-rest {
+  transition:
+    opacity 0.5s var(--ease-out),
+    transform 0.6s var(--ease-out),
+    filter 0.5s var(--ease-out);
+}
+[data-leaving="true"] .login-rest {
+  opacity: 0;
+  transform: translateY(14px);
+  filter: blur(6px);
+}
+[data-leaving="true"] .spring-logo {
+  animation: mb-coil-out 0.85s var(--ease-io) both;
+}
+@keyframes mb-coil-out {
+  from {
+    transform: none;
+    --reveal: 80%;
+    opacity: 1;
+  }
+  to {
+    transform: rotate(320deg) scale(0.1);
+    --reveal: 0%;
+    opacity: 0;
+  }
+}
+@keyframes mb-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+    filter: blur(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.anim-enter {
+  animation: mb-enter 0.9s var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* Мастер уведомлений: неверный код — клетки вздрагивают; успех — галочка выпрыгивает пружиной. */
+@keyframes mb-otp-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(3px); }
+}
+.otp-shake { animation: mb-otp-shake .45s var(--ease-out); }
+@keyframes mb-done-pop {
+  from { transform: scale(.2) rotate(-40deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.done-pop { animation: mb-done-pop .9s var(--spring) both; box-shadow: 0 0 0 0 rgba(122,92,255,.5); }
+@media (prefers-reduced-motion: reduce) {
+  .otp-shake, .done-pop { animation: none; }
+}
+
+/* Медленное непрерывное вращение пружины на главной. */
+@keyframes mb-spin-slow { to { transform: rotate(360deg); } }
+.spin-slow { animation: mb-spin-slow 14s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin-slow { animation: none; } }
+
+/* Tailwind 4 оставляет у кнопок курсор-стрелку: всё кликабельное показывает руку, недоступное — запрет. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  summary,
+  select:not(:disabled),
+  label:has(> input:not(:disabled)[type="radio"]),
+  label:has(> input:not(:disabled)[type="checkbox"]),
+  input:not(:disabled):is([type="radio"], [type="checkbox"], [type="file"], [type="submit"], [type="button"]) {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled,
+  input:disabled:is([type="radio"], [type="checkbox"], [type="submit"], [type="button"]),
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}

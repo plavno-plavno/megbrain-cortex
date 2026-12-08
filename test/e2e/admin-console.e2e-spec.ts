@@ -1,0 +1,528 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { chromium, type Browser, type Page } from 'playwright';
+import { RoleEntity } from '../../src/modules/role/entities/role.entity';
+import { AgentsService } from '../../src/modules/agents/agents.service';
+import { ConnectionsService } from '../../src/modules/connections/connections.service';
+import { createUser, login, startApp, TestApp, unique } from '../utils/app';
+import { startTestVault, TestVault } from '../utils/test-vault';
+import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
+
+/**
+ * Группа 11: консоль администратора в браузере. Cortex — в процессе теста, консоль — `next start`,
+ * вход — настоящий OAuth (PKCE) через форму входа cortex.
+ */
+const ADMIN = join(__dirname, '../../admin');
+const SECRET = 'top-secret-value-' + Math.random().toString(36).slice(2);
+const slug = (p: string) =>
+  unique(p)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .slice(0, 40);
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const port = (s.address() as { port: number }).port;
+      s.close(() => resolve(port));
+    });
+  });
+
+async function waitFor(url: string, ms = 60_000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    try {
+      const r = await fetch(url, { redirect: 'manual' });
+      if (r.status < 500) return;
+    } catch {
+      /* ещё не поднялся */
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`${url} not ready`);
+}
+
+jest.setTimeout(180_000);
+
+describe('группа 11: консоль администратора', () => {
+  let t: TestApp;
+  let vault: TestVault;
+  let mcp: TestMcpServer;
+  let next: ChildProcess;
+  let browser: Browser;
+  let adminUrl: string;
+  const ds = () => t.app.get(DataSource);
+  const role = (name: string) =>
+    ds().getRepository(RoleEntity).findOneByOrFail({ name });
+  const userWith = async (...names: string[]) =>
+    createUser(t, { roles: await Promise.all(names.map(role)) });
+
+  /** Новый браузерный контекст, вход через форму cortex. */
+  async function signIn(email: string, password: string): Promise<Page> {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(adminUrl);
+    await page.getByTestId('login-button').click();
+    await page.locator('#email').fill(email);
+    await page.locator('#password').fill(password);
+    await page.locator('button[type=submit]').click();
+    await page.waitForURL(`${adminUrl}/`);
+    return page;
+  }
+  const officer = async () => {
+    const u = await userWith('security-officer');
+    return { u, page: await signIn(u.email, u.password) };
+  };
+  const admin = async () => {
+    const u = await userWith('client-admin');
+    return { u, page: await signIn(u.email, u.password) };
+  };
+  const registerDevice = async (
+    email: string,
+    password: string,
+    name = 'Ноутбук',
+  ) => {
+    const { token } = await login(t, email, password);
+    const deviceId = unique('dev');
+    await request(t.url)
+      .post('/api/v1/me/devices')
+      .auth(token, { type: 'bearer' })
+      .send({ deviceId, name, platform: 'darwin' })
+      .expect(200);
+    return deviceId;
+  };
+  const openUser = async (page: Page, email: string) => {
+    await page.getByTestId('nav-users').click();
+    await page.getByTestId('users-search').fill(email);
+    await page.getByTestId('user-row').filter({ hasText: email }).click();
+    await page.getByTestId('user-card').waitFor();
+  };
+  const publishedAgent = async (authorId: number) => {
+    const id = slug('ag');
+    const svc = t.app.get(AgentsService);
+    await svc.upload(
+      {
+        spec: {
+          id,
+          version: 1,
+          owner: {
+            tenant: process.env.CORTEX_TENANT,
+            createdBy: `user:${authorId}`,
+          },
+          model: { provider: 'deepseek', id: 'deepseek-chat' },
+          instructions: `blob://${id}.md`,
+          tools: [],
+          limits: { maxSteps: 10, maxTokens: 1000, timeout: '1m' },
+        },
+      },
+      authorId,
+      'test',
+    );
+    await svc.publish(id, 1, authorId);
+    return id;
+  };
+
+  beforeAll(async () => {
+    vault = await startTestVault();
+    vault.data.set('megabrain/connections/erp', { token: SECRET });
+    mcp = await startTestMcpServer([
+      { name: 'stock.get' },
+      { name: 'order.create' },
+    ]);
+    const port = await freePort();
+    adminUrl = `http://127.0.0.1:${port}`;
+    t = await startApp({
+      CORTEX_ADMIN_REDIRECT_URI: `${adminUrl}/auth/callback`,
+      CORTEX_VAULT_ADDR: vault.address,
+      CORTEX_VAULT_TOKEN: vault.token,
+    });
+    if (!existsSync(join(ADMIN, '.next/BUILD_ID'))) {
+      const b = spawnSync('npm', ['run', 'build'], {
+        cwd: ADMIN,
+        stdio: 'ignore',
+      });
+      if (b.status !== 0) throw new Error('admin build failed');
+    }
+    next = spawn(
+      'npx',
+      ['next', 'start', '-p', String(port), '-H', '127.0.0.1'],
+      {
+        cwd: ADMIN,
+        env: {
+          ...process.env,
+          CORTEX_URL: t.url,
+          ADMIN_PUBLIC_URL: adminUrl,
+          NODE_ENV: 'production',
+        },
+        stdio: 'ignore',
+      },
+    );
+    await waitFor(`${adminUrl}/auth/login`);
+    browser = await chromium.launch();
+  });
+  afterAll(async () => {
+    await browser?.close();
+    next?.kill();
+    await t?.close();
+    await mcp?.close();
+    await vault?.close();
+  });
+
+  describe('11.2 вход и сессия', () => {
+    it('администратор входит через OIDC клиента и видит данные установки; токен недоступен скриптам', async () => {
+      const { u, page } = await admin();
+      await page.getByTestId('nav').waitFor();
+      await page.getByTestId('users-list').waitFor();
+      await expect(
+        page.getByTestId('me-email').textContent(),
+      ).resolves.toContain(u.email);
+      const cookies = await page.evaluate(() => document.cookie);
+      expect(cookies).not.toContain('mb_session');
+      const all = await page.context().cookies();
+      expect(all.find((c) => c.name === 'mb_session')?.httpOnly).toBe(true);
+    });
+
+    it('сессию отозвали — следующий запрос возвращает на вход', async () => {
+      const { u, page } = await admin();
+      await page.getByTestId('users-list').waitFor();
+      await ds().query(
+        `UPDATE session SET "deletedAt" = now() WHERE "userId" = $1`,
+        [u.user.id],
+      );
+      // Любой следующий запрос (здесь — переход в раздел) получает 401 и возвращает на вход.
+      await page
+        .getByTestId('nav-devices')
+        .click({ timeout: 5000 })
+        .catch(() => undefined);
+      await page.getByTestId('login').waitFor();
+    });
+
+    it('без прав admin:* — «нет доступа», разделов нет', async () => {
+      const u = await userWith('employee');
+      const page = await signIn(u.email, u.password);
+      await page.getByTestId('no-access').waitFor();
+      expect(await page.getByTestId('nav').count()).toBe(0);
+    });
+  });
+
+  it('11.3 офицер безопасности: отключение, отзыв, остановка, закрытие — без загрузки версий', async () => {
+    const { page } = await officer();
+    await page.getByTestId('nav').waitFor();
+    for (const k of ['users', 'devices', 'agents', 'tools'])
+      expect(await page.getByTestId(`nav-${k}`).count()).toBe(1);
+    await page.getByTestId('nav-agents').click();
+    await page.getByTestId('agents').waitFor();
+    expect(await page.getByTestId('agent-upload-open').count()).toBe(0);
+  });
+
+  describe('11.5 пользователи', () => {
+    it('отключение из карточки с подтверждением: состояние «отключён», устройства отозваны', async () => {
+      const victim = await userWith('employee');
+      await registerDevice(victim.email, victim.password);
+      const { page } = await officer();
+      await openUser(page, victim.email);
+      await page.getByTestId('user-disable').click();
+      // 11.10: подтверждение называет пользователя и последствия.
+      await expect(
+        page.getByTestId('confirm-object').textContent(),
+      ).resolves.toContain(victim.email);
+      const cons =
+        (await page.getByTestId('confirm-consequences').textContent()) ?? '';
+      for (const w of ['сессии', 'устройства', 'запуски'])
+        expect(cons).toContain(w);
+      await page.getByTestId('confirm-reason').fill('утечка пароля');
+      await page.getByTestId('confirm-ok').click();
+      await page
+        .getByTestId('user-status')
+        .filter({ hasText: 'отключён' })
+        .waitFor();
+      await expect(
+        page.getByTestId('device-status').first().textContent(),
+      ).resolves.toBe('отозвано');
+    });
+
+    it('подготовка с ошибкой: причина и «повторить»', async () => {
+      const victim = await userWith('employee');
+      const { page } = await admin();
+      await page.route(
+        `**/api/admin/users/${victim.user.id}`,
+        async (route) => {
+          const res = await route.fetch();
+          const body = await res.json();
+          await route.fulfill({
+            response: res,
+            json: {
+              ...body,
+              provisioning: {
+                state: 'error',
+                step: 'createSpace',
+                message: 'space quota exceeded',
+                workflowId: 'w',
+              },
+            },
+          });
+        },
+      );
+      await openUser(page, victim.email);
+      await expect(
+        page.getByTestId('provisioning-reason').textContent(),
+      ).resolves.toContain('space quota exceeded');
+      expect(await page.getByTestId('provisioning-retry').count()).toBe(1);
+    });
+
+    it('снятие роли — карточка показывает новый набор', async () => {
+      const victim = await userWith('employee', 'unit-head');
+      const { page } = await admin();
+      await openUser(page, victim.email);
+      await page
+        .locator('[data-testid=user-role][data-role=unit-head] label')
+        .click();
+      await page
+        .locator('[data-testid=user-role][data-role=unit-head][data-on=false]')
+        .waitFor();
+      const roles = await ds().query(
+        `SELECT r.name FROM user_role ur JOIN role r ON r.id = ur."roleId" WHERE ur."userId" = $1`,
+        [victim.user.id],
+      );
+      expect(roles).toEqual([{ name: 'employee' }]);
+    });
+  });
+
+  describe('11.6, 11.11 устройства', () => {
+    it('отзыв с подтверждением: «отозвано» со временем и автором; запись аудита с администратором', async () => {
+      const owner = await userWith('employee');
+      const deviceId = await registerDevice(
+        owner.email,
+        owner.password,
+        'Рабочий ноутбук',
+      );
+      const { u, page } = await admin();
+      await page.getByTestId('nav-devices').click();
+      await page.getByTestId('devices-search').fill(owner.email);
+      const row = page
+        .getByTestId('device-row')
+        .filter({ hasText: 'Рабочий ноутбук' });
+      await row.getByTestId('device-revoke').click();
+      await page.getByTestId('confirm-ok').click();
+      await row
+        .getByTestId('device-status')
+        .filter({ hasText: 'отозвано' })
+        .waitFor();
+      await expect(
+        row.getByTestId('device-revoked-info').textContent(),
+      ).resolves.toContain(`user:${u.user.id}`);
+      const audit = await ds().query(
+        `SELECT actor, action FROM audit_record WHERE "subjectId" = $1 ORDER BY id DESC LIMIT 1`,
+        [deviceId],
+      );
+      expect(audit[0]).toMatchObject({
+        actor: `user:${u.user.id}`,
+        action: 'device.revoke',
+      });
+
+      // Восстановление: устройство ждёт нового входа.
+      await row.getByTestId('device-restore').click();
+      await row
+        .getByTestId('device-status')
+        .filter({ hasText: 'ожидает входа' })
+        .waitFor();
+    });
+  });
+
+  describe('11.7 роли', () => {
+    it('запрет открывать папки сохраняется и показан; сообщение про обновление токена', async () => {
+      const r = await t.app
+        .get(DataSource)
+        .getRepository(RoleEntity)
+        .save({
+          name: slug('r'),
+          description: 'Тестовая роль',
+          allowRoots: true,
+        });
+      const { page } = await admin();
+      await page.getByTestId('nav-roles').click();
+      await page.getByTestId('role-row').filter({ hasText: r.name }).click();
+      await page
+        .locator(
+          '[data-testid=role-policy] label:has([data-testid=policy-roots])',
+        )
+        .click();
+      await page.getByTestId('policy-save').click();
+      await expect(
+        page.getByTestId('role-msg').textContent(),
+      ).resolves.toContain('при следующем обновлении токена');
+      expect(
+        (await ds().getRepository(RoleEntity).findOneByOrFail({ id: r.id }))
+          .allowRoots,
+      ).toBe(false);
+      expect(await page.getByTestId('policy-roots').isChecked()).toBe(false);
+    });
+
+    it('право не в форме «ресурс:действие» — не сохраняется, поле с ошибкой', async () => {
+      const r = await ds()
+        .getRepository(RoleEntity)
+        .save({ name: slug('r'), description: 'Тестовая роль' });
+      const { page } = await admin();
+      await page.getByTestId('nav-roles').click();
+      await page.getByTestId('role-row').filter({ hasText: r.name }).click();
+      await page.getByTestId('grants').fill('tool:use:web.search\nнеправильно');
+      await page.getByTestId('grants-save').click();
+      await page.getByTestId('grants-error').waitFor();
+      expect(
+        await page.getByTestId('grants').getAttribute('aria-invalid'),
+      ).toBe('true');
+      const saved = await ds().query(
+        `SELECT count(*)::int AS n FROM authz_grant WHERE "roleId" = $1`,
+        [r.id],
+      );
+      expect(saved[0].n).toBe(0);
+    });
+  });
+
+  describe('11.8 агенты', () => {
+    it('остановка с подтверждением: «остановлен», версии не изменились', async () => {
+      const author = await userWith('agent-author');
+      const id = await publishedAgent(author.user.id);
+      const before = await ds().query(
+        `SELECT version, spec FROM agent_version WHERE "agentId" = $1`,
+        [id],
+      );
+      const { page } = await officer();
+      await page.getByTestId('nav-agents').click();
+      await page.getByTestId('agents-search').fill(id);
+      await page.getByTestId('agent-row').filter({ hasText: id }).click();
+      await page.getByTestId('agent-stop').click();
+      await page.getByTestId('confirm-ok').click();
+      await page
+        .getByTestId('agent-status')
+        .filter({ hasText: 'остановлен' })
+        .waitFor();
+      await expect(
+        page.getByTestId('agent-current').textContent(),
+      ).resolves.toContain('v1');
+      expect(
+        await ds().query(
+          `SELECT version, spec FROM agent_version WHERE "agentId" = $1`,
+          [id],
+        ),
+      ).toEqual(before);
+    });
+
+    it('версия не прошла проверку: ошибки с полями, загрузка недоступна', async () => {
+      const u = await userWith('client-admin', 'agent-author');
+      const page = await signIn(u.email, u.password);
+      await page.getByTestId('nav-agents').click();
+      await page.getByTestId('agent-upload-open').click();
+      await page
+        .getByTestId('spec-input')
+        .fill(
+          JSON.stringify({ id: 'Bad Id', version: 1, tools: ['nope.tool'] }),
+        );
+      await page.getByTestId('spec-check').click();
+      await page.getByTestId('spec-errors').waitFor();
+      expect(await page.getByTestId('spec-error').count()).toBeGreaterThan(0);
+      expect(
+        await page
+          .getByTestId('spec-error')
+          .first()
+          .locator('span')
+          .textContent(),
+      ).toBeTruthy();
+      expect(await page.getByTestId('spec-upload').isDisabled()).toBe(true);
+    });
+  });
+
+  describe('11.9 инструменты и подключения', () => {
+    let conn: string;
+    beforeAll(async () => {
+      conn = slug('erp');
+      const svc = t.app.get(ConnectionsService);
+      await svc.create(
+        {
+          id: conn,
+          title: 'ERP',
+          url: mcp.url,
+          transport: 'streamable-http',
+          auth: {
+            mode: 'service_account',
+            secretRef: 'megabrain/connections/erp#token',
+          },
+        },
+        'test',
+      );
+      await svc.refreshTools(conn, 'test');
+      await svc.setRiskClass(conn, 'stock.get', 'read', 'test');
+    });
+    const openConn = async (page: Page) => {
+      await page.getByTestId('nav-tools').click();
+      await page
+        .getByTestId('connection-row')
+        .filter({ hasText: `mcp:${conn}` })
+        .click();
+      await page.getByTestId('connection-card').waitFor();
+    };
+
+    it('инструмент без класса: «недоступен агентам» и «назначить класс»', async () => {
+      const { page } = await admin();
+      await openConn(page);
+      const tool = page.locator(
+        '[data-testid=connection-tool][data-tool="order.create"]',
+      );
+      await tool.getByTestId('tool-unavailable').waitFor();
+      await tool.getByTestId('tool-assign').click();
+      await tool
+        .locator('[data-testid=tool-risk-pills] [data-value=write]')
+        .click();
+      await tool
+        .getByTestId('tool-risk')
+        .filter({ hasText: 'запись' })
+        .waitFor();
+    });
+
+    it('карточка показывает ссылку на секрет, но не значение', async () => {
+      const { page } = await admin();
+      await openConn(page);
+      await expect(page.getByTestId('secret-ref').textContent()).resolves.toBe(
+        'megabrain/connections/erp#token',
+      );
+      expect(await page.content()).not.toContain(SECRET);
+    });
+
+    it('офицер закрывает подключение с подтверждением — «закрыто»', async () => {
+      const { page } = await officer();
+      await openConn(page);
+      await page.getByTestId('connection-close').click();
+      await expect(
+        page.getByTestId('confirm-object').textContent(),
+      ).resolves.toContain(`mcp:${conn}`);
+      await page.getByTestId('confirm-ok').click();
+      await page
+        .getByTestId('connection-status')
+        .filter({ hasText: 'закрыто' })
+        .waitFor();
+    });
+  });
+
+  it('11.10 ошибка админ-API: причина показана, состояние на экране не меняется', async () => {
+    const victim = await userWith('employee');
+    const { page } = await officer();
+    await openUser(page, victim.email);
+    await page.route('**/api/users/*/disable', (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: 'conflict', message: 'busy' },
+      }),
+    );
+    await page.getByTestId('user-disable').click();
+    await page.getByTestId('confirm-ok').click();
+    await page.getByTestId('confirm-error').waitFor();
+    await expect(page.getByTestId('user-status').textContent()).resolves.toBe(
+      'активен',
+    );
+  });
+});

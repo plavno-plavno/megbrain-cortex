@@ -41,4 +41,8 @@ export class Device {
 
   @Column({ type: 'timestamptz', nullable: true })
   revokedAt: Date | null;
+
+  /** Кто отозвал (`user:42`), для показа в консоли; `null` — не отзывалось или отозвано отключением. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  revokedBy: string | null;
 }

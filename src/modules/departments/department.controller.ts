@@ -34,7 +34,6 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
     name: 'admin:departments:create',
     description: 'Create a new department',
     resource: 'departments',
-    isDefault: true,
   })
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -49,7 +48,6 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
     name: 'admin:departments:read',
     description: 'Retrieve specific department by ID',
     resource: 'departments',
-    isDefault: true,
   })
   @Get(':id')
   @ApiCreatedResponse({ type: Department })
@@ -64,7 +62,6 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
     name: 'admin:departments:update',
     description: 'Update existing department information',
     resource: 'departments',
-    isDefault: true,
   })
   @Patch(':id')
   @HttpCode(HttpStatus.OK)
@@ -79,7 +76,6 @@ export class DepartmentsController extends ControllerBase<DepartmentService> {
     name: 'admin:departments:delete',
     description: 'Remove department from the system',
     resource: 'departments',
-    isDefault: true,
   })
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)

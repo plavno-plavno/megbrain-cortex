@@ -1,0 +1,373 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  Request,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { DataSource, In } from 'typeorm';
+import { Permission } from '@utils/decorators/permission.decorator';
+import { userRef } from '@utils/ids/external-id';
+import { User } from '@usersModule/entities/user.entity';
+import { UsersService } from '@usersModule/users.service';
+import { StatusEnum } from '@modules/statuses/statuses.enum';
+import { RoleEntity } from '@modules/role/entities/role.entity';
+import { AuthzService } from '@modules/authz/authz.service';
+import { Device } from '@modules/devices/device.entity';
+import { deviceView } from '@modules/devices/devices.service';
+import { Agent, AgentVersion } from '@modules/agents/agent.entity';
+import { AgentsService } from '@modules/agents/agents.service';
+import { ToolsService } from '@modules/tools/tools.service';
+import {
+  Connection,
+  ConnectionTool,
+} from '@modules/connections/connection.entity';
+import { ProvisioningService } from '@modules/provisioning/provisioning.service';
+import { ListQuery, paginate } from './list-query';
+
+const userRow = (u: User) => ({
+  id: u.id,
+  ref: userRef(u.id),
+  email: u.email,
+  name: [u.firstName, u.lastName].filter(Boolean).join(' ') || null,
+  status:
+    u.status?.id === StatusEnum.active
+      ? ('active' as const)
+      : ('disabled' as const),
+  roles: (u.roles ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+  })),
+  createdAt: u.createdAt,
+});
+
+/** Что видит и может текущий пользователь консоли (задача 11.3): меню строится по правам маршрутов. */
+@ApiBearerAuth()
+@ApiTags('Console')
+@Controller({ path: 'me/access', version: '1' })
+export class MyAccessController {
+  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+
+  @Get()
+  async access(@Request() req: { user: User }) {
+    const rows: { description: string }[] = await this.ds.query(
+      `SELECT DISTINCT p.description FROM user_role ur
+         JOIN role_permission rp ON rp."roleId" = ur."roleId"
+         JOIN permission p ON p.id = rp."permissionId"
+        WHERE ur."userId" = $1 AND p.description LIKE 'admin:%'
+        ORDER BY p.description`,
+      [req.user.id],
+    );
+    const u = await this.ds.getRepository(User).findOneOrFail({
+      where: { id: req.user.id },
+      relations: { roles: true },
+    });
+    return {
+      user: {
+        id: userRef(u.id),
+        email: u.email,
+        name: [u.firstName, u.lastName].filter(Boolean).join(' ') || null,
+      },
+      roles: (u.roles ?? []).map((r) => r.name).sort(),
+      permissions: rows.map((r) => r.description),
+    };
+  }
+}
+
+/** Списки и карточки для консоли администратора (задачи 11.4–11.9): `{data,total,page,limit}`. */
+@ApiBearerAuth()
+@ApiTags('Console')
+@Controller({ path: 'admin', version: '1' })
+export class ConsoleController {
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly users: UsersService,
+    private readonly authz: AuthzService,
+    private readonly agents: AgentsService,
+    private readonly tools: ToolsService,
+    private readonly provisioning: ProvisioningService,
+  ) {}
+
+  @Get('users')
+  @Permission({
+    name: 'admin:users:read',
+    description: 'View users',
+    resource: 'admin',
+  })
+  async userList(@Query() q: ListQuery) {
+    const all = await this.ds
+      .getRepository(User)
+      .find({ relations: { roles: true, status: true } });
+    return paginate(all.map(userRow), q, {
+      search: (r) => [r.email, r.name, r.ref],
+      filters: {
+        role: (r, v) => r.roles.some((x) => x.name === v),
+        status: (r, v) => r.status === v,
+      },
+      sortable: {
+        email: (r) => r.email,
+        createdAt: (r) => r.createdAt.getTime(),
+        name: (r) => r.name,
+      },
+      defaultSort: 'email',
+    });
+  }
+
+  @Get('users/:id')
+  @Permission({
+    name: 'admin:users:read-one',
+    description: 'View one user',
+    resource: 'admin',
+  })
+  async userCard(@Param('id', ParseIntPipe) id: number) {
+    const u = await this.ds
+      .getRepository(User)
+      .findOne({ where: { id }, relations: { roles: true, status: true } });
+    if (!u) throw new NotFoundException({ code: 'not_found' });
+    const devices = await this.ds.getRepository(Device).find({
+      where: { user: { id } },
+      relations: { user: true },
+      order: { registeredAt: 'DESC' },
+    });
+    return {
+      ...userRow(u),
+      devices: devices.map(deviceView),
+      provisioning: await this.provisioning.status(id),
+    };
+  }
+
+  /** Назначение и снятие ролей: через UsersService — растёт версия политики, уходит `user.roles_changed`. */
+  @Put('users/:id/roles')
+  @Permission({
+    name: 'admin:users:update',
+    description: 'Update users',
+    resource: 'admin',
+  })
+  async setRoles(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() b: { roleIds?: unknown },
+  ) {
+    const ids = Array.isArray(b?.roleIds)
+      ? b.roleIds.filter((x): x is number => Number.isInteger(x))
+      : null;
+    if (!ids)
+      throw new UnprocessableEntityException({
+        code: 'invalid_request',
+        message: 'roleIds: number[]',
+      });
+    const roles = await this.ds
+      .getRepository(RoleEntity)
+      .findBy({ id: In(ids) });
+    if (roles.length !== new Set(ids).size)
+      throw new UnprocessableEntityException({
+        code: 'unknown_role',
+        message: 'unknown role id',
+      });
+    await this.users.update(id, { roles });
+    return this.userCard(id);
+  }
+
+  @Get('roles')
+  @Permission({
+    name: 'admin:roles:list',
+    description: 'List roles',
+    resource: 'admin',
+  })
+  async roleList(@Query() q: ListQuery) {
+    const roles = await this.ds.getRepository(RoleEntity).find();
+    const counts: { roleId: number; n: number }[] = await this.ds.query(
+      `SELECT "roleId", COUNT(*)::int AS n FROM user_role GROUP BY "roleId"`,
+    );
+    const rows = await Promise.all(
+      roles.map(async (r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        allowRoots: r.allowRoots,
+        allowWrite: r.allowWrite,
+        uploadFileTypes: r.uploadFileTypes,
+        limits: {
+          maxSteps: r.maxSteps,
+          maxTokens: r.maxTokens,
+          maxRunSeconds: r.maxRunSeconds,
+        },
+        grants: await this.authz.permissionsOfRole(r.id),
+        users: counts.find((c) => c.roleId === r.id)?.n ?? 0,
+      })),
+    );
+    return paginate(rows, q, {
+      search: (r) => [r.name, r.description],
+      sortable: { name: (r) => r.name, users: (r) => r.users },
+      defaultSort: 'name',
+    });
+  }
+
+  @Get('devices')
+  @Permission({
+    name: 'admin:devices:read',
+    description: 'View devices of users',
+    resource: 'admin',
+  })
+  async deviceList(@Query() q: ListQuery) {
+    const all = await this.ds
+      .getRepository(Device)
+      .find({ relations: { user: true } });
+    const rows = all.map((d) => ({ ...deviceView(d), owner: d.user.email }));
+    return paginate(rows, q, {
+      search: (r) => [r.name, r.owner, r.deviceId, r.platform],
+      filters: {
+        status: (r, v) => r.status === v,
+        userId: (r, v) => r.userId === v,
+      },
+      sortable: {
+        lastSeenAt: (r) => r.lastSeenAt,
+        registeredAt: (r) => r.registeredAt,
+        owner: (r) => r.owner,
+        name: (r) => r.name,
+      },
+      defaultSort: '-lastSeenAt',
+    });
+  }
+
+  @Get('agents')
+  @Permission({
+    name: 'admin:agents:read',
+    description: 'View agents catalog',
+    resource: 'admin',
+  })
+  async agentList(@Query() q: ListQuery) {
+    const all = await this.ds
+      .getRepository(Agent)
+      .find({ relations: { owner: true } });
+    const versions: { agentId: string; n: number }[] = await this.ds.query(
+      `SELECT "agentId", COUNT(*)::int AS n FROM agent_version GROUP BY "agentId"`,
+    );
+    const rows = all.map((a) => ({
+      id: a.id,
+      title: a.title,
+      description: a.description,
+      owner: a.owner.email,
+      status: a.status,
+      currentVersion: a.currentVersion,
+      versions: versions.find((v) => v.agentId === a.id)?.n ?? 0,
+      createdAt: a.createdAt,
+    }));
+    return paginate(rows, q, {
+      search: (r) => [r.id, r.title, r.owner],
+      filters: { status: (r, v) => r.status === v },
+      sortable: {
+        id: (r) => r.id,
+        title: (r) => r.title,
+        createdAt: (r) => r.createdAt.getTime(),
+      },
+      defaultSort: 'id',
+    });
+  }
+
+  @Get('agents/:agentId/versions')
+  @Permission({
+    name: 'admin:agents:read',
+    description: 'View agents catalog',
+    resource: 'admin',
+  })
+  async agentVersions(@Param('agentId') agentId: string) {
+    const rows = await this.ds.getRepository(AgentVersion).find({
+      where: { agent: { id: agentId } },
+      order: { version: 'DESC' },
+    });
+    return rows.map((v) => ({
+      version: v.version,
+      uploadedBy: v.uploadedBy,
+      createdAt: v.createdAt,
+      spec: JSON.parse(v.spec) as unknown,
+    }));
+  }
+
+  /** Проверка спеки без сохранения: ошибки с полями для формы загрузки. */
+  @Post('agents/validate')
+  @HttpCode(200)
+  @Permission({
+    name: 'admin:agents:upload',
+    description: 'Upload agent versions',
+    resource: 'admin',
+  })
+  async validate(
+    @Body() b: { spec?: unknown },
+    @Request() req: { user: User },
+  ) {
+    const r = await this.agents.validate(b?.spec, req.user.id);
+    return { valid: !!r.spec && r.errors.length === 0, errors: r.errors };
+  }
+
+  @Get('tools')
+  @Permission({
+    name: 'admin:tools:read',
+    description: 'View built-in tools registry',
+    resource: 'admin',
+  })
+  async toolList(@Query() q: ListQuery) {
+    const rows = (await this.tools.list()).map((t) => ({
+      ...t,
+      key: `${t.name}@${t.version}`,
+    }));
+    return paginate(rows, q, {
+      search: (r) => [r.name, r.description],
+      filters: {
+        queue: (r, v) => r.queue === v,
+        admitted: (r, v) => (v === 'true') === (r.riskClass !== null),
+      },
+      sortable: {
+        name: (r) => r.key,
+        registeredAt: (r) => r.registeredAt.getTime(),
+      },
+      defaultSort: 'name',
+    });
+  }
+
+  @Get('connections')
+  @Permission({
+    name: 'admin:connections:read',
+    description: 'View MCP connections and their tools',
+    resource: 'admin',
+  })
+  async connectionList(@Query() q: ListQuery) {
+    const all = await this.ds.getRepository(Connection).find();
+    const tools = await this.ds
+      .getRepository(ConnectionTool)
+      .find({ relations: { connection: true } });
+    const rows = all.map((c) => {
+      const own = tools.filter((t) => t.connection.id === c.id && !t.missing);
+      return {
+        id: c.id,
+        title: c.title,
+        url: c.url,
+        transport: c.transport,
+        auth:
+          c.authMode === 'service_account'
+            ? { mode: c.authMode, secretRef: c.secretRef }
+            : { mode: c.authMode },
+        status: c.status,
+        tools: own.length,
+        pendingTools: own.filter((t) => !t.riskClass).length,
+        toolsRefreshedAt: c.toolsRefreshedAt,
+        lastError: c.lastError,
+      };
+    });
+    return paginate(rows, q, {
+      search: (r) => [r.id, r.title, r.url],
+      filters: { status: (r, v) => r.status === v },
+      sortable: { id: (r) => r.id, title: (r) => r.title },
+      defaultSort: 'id',
+    });
+  }
+}

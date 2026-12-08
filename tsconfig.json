@@ -77,5 +77,6 @@
       "@paymentsModule": ["src/modules/payments/*"],
       "@aiChatHistoryModule/*": ["src/modules/ai-chat-history/*"]
     }
-  }
+  },
+  "exclude": ["node_modules", "dist", "admin"]
 }

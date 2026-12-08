@@ -47,6 +47,7 @@ import { ConnectionsModule } from '@modules/connections/connections.module';
 import { AgentsModule } from '@modules/agents/agents.module';
 import { RunsModule } from '@modules/runs/runs.module';
 import { ShutdownModule } from '@modules/shutdown/shutdown.module';
+import { ConsoleModule } from '@modules/console/console.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
 /** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
@@ -80,6 +81,7 @@ export const ModulesRunning = [
   AgentsModule,
   RunsModule,
   ShutdownModule,
+  ConsoleModule,
 ];
 
 @Module({

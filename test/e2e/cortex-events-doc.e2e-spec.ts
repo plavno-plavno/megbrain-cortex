@@ -41,10 +41,16 @@ describe('docs/contracts/cortex-events.md и devices.md', () => {
     const doc = read('devices.md');
     const [req] = blocks(doc, 'register-request');
     const [res] = blocks(doc, 'register-response');
+    // Своя роль с политикой из документа: общая роль `employee` могут менять другие тесты.
+    const policy = res.json.policy as {
+      allowRoots: boolean;
+      allowWrite: boolean;
+      uploadFileTypes: string[];
+    };
     const role = await t.app
       .get(DataSource)
       .getRepository(RoleEntity)
-      .findOneByOrFail({ name: 'employee' });
+      .save({ name: unique('doc-role'), description: 'doc', ...policy });
     const u = await createUser(t, { roles: [role] });
     const { token } = await login(t, u.email, u.password);
     const deviceId = unique('doc-dev');

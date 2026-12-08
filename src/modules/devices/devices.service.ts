@@ -26,6 +26,7 @@ export interface DeviceView {
   registeredAt: string;
   lastSeenAt: string | null;
   revokedAt: string | null;
+  revokedBy: string | null;
 }
 
 const DEVICE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
@@ -39,6 +40,7 @@ export const deviceView = (d: Device): DeviceView => ({
   registeredAt: d.registeredAt.toISOString(),
   lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
   revokedAt: d.revokedAt?.toISOString() ?? null,
+  revokedBy: d.revokedBy ?? null,
 });
 
 /** Реестр устройств (device-registry; задачи 10.1–10.6). */
@@ -174,7 +176,11 @@ export class DevicesService {
   ): Promise<DeviceView> {
     return this.ds.transaction(async (m) => {
       const d = await this.lockDevice(m, deviceId);
-      if (d.status !== 'revoked') await this.revokeLocked(m, d);
+      if (d.status !== 'revoked') {
+        await this.revokeLocked(m, d);
+        d.revokedBy = actor;
+        await m.save(Device, d);
+      }
       await this.audit.record(m, {
         actor,
         action: 'device.revoke',
