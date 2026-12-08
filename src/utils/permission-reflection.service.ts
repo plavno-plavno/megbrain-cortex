@@ -141,6 +141,10 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/provisioning/provisioning.controller').then(
             (m) => m.ProvisioningAdminController,
           ),
+        () =>
+          import('../modules/shutdown/shutdown.controller').then(
+            (m) => m.ShutdownController,
+          ),
       ];
 
       // Load all controllers in parallel

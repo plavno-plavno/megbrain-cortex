@@ -10,6 +10,8 @@ import { StatusEnum } from '@modules/statuses/statuses.enum';
 import { AuthProvidersEnum } from '@modules/auth/auth-providers.enum';
 import { installationOrganization } from '@modules/organizations/installation-organization';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { OutboxService } from '@modules/outbox/outbox.service';
+import { userRef } from '@utils/ids/external-id';
 import { IdentityClaims } from './oidc-client';
 
 /** Пользователь отключён администратором: вход не выдаёт токенов. */
@@ -26,6 +28,7 @@ export class UserProvisioning {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly policy: PolicyVersionService,
+    private readonly outbox: OutboxService,
     private readonly config: ConfigService<AllConfigType>,
   ) {}
 
@@ -94,7 +97,15 @@ export class UserProvisioning {
       user.ssoSubject = id.sub;
       user.roles = roles;
       user = await m.save(User, user);
-      if (!created && before !== after) await this.policy.bump(m);
+      if (!created && before !== after) {
+        const pv = await this.policy.bump(m);
+        // Группы провайдера дали другие роли — runtime пересчитывает права запусков (задача 9.5).
+        await this.outbox.enqueue(m, {
+          type: 'user.roles_changed',
+          pv,
+          userId: userRef(user.id),
+        });
+      }
       return { user, created };
     });
   }

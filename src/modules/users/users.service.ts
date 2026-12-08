@@ -7,6 +7,8 @@ import { DeepPartial, Repository } from 'typeorm';
 import { ModuleRef } from '@nestjs/core';
 import { installationOrganization } from '@modules/organizations/installation-organization';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { OutboxService } from '@modules/outbox/outbox.service';
+import { userRef } from '@utils/ids/external-id';
 import { IPaginationOptions } from '@utils/types/pagination-options';
 import { randomStringGenerator } from '@nestjs/common/utils/random-string-generator.util';
 import { MailService } from '@modules/mail/mail.service';
@@ -24,6 +26,7 @@ export class UsersService extends ServiceAbstract<User> {
     private forgotService: ForgotService,
     protected moduleRef: ModuleRef,
     private readonly policy: PolicyVersionService,
+    private readonly outbox: OutboxService,
   ) {
     super(moduleRef);
     this.logger.setContext('UsersService');
@@ -37,8 +40,42 @@ export class UsersService extends ServiceAbstract<User> {
     const changesPolicy = 'roles' in payload || 'status' in payload;
     if (!changesPolicy) return super.update(id, payload);
     return this.repository.manager.transaction(async (m) => {
+      const before = await m.findOne(User, {
+        where: { id },
+        relations: { roles: true, status: true },
+      });
       const saved = await m.save(User, m.create(User, { id, ...payload }));
-      await this.policy.bump(m);
+      const pv = await this.policy.bump(m);
+      const after = await m.findOne(User, {
+        where: { id },
+        relations: { roles: true, status: true },
+      });
+      const ids = (u: User | null) =>
+        (u?.roles ?? [])
+          .map((r) => r.id)
+          .sort((a, b) => a - b)
+          .join(',');
+      // Изменение ролей и статуса — событие для runtime (emergency-shutdown, задача 9.5).
+      if (ids(before) !== ids(after))
+        await this.outbox.enqueue(m, {
+          type: 'user.roles_changed',
+          pv,
+          userId: userRef(id),
+        });
+      const was = before?.status?.id;
+      const now = after?.status?.id;
+      if (was !== now && now === StatusEnum.inactive)
+        await this.outbox.enqueue(m, {
+          type: 'user.disabled',
+          pv,
+          userId: userRef(id),
+        });
+      if (was !== now && now === StatusEnum.active && was !== undefined)
+        await this.outbox.enqueue(m, {
+          type: 'user.enabled',
+          pv,
+          userId: userRef(id),
+        });
       return saved;
     });
   }
