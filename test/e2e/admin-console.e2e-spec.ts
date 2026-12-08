@@ -884,7 +884,7 @@ describe('группа 11: консоль администратора', () => {
   });
 
   describe('agent-builder: помощник конструктора', () => {
-    it('модель помощника вызывает правку формы: описание меняется слева, черновик сохраняется, разговор не теряется при смене вкладки', async () => {
+    it('модель помощника вызывает правку формы: описание меняется слева, черновик сохраняется, разговор не теряется при смене вкладки и перезагрузке', async () => {
       // Поддельный OpenAI-совместимый сервер: первый шаг — вызов set_basics, второй — ответ текстом.
       const seen: {
         tools?: { function: { name: string } }[];
@@ -998,6 +998,40 @@ describe('группа 11: консоль администратора', () => {
           [id],
         );
         expect(d.meta.description).toBe('Сверяет платежи банка со счетами');
+        // История сохраняется на сервере: после перезагрузки страницы разговор на месте.
+        await page.reload();
+        await page
+          .getByTestId('assistant-reply')
+          .filter({ hasText: 'описание обновлено' })
+          .waitFor();
+        expect(await page.getByTestId('assistant-user').count()).toBe(1);
+        expect(await page.getByTestId('assistant-action').count()).toBe(1);
+        const [h] = await ds().query(
+          `SELECT jsonb_array_length(messages) AS n FROM agent_assistant_chat WHERE "agentId" = $1`,
+          [id],
+        );
+        expect(Number(h.n)).toBeGreaterThanOrEqual(4);
+        // «Новый разговор» очищает историю.
+        await page.getByTestId('assistant-reset').click();
+        await page.getByTestId('assistant-user').waitFor({ state: 'detached' });
+        for (let i = 0; i < 50; i++) {
+          if (
+            !(
+              await ds().query(
+                `SELECT 1 FROM agent_assistant_chat WHERE "agentId" = $1`,
+                [id],
+              )
+            ).length
+          )
+            break;
+          await page.waitForTimeout(100);
+        }
+        expect(
+          await ds().query(
+            `SELECT 1 FROM agent_assistant_chat WHERE "agentId" = $1`,
+            [id],
+          ),
+        ).toHaveLength(0);
       } finally {
         await llm.setHarnessModel(
           prev.source === 'setting' ? { model: prev.model } : null,

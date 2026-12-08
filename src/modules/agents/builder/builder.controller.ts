@@ -113,6 +113,26 @@ export class BuilderController {
     return this.assistant.step(agentId, body, req.user.id);
   }
 
+  /** Разговор с помощником сохраняется: свой у каждого администратора по агенту. */
+  @Get(':agentId/draft/assist/history')
+  @Permission(EDIT)
+  assistHistory(
+    @Param('agentId') agentId: string,
+    @Request() req: { user: User },
+  ) {
+    return this.assistant.history(agentId, req.user.id);
+  }
+
+  @Put(':agentId/draft/assist/history')
+  @Permission(EDIT)
+  saveAssistHistory(
+    @Param('agentId') agentId: string,
+    @Body() body: unknown,
+    @Request() req: { user: User },
+  ) {
+    return this.assistant.saveHistory(agentId, body, req.user.id);
+  }
+
   @Post(':agentId/draft/validate')
   @HttpCode(200)
   @Permission(EDIT)

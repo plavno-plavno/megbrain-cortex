@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
-import { ArrowUp, Loader2, Sparkles } from "lucide-react";
+import { ArrowUp, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -44,6 +44,41 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
   const [model, setModel] = useState<string | null>(null);
   const messages = useRef<ModelMessage[]>([]);
   const end = useRef<HTMLDivElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const historyUrl = `/admin/agents/${encodeURIComponent(agentId)}/draft/assist/history`;
+
+  // Разговор хранится на сервере (свой у каждого администратора по агенту) и переживает перезагрузку страницы.
+  useEffect(() => {
+    let live = true;
+    api<{ messages: ModelMessage[]; lines: Line[] }>(historyUrl)
+      .then((h) => {
+        if (!live) return;
+        messages.current = h.messages;
+        setLines(h.lines);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (live) setLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [historyUrl]);
+
+  const persist = async (next: Line[]) => {
+    try {
+      await api(historyUrl, { method: "PUT", body: { messages: messages.current, lines: next } });
+    } catch {
+      setError(t("Не удалось сохранить разговор с помощником"));
+    }
+  };
+
+  const reset = async () => {
+    messages.current = [];
+    setLines([]);
+    setError(null);
+    await persist([]);
+  };
   useEffect(() => {
     // Без return: в новых браузерах scrollIntoView возвращает Promise, React принял бы его за функцию очистки.
     void end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
@@ -112,11 +147,16 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
 
   const send = async (text: string) => {
     const q = text.trim();
-    if (!q || busy || readOnly) return;
+    if (!q || busy || readOnly || !loaded) return;
     setInput("");
     setError(null);
     setBusy(true);
-    setLines((l) => [...l, { kind: "user", text: q }]);
+    let feed: Line[] = [...lines, { kind: "user", text: q }];
+    const show = (more: Line[]) => {
+      feed = [...feed, ...more];
+      setLines(feed);
+    };
+    setLines(feed);
     messages.current = [...messages.current, { role: "user", content: q }];
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
@@ -127,10 +167,10 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
         });
         setModel(`${r.model.provider}/${r.model.id}`);
         messages.current = [...messages.current, ...r.messages];
-        if (r.text.trim()) setLines((l) => [...l, { kind: "assistant", text: r.text.trim() }]);
+        if (r.text.trim()) show([{ kind: "assistant", text: r.text.trim() }]);
         if (!r.toolCalls.length) break;
         const results = r.toolCalls.map((c) => ({ c, ...apply(c) }));
-        setLines((l) => [...l, ...results.map((x) => ({ kind: "action" as const, text: x.label, ok: x.ok }))]);
+        show(results.map((x) => ({ kind: "action" as const, text: x.label, ok: x.ok })));
         messages.current = [
           ...messages.current,
           {
@@ -138,10 +178,13 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
             content: results.map((x) => ({ type: "tool-result", toolCallId: x.c.toolCallId, toolName: x.c.toolName, output: x.ok ? { type: "json", value: x.result } : { type: "error-json", value: x.result } })),
           },
         ];
+        await persist(feed);
       }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t("Помощник не ответил"));
     } finally {
+      // Разговор сохраняется и при ошибке модели: вопрос человека не теряется.
+      await persist(feed);
       setBusy(false);
     }
   };
@@ -151,7 +194,18 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="assistant">
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-3" data-testid="assistant-lines">
-        {lines.length === 0 ? (
+        {lines.length > 0 && !readOnly ? (
+          <div className="flex justify-end">
+            <button type="button" onClick={() => void reset()} disabled={busy} className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50" data-testid="assistant-reset">
+              <RotateCcw className="h-3.5 w-3.5" /> {t("Новый разговор")}
+            </button>
+          </div>
+        ) : null}
+        {!loaded ? (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          </p>
+        ) : lines.length === 0 ? (
           <div className="space-y-3 pt-1">
             <p className="flex items-center gap-2 text-sm font-medium">
               <Sparkles className="h-4 w-4" /> {t("Помощник конструктора")}
@@ -219,7 +273,7 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
         />
         <button
           type="submit"
-          disabled={busy || readOnly || !input.trim()}
+          disabled={busy || readOnly || !loaded || !input.trim()}
           aria-label={t("Отправить")}
           className="absolute end-2.5 bottom-[1.15rem] grid h-8 w-8 place-items-center rounded-full bg-white text-black transition-opacity disabled:opacity-30"
           data-testid="assistant-send"

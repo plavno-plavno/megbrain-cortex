@@ -1,4 +1,8 @@
-import { Injectable, UnprocessableEntityException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { generateText, tool, type ModelMessage } from 'ai';
 import { DataSource } from 'typeorm';
@@ -7,6 +11,7 @@ import { AuditService } from '@modules/audit/audit.service';
 import { LlmService } from '@modules/llm/llm.service';
 import { userRef } from '@utils/ids/external-id';
 import { BuilderService } from './builder.service';
+import { shortToolName } from './sections';
 
 const POLICY = z.enum(['never', 'once', 'always', 'auto', 'steered']);
 
@@ -26,7 +31,7 @@ export const ASSISTANT_TOOLS = {
   }),
   set_instructions: tool({
     description:
-      'Replace the whole system instructions of the agent (markdown). Mention connected tools as /tool_name. Send the complete new text, not a diff.',
+      'Replace the whole system instructions of the agent (markdown). Mention connected tools exactly as the catalog "mention" field (e.g. /web.fetch). Send the complete new text, not a diff.',
     inputSchema: z.object({ text: z.string().min(1).max(400_000) }),
   }),
   upsert_skill: tool({
@@ -98,6 +103,21 @@ const Body = z.object({
   lang: z.string().max(5).default('ru'),
 });
 
+/** Сохранённый разговор: сообщения для модели и лента, как её видит экран. */
+const History = z.object({
+  messages: z.array(z.any()).max(400),
+  lines: z
+    .array(
+      z.object({
+        kind: z.enum(['user', 'assistant', 'action']),
+        text: z.string().max(200_000),
+        ok: z.boolean().optional(),
+      }),
+    )
+    .max(1000),
+});
+const HISTORY_MAX_BYTES = 2_000_000;
+
 const LANGUAGE_NAME: Record<string, string> = {
   ru: 'Russian',
   en: 'English',
@@ -119,6 +139,60 @@ export class BuilderAssistantService {
     private readonly llm: LlmService,
     private readonly audit: AuditService,
   ) {}
+
+  /** Разговор администратора с помощником по агенту; пустой, если его ещё не было. */
+  async history(agentId: string, userId: number) {
+    await this.ensureAgent(agentId);
+    const [row] = (await this.ds.query(
+      `SELECT messages, lines, "updatedAt" FROM agent_assistant_chat WHERE "agentId" = $1 AND "userId" = $2`,
+      [agentId, userId],
+    )) as { messages: unknown[]; lines: unknown[]; updatedAt: Date }[];
+    return row ?? { messages: [], lines: [], updatedAt: null };
+  }
+
+  /** Сохраняет разговор целиком (экран присылает его после каждого шага); пустой — удаляет. */
+  async saveHistory(agentId: string, raw: unknown, userId: number) {
+    await this.ensureAgent(agentId);
+    const h = History.safeParse(raw);
+    if (!h.success)
+      throw new UnprocessableEntityException({
+        code: 'invalid_request',
+        message: 'invalid assistant history',
+      });
+    if (!h.data.lines.length && !h.data.messages.length) {
+      await this.ds.query(
+        `DELETE FROM agent_assistant_chat WHERE "agentId" = $1 AND "userId" = $2`,
+        [agentId, userId],
+      );
+      return { messages: [], lines: [], updatedAt: null };
+    }
+    const messages = JSON.stringify(h.data.messages);
+    const lines = JSON.stringify(h.data.lines);
+    if (messages.length + lines.length > HISTORY_MAX_BYTES)
+      throw new UnprocessableEntityException({
+        code: 'invalid_request',
+        message: 'assistant conversation is too large',
+      });
+    const [row] = (await this.ds.query(
+      `INSERT INTO agent_assistant_chat ("agentId", "userId", messages, lines, "updatedAt")
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, now())
+       ON CONFLICT ("agentId", "userId") DO UPDATE SET messages = EXCLUDED.messages, lines = EXCLUDED.lines, "updatedAt" = now()
+       RETURNING "updatedAt"`,
+      [agentId, userId, messages, lines],
+    )) as { updatedAt: Date }[];
+    return { ...h.data, updatedAt: row.updatedAt };
+  }
+
+  private async ensureAgent(agentId: string) {
+    const [a] = (await this.ds.query(`SELECT 1 FROM agent WHERE id = $1`, [
+      agentId,
+    ])) as unknown[];
+    if (!a)
+      throw new NotFoundException({
+        code: 'agent_not_found',
+        message: `agent ${agentId} not found`,
+      });
+  }
 
   async step(agentId: string, raw: unknown, userId: number) {
     const b = Body.safeParse(raw);
@@ -201,6 +275,7 @@ function systemPrompt(p: {
   const tools = p.catalog.groups.flatMap((g) =>
     g.tools.map((t) => ({
       key: t.key,
+      mention: `/${shortToolName(t.key)}`,
       group: g.title,
       risk: t.riskClass ?? 'unclassified (cannot be connected)',
       description: t.description,
@@ -210,7 +285,7 @@ function systemPrompt(p: {
     `You are the agent builder assistant of megabrain cortex. You help an administrator create and edit the AI agent "${p.agentId}" by changing its draft through your tools.`,
     `Always answer in ${p.lang}. Be brief: say what you changed and why, ask a short question only when the request is ambiguous.`,
     'How it works: each tool call edits the form on the screen; the administrator sees the change on the left immediately, the draft autosaves and is validated. Nothing is published by you — publishing is a separate human action.',
-    'Rules: write instructions as clear markdown for the agent (role, goal, steps, constraints, output format); mention connected tools as /tool_name; connect only tools from the catalog by exact key; tools without a risk class cannot be connected; do not invent tool keys or models; keep existing content unless asked to change it; when replacing instructions send the full text.',
+    'Rules: write instructions as clear markdown for the agent (role, goal, steps, constraints, output format); mention connected tools exactly by their \"mention\" field from the catalog (e.g. /web.fetch — keep dots, never replace them with underscores), mentions of tools that are not connected are flagged; connect only tools from the catalog by exact key; tools without a risk class cannot be connected; do not invent tool keys or models; keep existing content unless asked to change it; when replacing instructions send the full text.',
     `Available tools (catalog):\n${JSON.stringify(tools)}`,
     `Available models:\n${JSON.stringify(p.catalog.models.map((m) => ({ provider: m.provider, id: m.id, label: m.label })))}`,
     `Current form state (JSON):\n${JSON.stringify(p.form)}`,

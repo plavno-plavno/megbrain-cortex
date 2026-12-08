@@ -50,12 +50,6 @@ const SECTIONS = [
     need: ["admin:users:read"],
   },
   {
-    key: "devices",
-    label: "Устройства",
-    icon: MonitorSmartphone,
-    need: ["admin:devices:read"],
-  },
-  {
     key: "roles",
     label: "Роли",
     icon: ShieldCheck,
@@ -89,6 +83,12 @@ const SECTIONS = [
       { key: "language", label: "Язык", icon: Languages, need: [] },
       { key: "llm", label: "Подключения LLM", icon: BrainCircuit, need: ["admin:settings:read"] },
     ],
+  },
+  {
+    key: "devices",
+    label: "Устройства",
+    icon: MonitorSmartphone,
+    need: ["admin:devices:read"],
   },
 ] as const satisfies readonly Section[];
 type Key = (typeof SECTIONS)[number]["key"];
