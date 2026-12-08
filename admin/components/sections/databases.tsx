@@ -41,31 +41,6 @@ const MODES: { value: Mode; label: string }[] = [
 ];
 const modeLabel = (m: Cell) => (m === "custom" ? "своё" : MODES.find((x) => x.value === m)!.label);
 
-/** Переключатель режима доступа роли к базе: нет / чтение / полный. «Своё» — права по отдельным инструментам. */
-function ModeSwitch({ value, onChange, disabled, testId, readOnly }: { value: Cell; onChange: (m: Mode) => void; disabled?: boolean; testId: string; readOnly?: boolean }) {
-  return (
-    <div className={cn("inline-flex rounded-full border p-0.5", value === "custom" ? "border-amber-400/60" : "border-input")} data-testid={testId} data-value={value} title={value === "custom" ? "Права выданы по отдельным инструментам" : undefined}>
-      {MODES.map((m) => (
-        <button
-          key={m.value}
-          type="button"
-          disabled={disabled || (readOnly && m.value === "full")}
-          title={readOnly && m.value === "full" ? "В базе только инструменты чтения" : undefined}
-          aria-pressed={value === m.value}
-          data-value={m.value}
-          onClick={() => value !== m.value && onChange(m.value)}
-          className={cn(
-            "rounded-full px-2.5 py-0.5 text-xs transition-colors duration-500 disabled:cursor-not-allowed disabled:opacity-40",
-            value === m.value ? (m.value === "none" ? "bg-secondary text-foreground" : "bg-white text-black") : "text-foreground/60 hover:text-foreground",
-          )}
-        >
-          {m.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Множественный выбор «таблетками». */
 function Chips<T extends string | number>({ items, selected, onChange, testId }: { items: { value: T; label: string }[]; selected: T[]; onChange: (v: T[]) => void; testId: string }) {
   const all = items.length > 0 && selected.length === items.length;
@@ -140,7 +115,7 @@ export function DatabasesSection({ can }: { can: Can }) {
           </Button>
         ) : null
       }
-      lead="Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Роль получает доступ к базе целиком: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
+      lead="Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Доступ ролей — в карточке роли или массовым изменением ниже: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
     >
       {msg ? <Notice tone={msg.tone} testId="databases-msg">{msg.text}</Notice> : null}
 
@@ -193,46 +168,6 @@ export function DatabasesSection({ can }: { can: Can }) {
           ))}
         </div>
       )}
-
-      {d.databases.length > 0 ? (
-        <Card title="Доступ ролей к базам" testId="databases-matrix">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th className="px-5 py-3 font-normal">Роль</th>
-                  {d.databases.map((db) => (
-                    <th key={db.id} className="px-3 py-3 font-normal" data-testid="matrix-db" data-db={db.id}>
-                      <span className="flex items-center gap-2 whitespace-nowrap">
-                        <DbIcon engine={db.engine} className="h-6 w-6 rounded-md" />
-                        {db.title}
-                      </span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {d.roles.map((r, i) => (
-                  <tr key={r.id} className={cn(i < d.roles.length - 1 && "border-b border-border")} data-testid="matrix-row" data-role={r.name}>
-                    <td className="whitespace-nowrap px-5 py-3">{r.name}</td>
-                    {d.databases.map((db) => (
-                      <td key={db.id} className="px-3 py-3">
-                        <ModeSwitch
-                          value={db.access[r.id] ?? "none"}
-                          disabled={!edit || busy !== null}
-                          testId={`access-${db.id}-${r.name}`}
-                          readOnly={db.readTools === db.tools.length}
-                          onChange={(m) => void apply([db.id], [r.id], m, `${db.id}:${r.id}`)}
-                        />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ) : null}
 
       {edit && d.databases.length > 0 ? (
         <Card title="Массовое изменение" testId="databases-bulk">
