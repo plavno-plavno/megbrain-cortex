@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useOne } from "@/lib/use-list";
 import { cn } from "@/lib/utils";
@@ -8,15 +8,14 @@ import { Page } from "@/components/page";
 import { Confirm } from "@/components/confirm";
 import { DbIcon, ENGINE_LABEL } from "@/components/db-icon";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, Notice, Pills } from "@/components/ui/fields";
+import { Badge, Notice } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useList } from "@/lib/use-list";
 import { ConnectionCard, CreateConnection } from "./tools";
 import type { RoleRow } from "./roles";
 
-type Mode = "none" | "read" | "full";
-type Cell = Mode | "custom";
+type Cell = "none" | "read" | "full" | "custom";
 interface Db {
   id: string;
   title: string;
@@ -34,71 +33,14 @@ interface Overview {
   roles: { id: number; name: string }[];
 }
 
-const MODES: { value: Mode; label: string }[] = [
-  { value: "none", label: "нет" },
-  { value: "read", label: "чтение" },
-  { value: "full", label: "полный" },
-];
-const modeLabel = (m: Cell) => (m === "custom" ? "своё" : MODES.find((x) => x.value === m)!.label);
-
-/** Множественный выбор «таблетками». */
-function Chips<T extends string | number>({ items, selected, onChange, testId }: { items: { value: T; label: string }[]; selected: T[]; onChange: (v: T[]) => void; testId: string }) {
-  const all = items.length > 0 && selected.length === items.length;
-  const pill = (on: boolean) =>
-    cn("rounded-full border px-3 py-1 text-xs transition-colors duration-500", on ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground");
-  return (
-    <div className="flex flex-wrap gap-1.5" data-testid={testId}>
-      <button type="button" className={pill(all)} aria-pressed={all} data-value="*" onClick={() => onChange(all ? [] : items.map((i) => i.value))}>
-        все
-      </button>
-      {items.map((i) => {
-        const on = selected.includes(i.value);
-        return (
-          <button key={String(i.value)} type="button" className={pill(on)} aria-pressed={on} data-value={String(i.value)} onClick={() => onChange(on ? selected.filter((x) => x !== i.value) : [...selected, i.value])}>
-            {i.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function DatabasesSection({ can }: { can: Can }) {
   const o = useOne<Overview>("/admin/databases");
-  const edit = can("admin:roles:write");
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [bulkRoles, setBulkRoles] = useState<number[]>([]);
-  const [bulkDbs, setBulkDbs] = useState<string[]>([]);
-  const [bulkMode, setBulkMode] = useState<Mode>("read");
-  const [confirm, setConfirm] = useState(false);
   const [openDb, setOpenDb] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Db | null>(null);
   const [creating, setCreating] = useState(false);
   const roleRows = useList<RoleRow>("/admin/roles", { limit: 200 });
   const d = o.data;
-  const roleName = useMemo(() => new Map(d?.roles.map((r) => [r.id, r.name]) ?? []), [d]);
-  const dbTitle = useMemo(() => new Map(d?.databases.map((x) => [x.id, x.title]) ?? []), [d]);
-
-  const apply = async (connectionIds: string[], roleIds: number[], mode: Mode, key: string) => {
-    setBusy(key);
-    setMsg(null);
-    try {
-      o.setData(await api<Overview>("/admin/databases/access", { method: "PUT", body: { connectionIds, roleIds, mode } }));
-      const label = MODES.find((m) => m.value === mode)!.label;
-      setMsg({
-        tone: "ok",
-        text:
-          mode === "none"
-            ? `Доступ снят: ${roleIds.map((r) => roleName.get(r)).join(", ")} → ${connectionIds.map((c) => dbTitle.get(c)).join(", ")}.`
-            : `Режим «${label}»: ${roleIds.map((r) => roleName.get(r)).join(", ")} → ${connectionIds.map((c) => dbTitle.get(c)).join(", ")}.`,
-      });
-    } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Доступ не изменён" });
-    } finally {
-      setBusy(null);
-    }
-  };
 
   if (creating) return <CreateConnection kind="database" onBack={() => (setCreating(false), void o.reload())} />;
   if (openDb)
@@ -115,12 +57,12 @@ export function DatabasesSection({ can }: { can: Can }) {
           </Button>
         ) : null
       }
-      lead="Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Доступ ролей — в карточке роли или массовым изменением ниже: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
+      lead="Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Доступ ролей — в карточке роли: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
     >
       {msg ? <Notice tone={msg.tone} testId="databases-msg">{msg.text}</Notice> : null}
 
       {d.databases.length === 0 ? (
-        <Notice testId="databases-empty">Баз пока нет. Добавьте подключение вида «база данных» в разделе «MCP подключения».</Notice>
+        <Notice testId="databases-empty">Баз пока нет. Добавьте подключение кнопкой «База данных».</Notice>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border bg-card" data-testid="databases-list">
           {d.databases.map((db, i) => (
@@ -169,29 +111,6 @@ export function DatabasesSection({ can }: { can: Can }) {
         </div>
       )}
 
-      {edit && d.databases.length > 0 ? (
-        <Card title="Массовое изменение" testId="databases-bulk">
-          <div className="flex flex-col gap-4 px-5 py-5">
-            <div>
-              <p className="mb-2 text-xs text-muted-foreground">Роли</p>
-              <Chips items={d.roles.map((r) => ({ value: r.id, label: r.name }))} selected={bulkRoles} onChange={setBulkRoles} testId="bulk-roles" />
-            </div>
-            <div>
-              <p className="mb-2 text-xs text-muted-foreground">Базы</p>
-              <Chips items={d.databases.map((x) => ({ value: x.id, label: x.title }))} selected={bulkDbs} onChange={setBulkDbs} testId="bulk-dbs" />
-            </div>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p className="mb-2 text-xs text-muted-foreground">Режим</p>
-                <Pills value={bulkMode} options={MODES} onChange={(v) => v && setBulkMode(v)} testId="bulk-mode" />
-              </div>
-              <Button disabled={!bulkRoles.length || !bulkDbs.length || busy !== null} onClick={() => setConfirm(true)} data-testid="bulk-apply">
-                Применить к {bulkRoles.length * bulkDbs.length} сочетаниям
-              </Button>
-            </div>
-          </div>
-        </Card>
-      ) : null}
 
       {removing ? (
         <Confirm
@@ -212,22 +131,6 @@ export function DatabasesSection({ can }: { can: Can }) {
         />
       ) : null}
 
-      {confirm ? (
-        <Confirm
-          title={bulkMode === "none" ? "Снять доступ к базам?" : `Дать доступ «${modeLabel(bulkMode)}»?`}
-          object={`Роли: ${bulkRoles.map((r) => roleName.get(r)).join(", ")}. Базы: ${bulkDbs.map((x) => dbTitle.get(x)).join(", ")}.`}
-          consequences={
-            bulkMode === "none"
-              ? "Роли потеряют все права на инструменты этих баз, в том числе выданные по отдельности. Идущие запуски получат новые права при следующем пересчёте."
-              : "Права ролей на эти базы будут заменены выбранным режимом, в том числе выданные по отдельным инструментам."
-          }
-          action="Применить"
-          onClose={() => setConfirm(false)}
-          onConfirm={async () => {
-            await apply(bulkDbs, bulkRoles, bulkMode, "bulk");
-          }}
-        />
-      ) : null}
     </Page>
   );
 }
