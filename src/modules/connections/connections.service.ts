@@ -157,14 +157,18 @@ export class ConnectionsService {
   ): Promise<{ added: string[]; missing: string[]; restored: string[] }> {
     const c = await this.get(id);
     let listed: { name: string; description?: string; inputSchema?: unknown }[];
+    let secret: string | undefined;
     try {
-      listed = await this.fetchTools(c.url);
+      // Сервисная учётная запись: секрет читается из vault только для запроса и нигде не сохраняется.
+      secret = await this.serviceSecret(c);
+      listed = await this.fetchTools(c.url, secret);
     } catch (e) {
-      const message =
+      let message =
         `MCP server is unavailable: ${e instanceof Error ? e.message : String(e)}`.slice(
           0,
           500,
         );
+      if (secret) message = message.split(secret).join('***');
       await this.ds
         .getRepository(Connection)
         .update({ id }, { lastError: message });
@@ -235,10 +239,26 @@ export class ConnectionsService {
     });
   }
 
-  private async fetchTools(url: string) {
+  private async serviceSecret(c: Connection): Promise<string | undefined> {
+    if (
+      c.authMode !== 'service_account' ||
+      !c.secretRef ||
+      !this.vault.configured
+    )
+      return undefined;
+    const [path, field] = c.secretRef.split('#');
+    const value = (await this.vault.get(path))?.[field];
+    if (!value) throw new Error('service account secret not found');
+    return value;
+  }
+
+  private async fetchTools(url: string, secret?: string) {
     const client = new Client({ name: 'megabrain-cortex', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { signal: AbortSignal.timeout(10_000) },
+      requestInit: {
+        signal: AbortSignal.timeout(10_000),
+        ...(secret ? { headers: { authorization: `Bearer ${secret}` } } : {}),
+      },
     });
     try {
       await client.connect(transport);
