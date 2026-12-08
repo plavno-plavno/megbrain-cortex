@@ -518,6 +518,71 @@ describe('группа 11: консоль администратора', () => {
     });
   });
 
+  describe('agent-builder: макет конструктора', () => {
+    it('Открытие макета: все разделы с данными сверки платежей, пометка «макет», сервер не вызывается', async () => {
+      const { page } = await officer();
+      await page.getByTestId('nav-agents').click();
+      await page.getByTestId('builder-mock-open').click();
+      await page.getByTestId('builder').waitFor();
+      expect(page.url()).toMatch(/\/agents\/_mock$/);
+      await expect(
+        page.getByTestId('mock-badge').textContent(),
+      ).resolves.toContain('макет');
+      await expect(
+        page.getByTestId('builder-title').textContent(),
+      ).resolves.toContain('Сверка платежей');
+
+      // С этого момента макет не ходит в админ-API.
+      const calls: string[] = [];
+      page.on('request', (r) => {
+        if (r.url().includes('/api/')) calls.push(r.url());
+      });
+      const sections: [string, string, string][] = [
+        ['basics', 'Основное', 'f-title'],
+        ['launch', 'Запуск', 'trigger'],
+        ['instructions', 'Инструкции', 'f-instructions'],
+        ['model', 'Модель', 'f-model'],
+        ['tools', 'Инструменты', 'tool-row'],
+        ['approvals', 'Согласования', 'approval-rule'],
+        ['limits', 'Лимиты', 'f-max-steps'],
+        ['access', 'Доступ', 'f-run-roles'],
+        ['starters', 'Примеры', 'starter'],
+        ['journal', 'Журнал запусков', 'journal-row'],
+      ];
+      for (const [key, label, probe] of sections) {
+        await expect(
+          page.getByTestId(`bs-${key}`).textContent(),
+        ).resolves.toContain(label);
+        await page.getByTestId(`bs-${key}`).click();
+        await page.getByTestId(`section-${key}`).waitFor();
+        expect(await page.getByTestId(probe).count()).toBeGreaterThan(0);
+      }
+      await expect(
+        page.getByTestId('section-journal').textContent(),
+      ).resolves.toContain('выписка Сбер 0812');
+      await page.getByTestId('bs-tools').click();
+      await expect(
+        page.getByTestId('section-tools').textContent(),
+      ).resolves.toContain('payments.apply');
+
+      // Тестовая панель: пробный запуск показывает ход.
+      await page.getByTestId('test-run').click();
+      await page.getByTestId('trace').waitFor();
+      expect(await page.getByTestId('trace-step').count()).toBe(6);
+
+      // Отличия от v2: стало опаснее — новый инструмент записи и поднятый лимит; публикация уходит на проверку.
+      await page.getByTestId('bt-diff').click();
+      expect(await page.getByTestId('danger').count()).toBe(2);
+      await page.getByTestId('publish-open').click();
+      await page.getByTestId('publish-note').fill('отчёт файлом');
+      await page.getByTestId('publish-ok').click();
+      await expect(
+        page.getByTestId('mock-msg').textContent(),
+      ).resolves.toContain('на проверку');
+      expect(calls).toEqual([]);
+    });
+  });
+
   describe('11.9 инструменты и подключения', () => {
     it('мастер MCP вручную: адрес → ключ и название → проверка; ключ в vault, подключение открывается', async () => {
       const id = unique('m')

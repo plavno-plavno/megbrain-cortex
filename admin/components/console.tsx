@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Bot, Cable, Database, LogOut, MonitorSmartphone, ShieldCheck, Users, Wrench } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,9 @@ import { RolesSection } from "./sections/roles";
 import { AgentsSection } from "./sections/agents";
 import { ToolsSection } from "./sections/tools";
 import { DatabasesSection } from "./sections/databases";
+
+// Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
+const BuilderMock = dynamic(() => import("./builder/mock").then((m) => m.BuilderMock), { ssr: false });
 
 export interface Access {
   user: { id: string; email: string; name: string | null };
@@ -40,8 +44,14 @@ export function Console({ error }: { error?: string }) {
   const [access, setAccess] = useState<Access | null | "anon">(null);
   // Раздел — в адресе (/users, /databases, …): ссылки в меню открываются в новой вкладке, работают «назад» и обновление.
   const [screen, setScreenState] = useState<Key | null>(null);
+  // Вложенный адрес раздела: «_mock» или «{id}/edit» у агентов.
+  const [sub, setSub] = useState<string | null>(null);
   useEffect(() => {
-    const read = () => setScreenState((SECTIONS.find((s) => `/${s.key}` === window.location.pathname)?.key as Key | undefined) ?? null);
+    const read = () => {
+      const [, head, ...rest] = window.location.pathname.split("/");
+      setScreenState((SECTIONS.find((s) => s.key === head)?.key as Key | undefined) ?? null);
+      setSub(rest.length ? rest.map(decodeURIComponent).join("/") : null);
+    };
     read();
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
@@ -49,6 +59,7 @@ export function Console({ error }: { error?: string }) {
   const setScreen = (key: Key) => {
     if (window.location.pathname !== `/${key}`) window.history.pushState(null, "", `/${key}`);
     setScreenState(key);
+    setSub(null);
   };
 
   const load = useCallback(async () => {
@@ -135,11 +146,12 @@ export function Console({ error }: { error?: string }) {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1" key={current.key}>
+      <main className="min-w-0 flex-1" key={`${current.key}/${sub ?? ""}`}>
+        {current.key === "agents" && sub === "_mock" ? <BuilderMock /> : null}
         {current.key === "users" && <UsersSection can={can} />}
         {current.key === "devices" && <DevicesSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
-        {current.key === "agents" && <AgentsSection can={can} />}
+        {current.key === "agents" && !sub && <AgentsSection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}

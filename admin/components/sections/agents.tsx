@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Bot, ChevronRight, Upload } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight, LayoutTemplate, Upload } from "lucide-react";
+import { navigate } from "@/lib/nav";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
 import { Page } from "@/components/page";
@@ -47,11 +48,16 @@ export function AgentsSection({ can }: { can: Can }) {
       title="Агенты"
       lead="Каталог агентов клиента и их версии."
       actions={
-        can("admin:agents:upload") ? (
-          <Button onClick={() => setUpload(true)} data-testid="agent-upload-open">
-            <Upload className="h-4 w-4" /> Загрузить версию
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => navigate("/agents/_mock")} data-testid="builder-mock-open">
+            <LayoutTemplate className="h-4 w-4" /> Макет конструктора
           </Button>
-        ) : null
+          {can("admin:agents:upload") ? (
+            <Button onClick={() => setUpload(true)} data-testid="agent-upload-open">
+              <Upload className="h-4 w-4" /> Загрузить версию
+            </Button>
+          ) : null}
+        </div>
       }
     >
       <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
