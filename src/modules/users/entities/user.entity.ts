@@ -69,6 +69,10 @@ export class User extends EntityHelper {
   @Column({ type: String, nullable: true })
   lastName: string | null;
 
+  /** Язык системы, выбранный пользователем (`LANGUAGES`); null — по умолчанию. */
+  @Column({ type: 'varchar', length: 5, nullable: true })
+  language: string | null;
+
   @ManyToOne(() => Organization, {
     eager: true,
     onDelete: 'SET NULL',

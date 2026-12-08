@@ -26,6 +26,12 @@ import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { ContactsError, notificationEmail, validateContacts } from './contacts';
 import { NotificationSettingsService } from './notification-settings.service';
 import {
+  DEFAULT_LANGUAGE,
+  isLanguage,
+  LANGUAGES,
+  RTL_LANGUAGES,
+} from './language';
+import {
   PhoneVerificationService,
   VerificationError,
 } from './phone-verification.service';
@@ -238,5 +244,48 @@ export class InternalContactsController {
           ? ('email' as const)
           : null,
     };
+  }
+}
+
+/** Личные настройки текущего пользователя: язык системы. Меняет только сам пользователь, права не нужны. */
+@ApiBearerAuth()
+@ApiTags('Profile')
+@Controller({ path: 'me/settings', version: '1' })
+export class MySettingsController {
+  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+
+  private view(language: string | null) {
+    return {
+      language: isLanguage(language) ? language : DEFAULT_LANGUAGE,
+      languages: LANGUAGES,
+      rtl: RTL_LANGUAGES,
+    };
+  }
+
+  @Get()
+  async get(@Request() req: { user: User }) {
+    const u = await this.ds
+      .getRepository(User)
+      .findOneByOrFail({ id: req.user.id });
+    return this.view(u.language);
+  }
+
+  @Put()
+  async put(
+    @Request() req: { user: User },
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!isLanguage(body?.language))
+      throw new HttpException(
+        {
+          code: 'invalid_language',
+          message: `language must be one of: ${LANGUAGES.join(', ')}`,
+        },
+        422,
+      );
+    await this.ds
+      .getRepository(User)
+      .update({ id: req.user.id }, { language: body.language });
+    return this.view(body.language);
   }
 }

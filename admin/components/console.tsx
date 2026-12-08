@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, BrainCircuit, Cable, ChevronDown, Database, LogOut, MonitorSmartphone, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, BrainCircuit, Cable, ChevronDown, Database, Languages, LogOut, MonitorSmartphone, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { applyLanguage } from "@/lib/language";
 import { Button } from "@/components/ui/button";
 import { RollingText } from "@/components/ui/rolling-text";
 import { SpringLogo } from "@/components/ui/spring-logo";
@@ -20,9 +21,10 @@ import { DatabasesSection } from "./sections/databases";
 const BuilderMock = dynamic(() => import("./builder/mock").then((m) => m.BuilderMock), { ssr: false });
 // Настройки системы используют выпадающие списки конструктора — тоже грузятся по требованию.
 const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
+const LanguageSection = dynamic(() => import("./sections/language").then((m) => m.LanguageSection), { ssr: false });
 
 export interface Access {
-  user: { id: string; email: string; name: string | null };
+  user: { id: string; email: string; name: string | null; language: string };
   roles: string[];
   permissions: string[];
 }
@@ -32,9 +34,10 @@ interface Section {
   key: string;
   label: string;
   icon: LucideIcon;
+  /** Право, открывающее раздел; у группы — пусто: она видна, если виден хотя бы один пункт. */
   need: readonly string[];
-  /** Подменю: раскрывается в боковом меню, адрес — /{раздел}/{пункт}. */
-  children?: readonly { key: string; label: string; icon: LucideIcon }[];
+  /** Подменю: раскрывается в боковом меню, адрес — /{раздел}/{пункт}; пункт без прав виден всем. */
+  children?: readonly { key: string; label: string; icon: LucideIcon; need: readonly string[] }[];
 }
 
 /** Разделы и право, открывающее каждый (задача 11.3). Скрытие — удобство: каждую операцию проверяет cortex. */
@@ -80,13 +83,20 @@ const SECTIONS = [
     key: "settings",
     label: "Настройки системы",
     icon: Settings,
-    need: ["admin:settings:read"],
-    children: [{ key: "llm", label: "Подключения LLM", icon: BrainCircuit }],
+    need: [],
+    children: [
+      { key: "language", label: "Язык", icon: Languages, need: [] },
+      { key: "llm", label: "Подключения LLM", icon: BrainCircuit, need: ["admin:settings:read"] },
+    ],
   },
 ] as const satisfies readonly Section[];
 type Key = (typeof SECTIONS)[number]["key"];
 
-const csrf = () => document.cookie.split("; ").find((c) => c.startsWith("mb_csrf="))?.slice(8) ?? "";
+const csrf = () =>
+  document.cookie
+    .split("; ")
+    .find((c) => c.startsWith("mb_csrf="))
+    ?.slice(8) ?? "";
 
 export function Console({ error }: { error?: string }) {
   const [access, setAccess] = useState<Access | null | "anon">(null);
@@ -115,7 +125,9 @@ export function Console({ error }: { error?: string }) {
 
   const load = useCallback(async () => {
     try {
-      setAccess(await api<Access>("/me/access"));
+      const a = await api<Access>("/me/access");
+      applyLanguage(a.user.language);
+      setAccess(a);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAccess("anon");
     }
@@ -129,7 +141,10 @@ export function Console({ error }: { error?: string }) {
   if (access === "anon") return <Login error={error} />;
 
   const can: Can = (p) => access.permissions.includes(p);
-  const visible = SECTIONS.filter((s) => s.need.some(can));
+  const childrenOf = (s: Section) => s.children?.filter((c) => c.need.length === 0 || c.need.some(can));
+  const visible = SECTIONS.filter((s) => ("children" in s ? !!childrenOf(s)?.length : s.need.some(can)));
+  // Без прав администратора консоль закрыта, даже если виден пункт «Язык».
+  const admin = SECTIONS.some((s) => s.need.some(can)) || SECTIONS.some((s) => "children" in s && s.children.some((c) => c.need.some(can)));
   const logout = async () => {
     await fetch("/auth/logout", {
       method: "POST",
@@ -138,7 +153,7 @@ export function Console({ error }: { error?: string }) {
     setAccess("anon");
   };
 
-  if (visible.length === 0)
+  if (!admin)
     return (
       <Centered>
         <div className="anim-rise space-y-4 text-center" data-testid="no-access">
@@ -152,6 +167,9 @@ export function Console({ error }: { error?: string }) {
     );
 
   const current = visible.find((s) => s.key === screen) ?? visible[0];
+  // Пункт настроек: из адреса, если он виден, иначе первый видимый.
+  const settingsItems = childrenOf(SECTIONS.find((s) => s.key === "settings")!) ?? [];
+  const settingsSub = settingsItems.find((c) => c.key === sub)?.key ?? settingsItems[0]?.key;
   return (
     <div className="anim-enter flex h-full bg-background text-foreground">
       <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-sidebar">
@@ -164,7 +182,7 @@ export function Console({ error }: { error?: string }) {
           {visible.map((sec) => {
             const { key, label, icon: Icon } = sec;
             const active = current.key === key;
-            const children = "children" in sec ? sec.children : undefined;
+            const children = "children" in sec ? childrenOf(sec) : undefined;
             const plain = (e: React.MouseEvent) => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
             if (children) {
               const isOpen = expanded[key] ?? active;
@@ -184,7 +202,7 @@ export function Console({ error }: { error?: string }) {
                   <div className={cn("grid transition-[grid-template-rows] duration-500 [transition-timing-function:var(--ease-snap)]", isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
                     <div className="overflow-hidden">
                       {children.map((c) => {
-                        const on = active && (sub ?? children[0].key) === c.key;
+                        const on = active && settingsSub === c.key;
                         const CIcon = c.icon;
                         return (
                           <a
@@ -254,7 +272,8 @@ export function Console({ error }: { error?: string }) {
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
-        {current.key === "settings" && (sub ?? "llm") === "llm" ? <LlmSettingsSection can={can} /> : null}
+        {current.key === "settings" && settingsSub === "language" ? <LanguageSection /> : null}
+        {current.key === "settings" && settingsSub === "llm" ? <LlmSettingsSection can={can} /> : null}
       </main>
     </div>
   );

@@ -7,6 +7,7 @@ import {
   InternalContactsController,
   MyNotificationsController,
   MyPhoneController,
+  MySettingsController,
 } from './profile.controller';
 
 @Module({
@@ -14,6 +15,7 @@ import {
   controllers: [
     MyNotificationsController,
     MyPhoneController,
+    MySettingsController,
     InternalContactsController,
   ],
   providers: [PhoneVerificationService, NotificationSettingsService],

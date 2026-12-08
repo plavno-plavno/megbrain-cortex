@@ -767,6 +767,38 @@ describe('группа 11: консоль администратора', () => {
     );
   });
 
+  describe('настройки системы: язык', () => {
+    it('язык выбирает любой пользователь консоли; справа налево для урду; сохраняется; LLM — только с правом', async () => {
+      const { page } = await officer();
+      await page.getByTestId('nav-settings').click();
+      // Офицеру безопасности настройки LLM не видны, язык — виден.
+      expect(await page.getByTestId('nav-settings-llm').count()).toBe(0);
+      await page.getByTestId('nav-settings-language').click();
+      await page.getByTestId('language-list').waitFor();
+      expect(page.url()).toMatch(/\/settings\/language$/);
+      expect(
+        await page.getByTestId('language-list').locator('li').count(),
+      ).toBe(9);
+      await page.getByTestId('language-ur').click();
+      await page.getByTestId('language-msg').waitFor();
+      const html = () =>
+        page.evaluate(() => [
+          document.documentElement.lang,
+          document.documentElement.dir,
+        ]);
+      expect(await html()).toEqual(['ur', 'rtl']);
+      await page.reload();
+      await page.getByTestId('language-list').waitFor();
+      expect(await html()).toEqual(['ur', 'rtl']);
+      await page.getByTestId('language-en').click();
+      await page
+        .getByTestId('language-msg')
+        .filter({ hasText: 'English' })
+        .waitFor();
+      expect(await html()).toEqual(['en', 'ltr']);
+    });
+  });
+
   describe('настройки системы: подключения LLM', () => {
     it('меню раскрывается; подключение добавляется с проверкой и моделями, ключ не возвращается, удаляется', async () => {
       const KEY = 'sk-ui-' + Math.random().toString(36).slice(2);

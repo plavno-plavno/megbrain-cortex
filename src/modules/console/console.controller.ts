@@ -1,3 +1,4 @@
+import { DEFAULT_LANGUAGE, isLanguage } from '@modules/profile/language';
 import {
   Body,
   Controller,
@@ -78,6 +79,7 @@ export class MyAccessController {
         id: userRef(u.id),
         email: u.email,
         name: [u.firstName, u.lastName].filter(Boolean).join(' ') || null,
+        language: isLanguage(u.language) ? u.language : DEFAULT_LANGUAGE,
       },
       roles: (u.roles ?? []).map((r) => r.name).sort(),
       permissions: rows.map((r) => r.description),
