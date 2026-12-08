@@ -103,6 +103,84 @@ describe('мастер MCP-подключения и каталог', () => {
     expect(r.status).toBe(422);
     expect(r.body.code).toBe('mcp_needs_auth');
     expect(r.body.message).toContain('ключ');
+    expect(r.body.message).toContain('Авторизуется сотрудник');
+  });
+
+  it('авторизуется сотрудник: сервер требует вход — пустое подключение user_account без ключа', async () => {
+    const r = await wizard({
+      id: 'locked-user',
+      title: 'Jira',
+      url: lockedUrl,
+      access: 'user',
+    });
+    expect(r.status).toBe(201);
+    expect(r.body).toEqual({
+      id: 'locked-user',
+      tools: [],
+      pendingLogin: true,
+    });
+    const [c] = await ds().query(
+      `SELECT "authMode", "secretRef", "lastError", status FROM connection WHERE id = 'locked-user'`,
+    );
+    expect(c).toMatchObject({
+      authMode: 'user_account',
+      secretRef: null,
+      lastError: null,
+      status: 'open',
+    });
+    expect(vault.data.has('megabrain/connections/locked-user')).toBe(false);
+    const [a] = await ds().query(
+      `SELECT details FROM audit_record WHERE action = 'mcp.connected' AND "subjectId" = 'mcp:locked-user'`,
+    );
+    expect(a.details).toMatchObject({
+      access: 'user',
+      withKey: false,
+      tools: [],
+    });
+    const card = await request(t.url)
+      .get('/api/v1/connections/locked-user')
+      .auth(admin, bearer)
+      .expect(200);
+    expect(card.body.auth).toEqual({ mode: 'user_account' });
+  });
+
+  it('авторизуется сотрудник: открытый сервер — инструменты получены сразу', async () => {
+    const r = await wizard({
+      id: 'open-user',
+      title: 'Трекер',
+      url: mcp.url,
+      access: 'user',
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.pendingLogin).toBe(false);
+    expect(r.body.tools.sort()).toEqual(['issues.create', 'issues.search']);
+  });
+
+  it('авторизуется сотрудник: ключ не принимается; недоступный сервер — подключение не создаётся', async () => {
+    const withKey = await wizard({
+      id: 'user-key',
+      title: 'x',
+      url: mcp.url,
+      access: 'user',
+      token: 'k',
+    });
+    expect(withKey.status).toBe(422);
+    expect(
+      await ds().query(`SELECT 1 FROM connection WHERE id = 'user-key'`),
+    ).toHaveLength(0);
+    mcp.down = true;
+    const down = await wizard({
+      id: 'user-down',
+      title: 'x',
+      url: mcp.url,
+      access: 'user',
+    });
+    mcp.down = false;
+    expect(down.status).toBe(422);
+    expect(down.body.code).toBe('mcp_unavailable');
+    expect(
+      await ds().query(`SELECT 1 FROM connection WHERE id = 'user-down'`),
+    ).toHaveLength(0);
   });
 
   it('каталог: загрузка из реестра (без сети), поиск по названию и описанию', async () => {

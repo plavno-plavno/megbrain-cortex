@@ -23,6 +23,8 @@ const McpWizardInput = z
       .refine((u) => /^https?:\/\//.test(u), 'http(s) only')
       .max(1000),
     token: z.string().trim().max(4000).optional(),
+    /** `service` — общий ключ cortex (или без ключа); `user` — вход выполняет сотрудник, запускающий агента. */
+    access: z.enum(['service', 'user']).default('service'),
     catalogName: z.string().max(300).optional(),
   })
   .strict();
@@ -57,6 +59,12 @@ export class McpWizardService {
         code: 'connection_exists',
         message: `connection ${input.id} already exists`,
       });
+    const userAccess = input.access === 'user';
+    if (userAccess && input.token)
+      throw new UnprocessableEntityException({
+        code: 'invalid_connection',
+        message: 'token is not used when each user signs in',
+      });
     const token = input.token?.replace(/^Bearer\s+/i, '') || undefined;
     if (token) await this.vault.put(mcpSecretPath(input.id), { token });
     const rollback = async () => {
@@ -75,12 +83,14 @@ export class McpWizardService {
           url: input.url,
           transport: 'streamable-http',
           kind: 'mcp',
-          auth: token
-            ? {
-                mode: 'service_account',
-                secretRef: `${mcpSecretPath(input.id)}#token`,
-              }
-            : { mode: 'none' },
+          auth: userAccess
+            ? { mode: 'user_account' }
+            : token
+              ? {
+                  mode: 'service_account',
+                  secretRef: `${mcpSecretPath(input.id)}#token`,
+                }
+              : { mode: 'none' },
         },
         actor,
       );
@@ -89,11 +99,11 @@ export class McpWizardService {
       throw e;
     }
     let tools: string[];
+    let pendingLogin = false;
     try {
       const r = await this.connections.refreshTools(input.id, actor);
       tools = r.added;
     } catch (e) {
-      await rollback();
       const text = e instanceof Error ? e.message : String(e);
       const msg =
         typeof (e as { getResponse?: () => unknown }).getResponse === 'function'
@@ -107,25 +117,36 @@ export class McpWizardService {
           : text;
       const needsAuth =
         /\b401\b|\b403\b|unauthori[sz]ed|forbidden|invalid_token/i.test(msg);
-      throw new UnprocessableEntityException({
-        code: needsAuth ? 'mcp_needs_auth' : 'mcp_unavailable',
-        // Текст для человека консоль строит сама по коду и параметрам; message — для журналов и старых клиентов.
-        params: needsAuth
-          ? { variant: token ? 'key_rejected' : 'login_required' }
-          : {
-              detail: msg
-                .replace(/^MCP server is unavailable:\s*/, '')
-                .slice(0, 400),
-            },
-        message: needsAuth
-          ? token
-            ? 'Сервер отклонил ключ доступа. Проверьте ключ и его права.'
-            : 'Серверу нужен вход: ключ доступа или вход каждого сотрудника (OAuth). Укажите ключ на шаге «Доступ»; вход сотрудников через OAuth появится с подключениями пользователей.'
-          : `Сервер не ответил как MCP (streamable HTTP): ${msg.replace(/^MCP server is unavailable:\s*/, '')}`.slice(
-              0,
-              500,
-            ),
-      });
+      // Вход сотрудника: сервер без учётки и не должен отдавать инструменты — подключение остаётся пустым,
+      // инструменты появятся после первого входа пользователя (user-connections).
+      if (userAccess && needsAuth) {
+        pendingLogin = true;
+        tools = [];
+        await this.ds
+          .getRepository(Connection)
+          .update({ id: input.id }, { lastError: null });
+      } else {
+        await rollback();
+        throw new UnprocessableEntityException({
+          code: needsAuth ? 'mcp_needs_auth' : 'mcp_unavailable',
+          // Текст для человека консоль строит сама по коду и параметрам; message — для журналов и старых клиентов.
+          params: needsAuth
+            ? { variant: token ? 'key_rejected' : 'login_required' }
+            : {
+                detail: msg
+                  .replace(/^MCP server is unavailable:\s*/, '')
+                  .slice(0, 400),
+              },
+          message: needsAuth
+            ? token
+              ? 'Сервер отклонил ключ доступа. Проверьте ключ и его права.'
+              : 'Серверу нужен вход: укажите ключ доступа или выберите «Авторизуется сотрудник» — тогда войдёт пользователь, запускающий агента.'
+            : `Сервер не ответил как MCP (streamable HTTP): ${msg.replace(/^MCP server is unavailable:\s*/, '')}`.slice(
+                0,
+                500,
+              ),
+        });
+      }
     }
     await this.ds.transaction((m) =>
       this.audit.record(m, {
@@ -137,10 +158,11 @@ export class McpWizardService {
           url: input.url,
           catalog: input.catalogName ?? null,
           withKey: !!token,
+          access: input.access,
           tools,
         },
       }),
     );
-    return { id: input.id, tools };
+    return { id: input.id, tools, pendingLogin };
   }
 }

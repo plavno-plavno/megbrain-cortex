@@ -88,16 +88,17 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
   const [entry, setEntry] = useState<Entry | null>(null);
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
+  const [access, setAccess] = useState<"service" | "user">("service");
   const [title, setTitle] = useState("");
   const [id, setId] = useState("");
   const [idTouched, setIdTouched] = useState(false);
-  const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "ok"; tools: string[] } | { kind: "bad"; text: string; auth?: boolean }>({ kind: "idle" });
+  const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "ok"; tools: string[]; pendingLogin?: boolean } | { kind: "bad"; text: string; auth?: boolean }>({ kind: "idle" });
 
   const target = path === "catalog" ? (entry?.url ?? "") : url.trim();
   const urlOk = /^https?:\/\/\S+$/.test(target);
   const authHeader = entry?.headers.find((h) => /^authorization$/i.test(h.name));
   const otherHeaders = entry?.headers.filter((h) => !/^authorization$/i.test(h.name) && h.isRequired) ?? [];
-  const canNext = [path !== null, urlOk, title.trim() !== "" && ID.test(id) && !(authHeader?.isRequired && !token.trim())][step - 0] ?? false;
+  const canNext = [path !== null, urlOk, title.trim() !== "" && ID.test(id) && !(access === "service" && authHeader?.isRequired && !token.trim())][step - 0] ?? false;
 
   const choose = (e: Entry) => {
     setEntry(e);
@@ -107,14 +108,21 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
     setStep(2);
   };
 
-  const submit = async () => {
+  const submit = async (mode = access) => {
     setState({ kind: "busy" });
     try {
-      const r = await api<{ tools: string[] }>("/connections/mcp", {
+      const r = await api<{ tools: string[]; pendingLogin?: boolean }>("/connections/mcp", {
         method: "POST",
-        body: { id, title: title.trim(), url: target, ...(token.trim() ? { token: token.trim() } : {}), ...(entry && path === "catalog" ? { catalogName: entry.name } : {}) },
+        body: {
+          id,
+          title: title.trim(),
+          url: target,
+          access: mode,
+          ...(mode === "service" && token.trim() ? { token: token.trim() } : {}),
+          ...(entry && path === "catalog" ? { catalogName: entry.name } : {}),
+        },
       });
-      setState({ kind: "ok", tools: r.tools });
+      setState({ kind: "ok", tools: r.tools, pendingLogin: r.pendingLogin });
     } catch (e) {
       if (e instanceof ApiError)
         setState({
@@ -231,16 +239,38 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
                 invalid={id !== "" && !ID.test(id) ? t("Латиница, цифры, - и _; 2–64 символа") : null}
                 hint={id ? t("Подключение mcp:{id}", { id }) : undefined}
               />
-              <div className="sm:col-span-2">
-                <Field
-                  label={authHeader ? (authHeader.isRequired ? t("Ключ доступа") : t("Ключ доступа (необязательно)")) : t("Ключ доступа (если сервер его требует)")}
-                  type="password"
-                  value={token}
-                  onChange={setToken}
-                  testId="mcp-token"
-                  hint={authHeader?.description ? t("{description} Хранится в vault.", { description: authHeader.description }) : t("Передаётся заголовком Authorization: Bearer …; хранится в vault, в cortex и журнале его нет.")}
-                />
+              <div className="flex flex-col gap-2 sm:col-span-2" data-testid="mcp-access">
+                <p className="text-sm text-muted-foreground">{t("Авторизация")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { value: "service", label: t("Общий ключ cortex") },
+                      { value: "user", label: t("Авторизуется сотрудник") },
+                    ] as const
+                  ).map((o) => (
+                    <button key={o.value} type="button" data-value={o.value} className={chip(access === o.value)} onClick={() => setAccess(o.value)}>
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {access === "service"
+                    ? t("Все агенты ходят на сервер с одним ключом. Без ключа — если сервер открыт.")
+                    : t("Ключ в cortex не задаётся: агент работает под учётной записью сотрудника, который его запустил, — тот входит в сервис сам (например, из основного помощника). Инструменты появятся после первого входа.")}
+                </p>
               </div>
+              {access === "service" ? (
+                <div className="sm:col-span-2">
+                  <Field
+                    label={authHeader ? (authHeader.isRequired ? t("Ключ доступа") : t("Ключ доступа (необязательно)")) : t("Ключ доступа (если сервер его требует)")}
+                    type="password"
+                    value={token}
+                    onChange={setToken}
+                    testId="mcp-token"
+                    hint={authHeader?.description ? t("{description} Хранится в vault.", { description: authHeader.description }) : t("Передаётся заголовком Authorization: Bearer …; хранится в vault, в cortex и журнале его нет.")}
+                  />
+                </div>
+              ) : null}
             </div>
             {otherHeaders.length ? (
               <Notice tone="bad">{t("Сервер требует заголовки {headers} — их подключения cortex пока не передают. Подключение может не пройти проверку.", { headers: otherHeaders.map((h) => h.name).join(", ") })}</Notice>
@@ -259,8 +289,8 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
               <dd className="font-mono text-xs leading-5">mcp:{id}</dd>
               <dt className="text-muted-foreground">{t("Адрес")}</dt>
               <dd className="truncate">{target}</dd>
-              <dt className="text-muted-foreground">{t("Ключ доступа")}</dt>
-              <dd>{token.trim() ? t("задан, будет в vault") : t("без ключа")}</dd>
+              <dt className="text-muted-foreground">{t("Авторизация")}</dt>
+              <dd>{access === "user" ? t("авторизуется сотрудник") : token.trim() ? t("общий ключ, будет в vault") : t("без ключа")}</dd>
               {entry && path === "catalog" ? (
                 <>
                   <dt className="text-muted-foreground">{t("Из каталога")}</dt>
@@ -280,7 +310,19 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
                 {state.text}
               </Notice>
             ) : null}
-            {state.kind === "ok" ? (
+            {state.kind === "bad" && state.auth && access === "service" && !token.trim() ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="outline" onClick={() => (setAccess("user"), void submit("user"))} data-testid="mcp-as-user">
+                  {t("Создать — авторизуется сотрудник")}
+                </Button>
+                <span className="text-xs text-muted-foreground">{t("Агент войдёт в сервис под учётной записью того, кто его запускает.")}</span>
+              </div>
+            ) : null}
+            {state.kind === "ok" && state.pendingLogin ? (
+              <Notice tone="ok" testId="mcp-ok">
+                {t("Подключение создано. Сервер требует вход — инструменты появятся, когда сотрудник впервые авторизуется в сервисе.")}
+              </Notice>
+            ) : state.kind === "ok" ? (
               <Notice tone="ok" testId="mcp-ok">
                 {t("Подключено, инструментов: {n}{list}. Дальше — классы риска в карточке подключения: без класса инструмент агентам недоступен.", {
                   n: state.tools.length,

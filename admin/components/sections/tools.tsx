@@ -271,7 +271,7 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
               <span className="block text-xs text-muted-foreground">{t("Значение секрета консоль не показывает и не принимает.")}</span>
             </p>
           ) : (
-            <p className="text-sm">{d.auth.mode === "user_account" ? t("Учётная запись каждого пользователя") : t("Без авторизации")}</p>
+            <p className="text-sm">{d.auth.mode === "user_account" ? t("Авторизуется сотрудник, запускающий агента") : t("Без авторизации")}</p>
           )}
           {d.lastError ? <p className="mt-2 text-xs text-destructive">{t("Последняя ошибка: {error}", { error: d.lastError })}</p> : null}
           <p className="mt-1 text-xs text-muted-foreground">{t("Инструменты обновлены {date}", { date: fmt(d.toolsRefreshedAt) })}</p>
@@ -317,7 +317,7 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
           }}
         />
       ) : null}
-      <List testId="connection-tools" empty={t("Инструменты ещё не получены.")}>
+      <List testId="connection-tools" empty={d.auth.mode === "user_account" ? t("Инструменты появятся после первого входа сотрудника в сервис.") : t("Инструменты ещё не получены.")}>
         {tools.map((tool) => (
           <li key={tool.name} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="connection-tool" data-tool={tool.name}>
             <div className="flex items-center gap-3">

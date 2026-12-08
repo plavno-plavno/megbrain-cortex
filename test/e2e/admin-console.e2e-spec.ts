@@ -1,7 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
-import { createServer } from 'node:net';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -309,7 +309,10 @@ describe('группа 11: консоль администратора', () => {
       // Отдельного раздела нет: устройства — в карточке пользователя.
       await page.getByTestId('nav-users').click();
       await page.getByTestId('users-search').fill(owner.email);
-      await page.getByTestId('user-row').filter({ hasText: owner.email }).click();
+      await page
+        .getByTestId('user-row')
+        .filter({ hasText: owner.email })
+        .click();
       const row = page
         .getByTestId('user-devices')
         .getByTestId('device-row')
@@ -553,6 +556,66 @@ describe('группа 11: консоль администратора', () => {
       });
       await page.getByTestId('wizard-done').click();
       await page.getByTestId('connection-card').waitFor();
+    });
+
+    it('мастер MCP: сервер требует вход — «Создать — авторизуется сотрудник» создаёт пустое подключение без ключа', async () => {
+      const locked = httpServer((_, res) => void res.writeHead(401).end());
+      await new Promise<void>((r) => locked.listen(0, '127.0.0.1', r));
+      const lockedUrl = `http://127.0.0.1:${(locked.address() as AddressInfo).port}/mcp`;
+      try {
+        const id = unique('u')
+          .toLowerCase()
+          .replace(/[^a-z0-9-]/g, '')
+          .slice(0, 30);
+        const { page } = await admin();
+        await page.getByTestId('nav-connections').click();
+        await page.getByTestId('connection-create-open').click();
+        await page
+          .locator('[data-testid="mcp-path"] [data-value="manual"]')
+          .click();
+        await page.getByTestId('mcp-url').fill(lockedUrl);
+        await page.getByTestId('wizard-next').click();
+        await page.getByTestId('mcp-title').fill('Jira');
+        await page.getByTestId('mcp-id').fill(id);
+        await page.getByTestId('wizard-next').click();
+        await page.getByTestId('wizard-submit').click();
+        await page.getByTestId('mcp-error').waitFor();
+        await page.getByTestId('mcp-as-user').click();
+        await expect(
+          page.getByTestId('mcp-ok').textContent(),
+        ).resolves.toContain('сотрудник');
+        expect(await page.getByTestId('mcp-summary').textContent()).toContain(
+          'авторизуется сотрудник',
+        );
+        await page.getByTestId('wizard-done').click();
+        await page.getByTestId('connection-card').waitFor();
+        await expect(
+          page.getByTestId('connection-tools').textContent(),
+        ).resolves.toContain('после первого входа');
+        const [c] = await ds().query(
+          `SELECT "authMode" FROM connection WHERE id = $1`,
+          [id],
+        );
+        expect(c.authMode).toBe('user_account');
+      } finally {
+        await new Promise((r) => locked.close(r));
+      }
+    });
+
+    it('мастер MCP: выбор «Авторизуется сотрудник» на шаге доступа скрывает поле ключа', async () => {
+      const { page } = await admin();
+      await page.getByTestId('nav-connections').click();
+      await page.getByTestId('connection-create-open').click();
+      await page
+        .locator('[data-testid="mcp-path"] [data-value="manual"]')
+        .click();
+      await page.getByTestId('mcp-url').fill(mcp.url);
+      await page.getByTestId('wizard-next').click();
+      expect(await page.getByTestId('mcp-token').count()).toBe(1);
+      await page
+        .locator('[data-testid="mcp-access"] [data-value="user"]')
+        .click();
+      expect(await page.getByTestId('mcp-token').count()).toBe(0);
     });
 
     it('мастер MCP: каталог пуст — предлагает загрузить из реестра; без каталога путь «вручную» доступен', async () => {
