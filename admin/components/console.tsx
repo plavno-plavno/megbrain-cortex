@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, BrainCircuit, Cable, ChevronDown, Database, Languages, LogOut, MonitorSmartphone, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, BrainCircuit, Cable, ChevronDown, Database, Languages, LogOut, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -12,7 +12,6 @@ import { RollingText } from "@/components/ui/rolling-text";
 import { SpringLogo } from "@/components/ui/spring-logo";
 import { VideoWordmark } from "@/components/ui/wordmark";
 import { UsersSection } from "./sections/users";
-import { DevicesSection } from "./sections/devices";
 import { RolesSection } from "./sections/roles";
 import { AgentsSection } from "./sections/agents";
 import { ToolsSection } from "./sections/tools";
@@ -83,12 +82,6 @@ const SECTIONS = [
       { key: "language", label: "Язык", icon: Languages, need: [] },
       { key: "llm", label: "Подключения LLM", icon: BrainCircuit, need: ["admin:settings:read"] },
     ],
-  },
-  {
-    key: "devices",
-    label: "Устройства",
-    icon: MonitorSmartphone,
-    need: ["admin:devices:read"],
   },
 ] as const satisfies readonly Section[];
 type Key = (typeof SECTIONS)[number]["key"];
@@ -294,7 +287,6 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
       <main className="min-w-0 flex-1" key={`${current.key}/${sub ?? ""}`}>
         {current.key === "agents" && sub?.endsWith("/edit") ? <BuilderEditor agentId={sub.slice(0, -5)} me={access.user.id} canEdit={can("admin:agents:edit")} canPublish={can("admin:agents:publish")} /> : null}
         {current.key === "users" && <UsersSection can={can} />}
-        {current.key === "devices" && <DevicesSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub && <AgentsSection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}

@@ -200,7 +200,7 @@ describe('группа 11: консоль администратора', () => {
       );
       // Любой следующий запрос (здесь — переход в раздел) получает 401 и возвращает на вход.
       await page
-        .getByTestId('nav-devices')
+        .getByTestId('nav-roles')
         .click({ timeout: 5000 })
         .catch(() => undefined);
       await page.getByTestId('login').waitFor();
@@ -217,7 +217,7 @@ describe('группа 11: консоль администратора', () => {
   it('11.3 офицер безопасности: отключение, отзыв, остановка, закрытие — без загрузки версий', async () => {
     const { page } = await officer();
     await page.getByTestId('nav').waitFor();
-    for (const k of ['users', 'devices', 'agents', 'connections', 'tools'])
+    for (const k of ['users', 'agents', 'connections', 'tools'])
       expect(await page.getByTestId(`nav-${k}`).count()).toBe(1);
     await page.getByTestId('nav-agents').click();
     await page.getByTestId('agents').waitFor();
@@ -297,7 +297,7 @@ describe('группа 11: консоль администратора', () => {
     });
   });
 
-  describe('11.6, 11.11 устройства', () => {
+  describe('11.6, 11.11 устройства (в карточке пользователя)', () => {
     it('отзыв с подтверждением: «отозвано» со временем и автором; запись аудита с администратором', async () => {
       const owner = await userWith('employee');
       const deviceId = await registerDevice(
@@ -306,9 +306,12 @@ describe('группа 11: консоль администратора', () => {
         'Рабочий ноутбук',
       );
       const { u, page } = await admin();
-      await page.getByTestId('nav-devices').click();
-      await page.getByTestId('devices-search').fill(owner.email);
+      // Отдельного раздела нет: устройства — в карточке пользователя.
+      await page.getByTestId('nav-users').click();
+      await page.getByTestId('users-search').fill(owner.email);
+      await page.getByTestId('user-row').filter({ hasText: owner.email }).click();
       const row = page
+        .getByTestId('user-devices')
         .getByTestId('device-row')
         .filter({ hasText: 'Рабочий ноутбук' });
       await row.getByTestId('device-revoke').click();

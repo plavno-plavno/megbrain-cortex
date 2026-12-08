@@ -2,13 +2,10 @@
 
 import { useState } from "react";
 import { Laptop } from "lucide-react";
-import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
-import { useList } from "@/lib/use-list";
-import { Page } from "@/components/page";
-import { Pager } from "@/components/pager";
+import { api, ApiError, fmt } from "@/lib/api";
 import { Confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import { Badge, Field, List, Notice, Pills, Row } from "@/components/ui/fields";
+import { Badge, List, Notice, Row } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import { useT } from "@/lib/i18n";
 
@@ -111,33 +108,5 @@ export function DeviceRows({ devices, can, onChanged, compact }: { devices: Devi
         />
       ) : null}
     </div>
-  );
-}
-
-export function DevicesSection({ can }: { can: Can }) {
-  const t = useT();
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<"" | "active" | "revoked">("");
-  const [p, setP] = useState(1);
-  const list = useList<DeviceView>("/admin/devices", { q, status, page: p, limit: 25 });
-  return (
-    <Page testId="devices" title={t("Устройства")} lead={t("Компьютеры, с которых сотрудники входят в megabrain.")}>
-      <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
-        <Field label={t("Поиск по имени, владельцу, платформе")} value={q} onChange={(v) => (setQ(v), setP(1))} testId="devices-search" />
-        <Pills
-          value={status}
-          onChange={(v) => (setStatus(v), setP(1))}
-          testId="devices-status"
-          options={[
-            { value: "", label: t("все") },
-            { value: "active", label: t("активные") },
-            { value: "revoked", label: t("отозванные") },
-          ]}
-        />
-      </div>
-      {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
-      <DeviceRows devices={list.page?.data ?? []} can={can} onChanged={list.reload} />
-      <Pager page={list.page as PageOf<unknown> | null} onPage={setP} />
-    </Page>
   );
 }
