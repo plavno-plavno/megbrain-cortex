@@ -24,7 +24,7 @@ export function Page({
   const { ref } = useSmoothScroll<HTMLDivElement>();
   return (
     <div ref={ref} className="h-full overflow-y-auto">
-      <Tag data-testid={testId} onSubmit={onSubmit} className="stagger mx-auto max-w-4xl space-y-6 px-6 py-12 [&>*]:anim-rise">
+      <Tag data-testid={testId} onSubmit={onSubmit} className="stagger mx-auto max-w-[73rem] space-y-6 px-6 py-12 [&>*]:anim-rise">
         <div className="flex items-end gap-4">
           <div className="flex-1">
             <MaskedHeading text={title} className="text-3xl font-semibold tracking-tight" />
