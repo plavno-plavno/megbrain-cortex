@@ -138,6 +138,10 @@ export class PermissionReflectionService implements OnModuleInit {
             (m) => m.BuilderController,
           ),
         () =>
+          import('../modules/llm/llm.controller').then(
+            (m) => m.LlmAdminController,
+          ),
+        () =>
           import('../modules/runs/runs.controller').then(
             (m) => m.PolicyAdminController,
           ),

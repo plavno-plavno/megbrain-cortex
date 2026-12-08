@@ -1,0 +1,108 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Request,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '@utils/decorators/permission.decorator';
+import { userRef } from '@utils/ids/external-id';
+import { User } from '@usersModule/entities/user.entity';
+import { Internal } from '@modules/technical-accounts/internal.decorator';
+import { LlmConnection } from './llm-connection.entity';
+import { LLM_DEFAULT_URL, LlmService } from './llm.service';
+
+const READ = {
+  name: 'admin:settings:read',
+  description: 'View system settings',
+  resource: 'admin',
+};
+const EDIT = {
+  name: 'admin:settings:edit',
+  description: 'Change system settings (LLM connections)',
+  resource: 'admin',
+};
+
+/** Вид для админ-API: есть ли ключ — да, сам ключ — никогда (его нет в базе). */
+const view = (c: LlmConnection) => ({
+  id: c.id,
+  title: c.title,
+  kind: c.kind,
+  baseUrl: c.baseUrl,
+  hasKey: !!c.secretRef,
+  models: c.models,
+  defaultModel: c.defaultModel,
+  isDefault: c.isDefault,
+  status: c.status,
+  createdAt: c.createdAt,
+  updatedAt: c.updatedAt,
+});
+
+/** Настройки системы → подключения к LLM. */
+@ApiBearerAuth()
+@ApiTags('Settings')
+@Controller({ path: 'admin/settings/llm', version: '1' })
+export class LlmAdminController {
+  constructor(private readonly llm: LlmService) {}
+
+  @Get()
+  @Permission(READ)
+  async list() {
+    return {
+      items: (await this.llm.list()).map(view),
+      defaults: LLM_DEFAULT_URL,
+    };
+  }
+
+  @Post()
+  @Permission(EDIT)
+  async create(@Body() body: unknown, @Request() req: { user: User }) {
+    return view(await this.llm.create(body, userRef(req.user.id)));
+  }
+
+  /** Проверка до сохранения или для сохранённого подключения: доступность и список моделей. */
+  @Post('probe')
+  @HttpCode(200)
+  @Permission(EDIT)
+  probe(@Body() body: unknown) {
+    return this.llm.probe(body);
+  }
+
+  @Patch(':id')
+  @Permission(EDIT)
+  async update(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Request() req: { user: User },
+  ) {
+    return view(await this.llm.update(id, body, userRef(req.user.id)));
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @Permission(EDIT)
+  async remove(@Param('id') id: string, @Request() req: { user: User }) {
+    await this.llm.remove(id, userRef(req.user.id));
+  }
+}
+
+/** Подключения к LLM для runtime (`LlmConnections`): ссылки на ключи в vault, значений нет. */
+@ApiTags('Internal')
+@Controller({ path: 'internal/v1/llm-connections', version: VERSION_NEUTRAL })
+export class InternalLlmController {
+  constructor(private readonly llm: LlmService) {}
+
+  @Get()
+  @Internal('internal:runtime')
+  async list() {
+    return {
+      connections: (await this.llm.list()).map((c) => this.llm.info(c)),
+    };
+  }
+}

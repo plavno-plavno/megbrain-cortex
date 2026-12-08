@@ -1,3 +1,4 @@
+import { LlmService } from '@modules/llm/llm.service';
 import {
   BadRequestException,
   ConflictException,
@@ -141,6 +142,7 @@ export class BuilderService {
     private readonly policy: PolicyVersionService,
     private readonly config: ConfigService<AllConfigType>,
     @Inject(BLOB_STORE) private readonly blobs: BlobStore,
+    private readonly llm: LlmService,
   ) {}
 
   private get tenant(): string {
@@ -182,6 +184,8 @@ export class BuilderService {
           code: 'invalid_owner',
           message: 'owner must be an active user (user:{id})',
         });
+      const models = await this.builderModels();
+      const firstModel = models.find((x) => x.isDefault) ?? models[0];
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `agent:${id}`,
       ]);
@@ -205,8 +209,8 @@ export class BuilderService {
         id,
         owner: { tenant: this.tenant, createdBy: userRef(owner.id) },
         model: {
-          provider: BUILDER_MODELS[0].provider,
-          id: BUILDER_MODELS[0].id,
+          provider: firstModel.provider,
+          id: firstModel.id,
         },
         skills: [],
         tools: [],
@@ -496,7 +500,7 @@ export class BuilderService {
         { ref: 'registry', title: 'Встроенные', tools: builtin },
         ...groups,
       ],
-      models: BUILDER_MODELS,
+      models: await this.builderModels(),
       roles: roles.map((r) => ({ id: r.name, label: r.description || r.name })),
     };
   }
@@ -911,6 +915,14 @@ export class BuilderService {
       });
       return view(d);
     });
+  }
+
+  /** Модели для конструктора: из подключений LLM в настройках системы; пока их нет — DeepSeek по умолчанию. */
+  private async builderModels() {
+    const fromSettings = await this.llm.models();
+    return fromSettings.length
+      ? fromSettings
+      : BUILDER_MODELS.map((x) => ({ ...x, isDefault: false }));
   }
 
   /** Сводка агента для экрана конструктора: источник версий, действующая версия, список версий. */

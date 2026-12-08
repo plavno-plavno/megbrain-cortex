@@ -1,0 +1,387 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { BrainCircuit, KeyRound, Loader2, Plus, RefreshCw, X } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import { useOne } from "@/lib/use-list";
+import { cn } from "@/lib/utils";
+import { Page } from "@/components/page";
+import { Confirm } from "@/components/confirm";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
+import { Choice } from "@/components/builder/controls";
+import type { Can } from "@/components/console";
+
+export type LlmKind = "deepseek" | "openai" | "anthropic" | "openai-compatible";
+interface Model {
+  id: string;
+  label?: string;
+}
+export interface LlmView {
+  id: string;
+  title: string;
+  kind: LlmKind;
+  baseUrl: string;
+  hasKey: boolean;
+  models: Model[];
+  defaultModel: string | null;
+  isDefault: boolean;
+  status: "open" | "closed";
+}
+interface ListResponse {
+  items: LlmView[];
+  defaults: Record<LlmKind, string | null>;
+}
+interface Probe {
+  ok: boolean;
+  models: Model[];
+  error?: string;
+}
+
+export const KINDS: { value: LlmKind; label: string; hint: string }[] = [
+  { value: "deepseek", label: "DeepSeek", hint: "api.deepseek.com" },
+  { value: "openai", label: "OpenAI", hint: "api.openai.com" },
+  { value: "anthropic", label: "Anthropic", hint: "api.anthropic.com" },
+  {
+    value: "openai-compatible",
+    label: "OpenAI-совместимый",
+    hint: "vLLM, Ollama, LM Studio, свой шлюз",
+  },
+];
+const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.value, k.label])) as Record<LlmKind, string>;
+
+const PROBE_ERRORS: Record<string, string> = {
+  unauthorized: "Провайдер отклонил ключ.",
+  unreachable: "Адрес недоступен.",
+  timeout: "Провайдер не ответил за 10 секунд.",
+};
+export const probeError = (e?: string) => (e ? (PROBE_ERRORS[e] ?? `Провайдер ответил ошибкой (${e.replace("http_", "HTTP ")}).`) : "Проверка не прошла.");
+
+const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/** Настройки системы → подключения к LLM: провайдеры моделей для агентов, ключи — в vault. */
+export function LlmSettingsSection({ can }: { can: Can }) {
+  const list = useOne<ListResponse>("/admin/settings/llm");
+  const [editing, setEditing] = useState<LlmView | "new" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const edit = can("admin:settings:edit");
+  const items = list.data?.items ?? [];
+  const done = async (text: string) => {
+    setEditing(null);
+    setMsg(text);
+    await list.reload();
+  };
+  return (
+    <Page
+      testId="llm-settings"
+      title="Подключения LLM"
+      lead="Провайдеры моделей, на которых работают агенты. Ключи API хранятся в vault и в консоли не показываются."
+      actions={
+        edit && editing === null ? (
+          <Button onClick={() => (setMsg(null), setEditing("new"))} data-testid="llm-add">
+            <Plus className="h-4 w-4" /> Добавить подключение
+          </Button>
+        ) : null
+      }
+    >
+      {msg ? (
+        <Notice tone="ok" testId="llm-msg">
+          {msg}
+        </Notice>
+      ) : null}
+      {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
+      {editing !== null && list.data ? (
+        <LlmForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? null : editing} defaults={list.data.defaults} taken={items.map((i) => i.id)} onDone={done} onCancel={() => setEditing(null)} />
+      ) : null}
+      {list.data ? (
+        <List testId="llm-list" empty="Подключений пока нет. Пока их нет, агенты работают на DeepSeek из настроек сервера.">
+          {items.map((c) => (
+            <Row key={c.id} testId="llm-row" onClick={edit ? () => (setMsg(null), setEditing(c)) : undefined}>
+              <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
+                <BrainCircuit className="h-4 w-4 text-muted-foreground" />
+              </span>
+              <div className="row-title min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">
+                  {c.title} <span className="text-xs font-normal text-muted-foreground">{c.id}</span>
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {KIND_LABEL[c.kind]} · {c.baseUrl} · {c.models.length ? `моделей: ${c.models.length}` : "модели не выбраны"}
+                  {c.defaultModel ? ` · по умолчанию ${c.defaultModel}` : ""}
+                </p>
+              </div>
+              {c.isDefault ? (
+                <Badge tone="ok" testId="llm-default">
+                  основное
+                </Badge>
+              ) : null}
+              {!c.hasKey ? <Badge tone="warn">без ключа</Badge> : null}
+              {c.status === "closed" ? <Badge tone="bad">закрыто</Badge> : null}
+            </Row>
+          ))}
+        </List>
+      ) : null}
+    </Page>
+  );
+}
+
+function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmView | null; defaults: Record<LlmKind, string | null>; taken: string[]; onDone: (msg: string) => Promise<void>; onCancel: () => void }) {
+  const isNew = initial === null;
+  const [kind, setKind] = useState<LlmKind>(initial?.kind ?? "deepseek");
+  const [title, setTitle] = useState(initial?.title ?? "DeepSeek");
+  const [id, setId] = useState(initial?.id ?? "deepseek");
+  const [idTouched, setIdTouched] = useState(!isNew);
+  const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? defaults.deepseek ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [models, setModels] = useState<Model[]>(initial?.models ?? []);
+  const [offered, setOffered] = useState<Model[]>([]);
+  const [defaultModel, setDefaultModel] = useState(initial?.defaultModel ?? "");
+  const [isDefault, setIsDefault] = useState(initial?.isDefault ?? taken.length === 0);
+  const [open, setOpen] = useState(initial?.status !== "closed");
+  const [manual, setManual] = useState("");
+  const [probe, setProbe] = useState<Probe | "busy" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const [removing, setRemoving] = useState(false);
+
+  // Смена провайдера в новом подключении: адрес, название и идентификатор по умолчанию.
+  const pickKind = (k: LlmKind) => {
+    setKind(k);
+    if (!isNew) return;
+    setBaseUrl(defaults[k] ?? "");
+    const label = KINDS.find((x) => x.value === k)!.label;
+    if (!title || KINDS.some((x) => x.label === title)) setTitle(label);
+    if (!idTouched) setId(k === "openai-compatible" ? "local" : k);
+    setModels([]);
+    setOffered([]);
+    setProbe(null);
+  };
+
+  // Модели списка: выбранные плюс найденные проверкой, без повторов.
+  const all = useMemo(() => {
+    const seen = new Map<string, Model>();
+    for (const m of [...models, ...offered]) if (!seen.has(m.id)) seen.set(m.id, m);
+    return [...seen.values()];
+  }, [models, offered]);
+  const selected = new Set(models.map((m) => m.id));
+  // Модель по умолчанию — из выбранных; снятая с выбора заменяется первой.
+  const effDefault = selected.has(defaultModel) ? defaultModel : (models[0]?.id ?? "");
+
+  const toggle = (m: Model, on: boolean) => setModels((cur) => (on ? [...cur, m] : cur.filter((x) => x.id !== m.id)));
+  const addManual = () => {
+    const v = manual.trim();
+    if (!v || selected.has(v)) return;
+    setModels((cur) => [...cur, { id: v }]);
+    setManual("");
+  };
+
+  const runProbe = async () => {
+    setProbe("busy");
+    try {
+      const r = await api<Probe>("/admin/settings/llm/probe", {
+        method: "POST",
+        body: {
+          kind,
+          baseUrl: baseUrl || undefined,
+          apiKey: apiKey || undefined,
+          id: isNew ? undefined : initial.id,
+        },
+      });
+      setProbe(r);
+      if (r.ok) {
+        setOffered(r.models);
+        // Первое подключение: если модели ещё не выбраны, берём все найденные (их обычно немного).
+        if (!models.length && r.models.length <= 6) setModels(r.models);
+      }
+    } catch (e) {
+      setProbe({
+        ok: false,
+        models: [],
+        error: e instanceof ApiError ? e.message : undefined,
+      });
+    }
+  };
+
+  const save = async () => {
+    setError(null);
+    const errs: Record<string, string> = {};
+    if (!title.trim()) errs.title = "Нужно название";
+    if (isNew && !ID.test(id)) errs.id = "Латиница в нижнем регистре, цифры, «-», «.», «_»";
+    if (isNew && taken.includes(id)) errs.id = "Такой идентификатор уже есть";
+    if (!baseUrl.trim()) errs.baseUrl = "Нужен адрес API";
+    setFieldErr(errs);
+    if (Object.keys(errs).length) return;
+    setBusy(true);
+    try {
+      const body = {
+        title: title.trim(),
+        baseUrl: baseUrl.trim(),
+        models,
+        defaultModel: effDefault || null,
+        isDefault,
+        ...(apiKey ? { apiKey } : {}),
+      };
+      if (isNew)
+        await api("/admin/settings/llm", {
+          method: "POST",
+          body: { ...body, id, kind },
+        });
+      else
+        await api(`/admin/settings/llm/${encodeURIComponent(initial.id)}`, {
+          method: "PATCH",
+          body: { ...body, status: open ? "open" : "closed" },
+        });
+      await onDone(isNew ? `Подключение «${title.trim()}» добавлено.` : `Подключение «${title.trim()}» сохранено.`);
+    } catch (e) {
+      if (e instanceof ApiError && e.errors.length) setFieldErr(Object.fromEntries(e.errors.map((x) => [x.path, x.message])));
+      setError(e instanceof ApiError ? e.message : "Не удалось сохранить");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title={isNew ? "Новое подключение" : `Подключение «${initial.title}»`}
+      testId="llm-form"
+      actions={
+        <Button variant="ghost" className="h-8 w-8 px-0" onClick={onCancel} aria-label="Закрыть" data-testid="llm-cancel">
+          <X className="h-4 w-4" />
+        </Button>
+      }
+    >
+      <div className="space-y-5">
+        <div className="grid items-end gap-4 sm:grid-cols-[auto_1fr_1fr]">
+          <div>
+            <p className="mb-1.5 text-xs text-muted-foreground">Провайдер</p>
+            <Choice value={kind} onChange={pickKind} options={KINDS} testId="llm-kind" disabled={!isNew} className="h-9 min-w-56 text-sm" />
+          </div>
+          <Field label="Название" value={title} onChange={setTitle} testId="llm-title" invalid={fieldErr.title} />
+          <Field
+            label="Идентификатор"
+            value={id}
+            onChange={(v) => (setId(v.toLowerCase()), setIdTouched(true))}
+            testId="llm-id"
+            invalid={fieldErr.id}
+            hint="По нему агенты ссылаются на подключение; не меняется"
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Адрес API" value={baseUrl} onChange={setBaseUrl} testId="llm-url" invalid={fieldErr.baseUrl} hint={kind === "openai-compatible" ? "Например, http://127.0.0.1:11434/v1" : "Обычно менять не нужно"} />
+          <Field
+            label={initial?.hasKey ? "Новый ключ API" : "Ключ API"}
+            type="password"
+            value={apiKey}
+            onChange={setApiKey}
+            testId="llm-key"
+            hint={initial?.hasKey ? "Ключ сохранён в vault. Оставьте пустым, чтобы не менять." : kind === "openai-compatible" ? "Можно оставить пустым, если сервер без ключа" : "Хранится в vault, в консоль не возвращается"}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={() => void runProbe()} disabled={probe === "busy" || !baseUrl} data-testid="llm-probe">
+            {probe === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Проверить и загрузить модели
+          </Button>
+          {probe && probe !== "busy" ? (
+            <span className={cn("text-sm", probe.ok ? "text-emerald-200" : "text-destructive")} data-testid="llm-probe-result">
+              {probe.ok ? `Подключение работает, моделей: ${probe.models.length}.` : probeError(probe.error)}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Модели для агентов</p>
+          <p className="text-xs text-muted-foreground">Отмеченные модели появятся в выборе модели конструктора агентов.</p>
+          {all.length ? (
+            <div className="grid max-h-64 gap-1 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3" data-testid="llm-models">
+              {all.map((m) => (
+                <label key={m.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-accent/60">
+                  <Checkbox checked={selected.has(m.id)} onChange={(on) => toggle(m, on)} testId={`llm-model-${m.id}`} />
+                  <span className="min-w-0 truncate">{m.label ?? m.id}</span>
+                  {m.label && m.label !== m.id ? <span className="truncate text-xs text-muted-foreground">{m.id}</span> : null}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Нажмите «Проверить и загрузить модели» или добавьте модель вручную.</p>
+          )}
+          <div className="flex items-end gap-3">
+            <div className="max-w-sm flex-1">
+              <Field label="Добавить модель вручную" value={manual} onChange={setManual} testId="llm-model-manual" />
+            </div>
+            <Button variant="outline" onClick={addManual} disabled={!manual.trim()} data-testid="llm-model-add">
+              Добавить
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <p className="mb-1.5 text-xs text-muted-foreground">Модель по умолчанию</p>
+            {models.length ? (
+              <Choice
+                value={effDefault}
+                onChange={setDefaultModel}
+                options={models.map((m) => ({
+                  value: m.id,
+                  label: m.label ?? m.id,
+                }))}
+                testId="llm-default-model"
+                className="h-9 min-w-56 text-sm"
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">Сначала выберите модели</p>
+            )}
+          </div>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3 text-sm">
+              <Toggle checked={isDefault} onChange={setIsDefault} testId="llm-is-default" />
+              Основное подключение платформы
+            </label>
+            {!isNew ? (
+              <label className="flex items-center gap-3 text-sm">
+                <Toggle checked={open} onChange={setOpen} testId="llm-open" />
+                {open ? "Открыто: агенты могут его использовать" : "Закрыто: новым агентам недоступно"}
+              </label>
+            ) : null}
+          </div>
+        </div>
+
+        {error ? (
+          <Notice tone="bad" testId="llm-error">
+            {error}
+          </Notice>
+        ) : null}
+        <div className="flex items-center gap-3">
+          <Button onClick={() => void save()} disabled={busy} data-testid="llm-save">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />} {isNew ? "Добавить" : "Сохранить"}
+          </Button>
+          <Button variant="ghost" onClick={onCancel}>
+            Отмена
+          </Button>
+          {!isNew ? (
+            <Button variant="destructive" className="ml-auto" onClick={() => setRemoving(true)} data-testid="llm-remove">
+              Удалить
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {removing && initial ? (
+        <Confirm
+          title="Удалить подключение?"
+          object={`${initial.title} (${initial.id})`}
+          consequences="Ключ будет удалён из vault. Агенты, которые указывают это подключение, перестанут получать ответы модели, пока их не переведут на другое."
+          action="Удалить"
+          onClose={() => setRemoving(false)}
+          onConfirm={async () => {
+            await api(`/admin/settings/llm/${encodeURIComponent(initial.id)}`, {
+              method: "DELETE",
+            });
+            await onDone(`Подключение «${initial.title}» удалено.`);
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}

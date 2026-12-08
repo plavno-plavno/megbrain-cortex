@@ -44,6 +44,7 @@ import { SsoModule } from '@modules/sso/sso.module';
 import { ProfileModule } from '@modules/profile/profile.module';
 import { ToolsModule } from '@modules/tools/tools.module';
 import { ConnectionsModule } from '@modules/connections/connections.module';
+import { LlmModule } from '@modules/llm/llm.module';
 import { AgentsModule } from '@modules/agents/agents.module';
 import { RunsModule } from '@modules/runs/runs.module';
 import { ShutdownModule } from '@modules/shutdown/shutdown.module';
@@ -78,6 +79,7 @@ export const ModulesRunning = [
   ProfileModule,
   ToolsModule,
   ConnectionsModule,
+  LlmModule,
   AgentsModule,
   RunsModule,
   ShutdownModule,

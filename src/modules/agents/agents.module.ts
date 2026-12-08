@@ -1,3 +1,4 @@
+import { LlmModule } from '@modules/llm/llm.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '@modules/auth/auth.module';
@@ -24,6 +25,7 @@ import {
 
 @Module({
   imports: [
+    LlmModule,
     TypeOrmModule.forFeature([Agent, AgentVersion, AgentDraft]),
     PolicyModule,
     AuthModule,

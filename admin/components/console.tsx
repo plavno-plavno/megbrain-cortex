@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, Cable, Database, LogOut, MonitorSmartphone, ShieldCheck, Users, Wrench } from "lucide-react";
+import { Bot, BrainCircuit, Cable, ChevronDown, Database, LogOut, MonitorSmartphone, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,8 @@ import { DatabasesSection } from "./sections/databases";
 
 // Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
 const BuilderMock = dynamic(() => import("./builder/mock").then((m) => m.BuilderMock), { ssr: false });
+// Настройки системы используют выпадающие списки конструктора — тоже грузятся по требованию.
+const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
 
 export interface Access {
   user: { id: string; email: string; name: string | null };
@@ -26,16 +28,62 @@ export interface Access {
 }
 export type Can = (permission: string) => boolean;
 
+interface Section {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  need: readonly string[];
+  /** Подменю: раскрывается в боковом меню, адрес — /{раздел}/{пункт}. */
+  children?: readonly { key: string; label: string; icon: LucideIcon }[];
+}
+
 /** Разделы и право, открывающее каждый (задача 11.3). Скрытие — удобство: каждую операцию проверяет cortex. */
 const SECTIONS = [
-  { key: "users", label: "Пользователи", icon: Users, need: ["admin:users:read"] },
-  { key: "devices", label: "Устройства", icon: MonitorSmartphone, need: ["admin:devices:read"] },
-  { key: "roles", label: "Роли", icon: ShieldCheck, need: ["admin:roles:list"] },
+  {
+    key: "users",
+    label: "Пользователи",
+    icon: Users,
+    need: ["admin:users:read"],
+  },
+  {
+    key: "devices",
+    label: "Устройства",
+    icon: MonitorSmartphone,
+    need: ["admin:devices:read"],
+  },
+  {
+    key: "roles",
+    label: "Роли",
+    icon: ShieldCheck,
+    need: ["admin:roles:list"],
+  },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
-  { key: "databases", label: "Базы данных", icon: Database, need: ["admin:connections:read"] },
-  { key: "connections", label: "MCP подключения", icon: Cable, need: ["admin:connections:read"] },
-  { key: "tools", label: "Инструменты", icon: Wrench, need: ["admin:tools:read"] },
-] as const;
+  {
+    key: "databases",
+    label: "Базы данных",
+    icon: Database,
+    need: ["admin:connections:read"],
+  },
+  {
+    key: "connections",
+    label: "MCP подключения",
+    icon: Cable,
+    need: ["admin:connections:read"],
+  },
+  {
+    key: "tools",
+    label: "Инструменты",
+    icon: Wrench,
+    need: ["admin:tools:read"],
+  },
+  {
+    key: "settings",
+    label: "Настройки системы",
+    icon: Settings,
+    need: ["admin:settings:read"],
+    children: [{ key: "llm", label: "Подключения LLM", icon: BrainCircuit }],
+  },
+] as const satisfies readonly Section[];
 type Key = (typeof SECTIONS)[number]["key"];
 
 const csrf = () => document.cookie.split("; ").find((c) => c.startsWith("mb_csrf="))?.slice(8) ?? "";
@@ -56,11 +104,14 @@ export function Console({ error }: { error?: string }) {
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, []);
-  const setScreen = (key: Key) => {
-    if (window.location.pathname !== `/${key}`) window.history.pushState(null, "", `/${key}`);
+  const setScreen = (key: Key, child?: string) => {
+    const path = child ? `/${key}/${child}` : `/${key}`;
+    if (window.location.pathname !== path) window.history.pushState(null, "", path);
     setScreenState(key);
-    setSub(null);
+    setSub(child ?? null);
   };
+  // Раскрытые группы меню; пока группу не сворачивали, раскрыта группа текущего раздела.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     try {
@@ -80,7 +131,10 @@ export function Console({ error }: { error?: string }) {
   const can: Can = (p) => access.permissions.includes(p);
   const visible = SECTIONS.filter((s) => s.need.some(can));
   const logout = async () => {
-    await fetch("/auth/logout", { method: "POST", headers: { "x-csrf-token": csrf() } });
+    await fetch("/auth/logout", {
+      method: "POST",
+      headers: { "x-csrf-token": csrf() },
+    });
     setAccess("anon");
   };
 
@@ -107,26 +161,76 @@ export function Console({ error }: { error?: string }) {
         </div>
         <p className="px-4 pb-3 text-xs text-muted-foreground">Консоль администратора</p>
         <nav className="relative px-2" data-testid="nav">
-          {visible.map(({ key, label, icon: Icon }) => (
-            <a
-              key={key}
-              href={`/${key}`}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                e.preventDefault();
-                setScreen(key);
-              }}
-              data-testid={`nav-${key}`}
-              aria-current={current.key === key ? "page" : undefined}
-              className={cn(
-                "roll relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors duration-500",
-                current.key === key ? "bg-accent text-white" : "text-foreground/60 hover:text-foreground",
-              )}
-            >
-              <Icon className={cn("h-4 w-4 transition-transform duration-500", current.key === key && "scale-110")} />
-              <RollingText text={label} />
-            </a>
-          ))}
+          {visible.map((sec) => {
+            const { key, label, icon: Icon } = sec;
+            const active = current.key === key;
+            const children = "children" in sec ? sec.children : undefined;
+            const plain = (e: React.MouseEvent) => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
+            if (children) {
+              const isOpen = expanded[key] ?? active;
+              return (
+                <div key={key} data-testid={`nav-group-${key}`}>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((x) => ({ ...x, [key]: !isOpen }))}
+                    data-testid={`nav-${key}`}
+                    aria-expanded={isOpen}
+                    className={cn("roll relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors duration-500", active ? "text-foreground" : "text-foreground/60 hover:text-foreground")}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <RollingText text={label} />
+                    <ChevronDown className={cn("ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform duration-500", isOpen && "rotate-180")} />
+                  </button>
+                  <div className={cn("grid transition-[grid-template-rows] duration-500 [transition-timing-function:var(--ease-snap)]", isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+                    <div className="overflow-hidden">
+                      {children.map((c) => {
+                        const on = active && (sub ?? children[0].key) === c.key;
+                        const CIcon = c.icon;
+                        return (
+                          <a
+                            key={c.key}
+                            href={`/${key}/${c.key}`}
+                            tabIndex={isOpen ? undefined : -1}
+                            onClick={(e) => {
+                              if (plain(e)) return;
+                              e.preventDefault();
+                              setScreen(key, c.key);
+                            }}
+                            data-testid={`nav-${key}-${c.key}`}
+                            aria-current={on ? "page" : undefined}
+                            className={cn(
+                              "roll relative mt-0.5 flex h-8 w-full items-center gap-3 rounded-lg pr-3 pl-10 text-left text-sm transition-colors duration-500",
+                              on ? "bg-accent text-white" : "text-foreground/60 hover:text-foreground",
+                            )}
+                          >
+                            <CIcon className="h-3.5 w-3.5" />
+                            <RollingText text={c.label} />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <a
+                key={key}
+                href={`/${key}`}
+                onClick={(e) => {
+                  if (plain(e)) return;
+                  e.preventDefault();
+                  setScreen(key);
+                }}
+                data-testid={`nav-${key}`}
+                aria-current={active ? "page" : undefined}
+                className={cn("roll relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors duration-500", active ? "bg-accent text-white" : "text-foreground/60 hover:text-foreground")}
+              >
+                <Icon className={cn("h-4 w-4 transition-transform duration-500", active && "scale-110")} />
+                <RollingText text={label} />
+              </a>
+            );
+          })}
         </nav>
         <div className="mt-auto border-t border-border px-4 py-3">
           <p className="truncate text-sm" data-testid="me">
@@ -136,12 +240,7 @@ export function Console({ error }: { error?: string }) {
             {access.user.email}
           </p>
           <p className="truncate text-xs text-muted-foreground">{access.roles.join(", ") || "без ролей"}</p>
-          <button
-            type="button"
-            onClick={() => void logout()}
-            data-testid="logout"
-            className="roll mt-2 inline-flex items-center gap-2 text-xs text-muted-foreground transition-colors duration-500 hover:text-foreground"
-          >
+          <button type="button" onClick={() => void logout()} data-testid="logout" className="roll mt-2 inline-flex items-center gap-2 text-xs text-muted-foreground transition-colors duration-500 hover:text-foreground">
             <LogOut className="h-3.5 w-3.5" /> <RollingText text="Выйти" />
           </button>
         </div>
@@ -155,6 +254,7 @@ export function Console({ error }: { error?: string }) {
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
+        {current.key === "settings" && (sub ?? "llm") === "llm" ? <LlmSettingsSection can={can} /> : null}
       </main>
     </div>
   );

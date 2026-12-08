@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createServer as httpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import request from 'supertest';
@@ -764,5 +765,78 @@ describe('группа 11: консоль администратора', () => {
     await expect(page.getByTestId('user-status').textContent()).resolves.toBe(
       'активен',
     );
+  });
+
+  describe('настройки системы: подключения LLM', () => {
+    it('меню раскрывается; подключение добавляется с проверкой и моделями, ключ не возвращается, удаляется', async () => {
+      const KEY = 'sk-ui-' + Math.random().toString(36).slice(2);
+      const provider = httpServer((q, r) =>
+        q.url === '/v1/models' && q.headers.authorization === `Bearer ${KEY}`
+          ? r.writeHead(200, { 'content-type': 'application/json' }).end(
+              JSON.stringify({
+                data: [{ id: 'qwen3-32b' }, { id: 'gemma-3-27b' }],
+              }),
+            )
+          : r.writeHead(401).end(),
+      );
+      await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
+      const port = (provider.address() as { port: number }).port;
+      const cid = slug('llm-ui');
+      try {
+        const { page } = await admin();
+        const seenKey: string[] = [];
+        page.on('response', async (r) => {
+          if (!r.url().includes('/api/admin/settings/llm')) return;
+          const body = await r.text().catch(() => '');
+          if (body.includes(KEY)) seenKey.push(r.url());
+        });
+        // Группа меню: подпункт виден только после раскрытия.
+        await page.getByTestId('nav-settings').click();
+        await page.getByTestId('nav-settings-llm').click();
+        await page.getByTestId('llm-settings').waitFor();
+        expect(page.url()).toMatch(/\/settings\/llm$/);
+        await page.getByTestId('llm-add').click();
+        await page.getByTestId('llm-kind').click();
+        await page.getByRole('option', { name: /OpenAI-совместимый/ }).click();
+        await page.getByTestId('llm-title').fill('Локальная модель');
+        await page.getByTestId('llm-id').fill(cid);
+        await page.getByTestId('llm-url').fill(`http://127.0.0.1:${port}/v1`);
+        await page.getByTestId('llm-probe').click();
+        await expect(
+          page.getByTestId('llm-probe-result').textContent(),
+        ).resolves.toContain('отклонил ключ');
+        await page.getByTestId('llm-key').fill(KEY);
+        await page.getByTestId('llm-probe').click();
+        await page
+          .getByTestId('llm-probe-result')
+          .filter({ hasText: 'моделей: 2' })
+          .waitFor();
+        await page.getByTestId('llm-model-gemma-3-27b').click();
+        await page.getByTestId('llm-save').click();
+        await page.getByTestId('llm-msg').waitFor();
+        const row = page.getByTestId('llm-row').filter({ hasText: cid });
+        await expect(row.textContent()).resolves.toContain('моделей: 1');
+        expect(vault.data.get(`megabrain/llm/${cid}`)).toEqual({
+          apiKey: KEY,
+        });
+        // Правка: поле ключа пустое, ключ сохранён.
+        await row.click();
+        await expect(page.getByTestId('llm-key').inputValue()).resolves.toBe(
+          '',
+        );
+        await page.getByTestId('llm-remove').click();
+        await page.getByTestId('confirm-ok').click();
+        await page
+          .getByTestId('llm-msg')
+          .filter({ hasText: 'удалено' })
+          .waitFor();
+        expect(await row.count()).toBe(0);
+        expect(vault.data.has(`megabrain/llm/${cid}`)).toBe(false);
+        expect(seenKey).toEqual([]);
+      } finally {
+        await ds().query(`DELETE FROM llm_connection WHERE id = $1`, [cid]);
+        await new Promise((r) => provider.close(r));
+      }
+    });
   });
 });
