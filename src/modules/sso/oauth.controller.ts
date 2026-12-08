@@ -5,10 +5,13 @@ import {
   HttpCode,
   Post,
   Query,
+  Req,
   Res,
   VERSION_NEUTRAL,
   Headers,
 } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
+import { DynamicClientsService } from './dynamic-clients.service';
 import { ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { readFile } from 'node:fs/promises';
@@ -18,6 +21,7 @@ import { loginPageHtml } from './login-page';
 import { pageT, pickLanguage } from './page-i18n';
 import {
   AuthorizeParams,
+  AuthorizeRedirect,
   AuthorizeRequestError,
   SsoService,
 } from './sso.service';
@@ -77,6 +81,24 @@ function requestError(e: Error, lang: string) {
     : `<p class="e">${esc(t('Не удалось начать вход. Начните заново в приложении.'))}</p><p>${esc(e.message)}</p>`;
 }
 
+/** Экран согласия MCP-клиента: кто просит доступ и что получит (cortex-mcp-server, «Согласие на доступ»). */
+function consentForm(
+  id: string,
+  lang: string,
+  c: { clientName: string; redirectUri: string },
+) {
+  const t = pageT(lang);
+  return (
+    `<p class="r" style="--d:1.2s"><span class="c">${esc(c.clientName)}</span> ${esc(t('получит право управлять cortex от вашего имени в пределах ваших прав.'))}</p>` +
+    `<p class="r u" style="--d:1.3s">${esc(t('Адрес возврата: {uri}', { uri: c.redirectUri }))}</p>` +
+    `<form class="r" style="--d:1.35s" method="post" action="/oauth/consent">` +
+    `<input type="hidden" name="request" value="${esc(id)}">` +
+    `<input type="hidden" name="lang" value="${esc(lang)}">` +
+    `<button type="submit" name="decision" value="allow">${t('Разрешить')}</button>` +
+    `<button class="s" type="submit" name="decision" value="deny">${t('Отклонить')}</button></form>`
+  );
+}
+
 /** Видео волны для надписи на странице входа. */
 const WAVE_FILE = join(__dirname, '..', '..', '..', 'assets', 'login-wave.mp4');
 let wave: Promise<Buffer> | undefined;
@@ -85,7 +107,10 @@ let wave: Promise<Buffer> | undefined;
 @ApiTags('OAuth')
 @Controller({ path: 'oauth', version: VERSION_NEUTRAL })
 export class OAuthController {
-  constructor(private readonly sso: SsoService) {}
+  constructor(
+    private readonly sso: SsoService,
+    private readonly clients: DynamicClientsService,
+  ) {}
 
   @Public()
   @Get('assets/login-wave.mp4')
@@ -108,8 +133,9 @@ export class OAuthController {
     const lang = pickLanguage(q.ui_locales, acceptLanguage);
     let pending;
     try {
-      pending = this.sso.validate(q);
+      pending = await this.sso.validate(q);
     } catch (e) {
+      if (e instanceof AuthorizeRedirect) return reply.redirect(e.url, 302);
       if (e instanceof AuthorizeRequestError)
         return page(reply, 400, requestError(e, lang), [], lang);
       throw e;
@@ -120,7 +146,7 @@ export class OAuthController {
         reply,
         200,
         loginForm(await this.sso.startLocal(pending), lang),
-        this.sso.formActionSources(),
+        this.sso.formActionSources(pending),
         lang,
       );
     }
@@ -164,6 +190,8 @@ export class OAuthController {
     @Headers('accept-language') acceptLanguage?: string,
   ) {
     const lang = pickLanguage(b.lang, acceptLanguage);
+    // CSP повторного показа формы и переадресации после неё: адрес возврата MCP-клиента берётся из запроса.
+    const pending = await this.sso.peekLocal(b.request ?? '');
     try {
       const url = await this.sso.localLogin(
         b.request ?? '',
@@ -175,7 +203,7 @@ export class OAuthController {
         reply,
         401,
         loginForm(b.request ?? '', lang, 'Неверный e-mail или пароль'),
-        this.sso.formActionSources(),
+        this.sso.formActionSources(pending ?? undefined),
         lang,
       );
     } catch (e) {
@@ -183,6 +211,61 @@ export class OAuthController {
         return page(reply, 400, requestError(e, lang), [], lang);
       throw e;
     }
+  }
+
+  @Public()
+  @Get('consent')
+  async consent(
+    @Query() q: { request?: string; lang?: string },
+    @Res() reply: FastifyReply,
+    @Headers('accept-language') acceptLanguage?: string,
+  ) {
+    const lang = pickLanguage(q.lang, acceptLanguage);
+    try {
+      const c = await this.sso.consentRequest(q.request ?? '');
+      return page(
+        reply,
+        200,
+        consentForm(q.request ?? '', lang, c),
+        this.sso.formActionSources({
+          redirectUri: c.redirectUri,
+          dynamic: true,
+        }),
+        lang,
+      );
+    } catch (e) {
+      if (e instanceof AuthorizeRequestError)
+        return page(reply, 400, requestError(e, lang), [], lang);
+      throw e;
+    }
+  }
+
+  @Public()
+  @Post('consent')
+  async decide(
+    @Body() b: { request?: string; decision?: string; lang?: string },
+    @Res() reply: FastifyReply,
+    @Headers('accept-language') acceptLanguage?: string,
+  ) {
+    const lang = pickLanguage(b.lang, acceptLanguage);
+    try {
+      return reply.redirect(
+        await this.sso.consentDecide(b.request ?? '', b.decision === 'allow'),
+        303,
+      );
+    } catch (e) {
+      if (e instanceof AuthorizeRequestError)
+        return page(reply, 400, requestError(e, lang), [], lang);
+      throw e;
+    }
+  }
+
+  /** Динамическая регистрация публичного клиента (RFC 7591) — для MCP-клиентов. */
+  @Public()
+  @Post('register')
+  @HttpCode(201)
+  register(@Body() body: unknown, @Req() req: FastifyRequest) {
+    return this.clients.register(body ?? {}, req.ip);
   }
 
   @Public()

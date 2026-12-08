@@ -15,6 +15,19 @@ import { b64url, OidcClient, pkceChallenge } from './oidc-client';
 import { OAuthStore } from './oauth-store';
 import { UserDisabledError, UserProvisioning } from './user-provisioning';
 import { ProvisioningService } from '@modules/provisioning/provisioning.service';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { AuditService } from '@modules/audit/audit.service';
+import { hasPermission } from '@utils/has-permission';
+import {
+  DynamicClientsService,
+  redirectMatches,
+} from './dynamic-clients.service';
+import { McpSettingsService } from './mcp-settings.service';
+import { MCP_CHANNEL, mcpResource, publicBase } from './mcp-resource';
+
+/** Право подключаться к cortex через MCP (cortex-mcp-server, «Право на доступ через MCP»). */
+export const MCP_USE_PERMISSION = 'admin:mcp:use';
 
 /** Ошибка OAuth в ответе `/oauth/token`: `error` по RFC 6749 и `code` для клиента. */
 export class OAuthError extends HttpException {
@@ -26,6 +39,13 @@ export class OAuthError extends HttpException {
 /** Ошибка запроса авторизации до проверки `redirect_uri`: переадресовать клиента нельзя. */
 export class AuthorizeRequestError extends Error {}
 
+/** Ошибка запроса после проверки `redirect_uri`: клиента переадресуют с `error` (например, `invalid_target`). */
+export class AuthorizeRedirect extends Error {
+  constructor(readonly url: string) {
+    super('authorize redirect');
+  }
+}
+
 export interface AuthorizeParams {
   response_type?: string;
   client_id?: string;
@@ -33,6 +53,8 @@ export interface AuthorizeParams {
   state?: string;
   code_challenge?: string;
   code_challenge_method?: string;
+  /** Ресурс (RFC 8707): для MCP-клиентов — адрес `/mcp`. */
+  resource?: string;
 }
 
 interface Pending {
@@ -42,6 +64,9 @@ interface Pending {
   codeChallenge: string;
   rpVerifier?: string;
   nonce?: string;
+  /** Динамически зарегистрированный MCP-клиент: нужно право и согласие, токен — только для `/mcp`. */
+  dynamic?: boolean;
+  clientName?: string;
 }
 
 interface IssuedCode {
@@ -49,7 +74,11 @@ interface IssuedCode {
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
+  dynamic?: boolean;
 }
+
+/** Ожидающее согласие: запрос входа и уже проверенный пользователь. */
+type PendingConsent = Pending & { userId: number };
 
 const PENDING_TTL = 600;
 const CODE_TTL = 60;
@@ -75,6 +104,10 @@ export class SsoService {
     private readonly users: UsersService,
     private readonly devices: DevicesService,
     private readonly jwt: JwtService,
+    private readonly dynamic: DynamicClientsService,
+    private readonly mcpSettings: McpSettingsService,
+    private readonly audit: AuditService,
+    @InjectDataSource() private readonly ds: DataSource,
   ) {}
 
   private get sso() {
@@ -90,10 +123,17 @@ export class SsoService {
   }
 
   /** Проверить запрос авторизации; ошибка до проверки `redirect_uri` — `AuthorizeRequestError`. */
-  validate(p: AuthorizeParams): Pending {
-    const client = this.client(p.client_id);
-    if (!client) throw new AuthorizeRequestError('unknown client_id');
-    if (!p.redirect_uri || !client.redirectUris.includes(p.redirect_uri)) {
+  async validate(p: AuthorizeParams): Promise<Pending> {
+    const fixed = this.client(p.client_id);
+    const dyn = fixed ? null : await this.dynamic.find(p.client_id);
+    if (!fixed && !dyn) throw new AuthorizeRequestError('unknown client_id');
+    if (dyn && !(await this.mcpSettings.enabled()))
+      throw new AuthorizeRequestError('MCP access is disabled');
+    const uri = p.redirect_uri;
+    const registered = fixed
+      ? !!uri && fixed.redirectUris.includes(uri)
+      : !!uri && dyn!.redirectUris.some((r) => redirectMatches(r, uri));
+    if (!uri || !registered) {
       throw new AuthorizeRequestError(
         'redirect_uri is not registered for the client',
       );
@@ -109,12 +149,23 @@ export class SsoService {
     }
     if (!p.state || p.state.length > 512)
       throw new AuthorizeRequestError('state is required');
-    return {
-      clientId: client.id,
-      redirectUri: p.redirect_uri,
+    const pending: Pending = {
+      clientId: fixed ? fixed.id : dyn!.id,
+      redirectUri: uri,
       state: p.state,
       codeChallenge: p.code_challenge,
+      ...(dyn ? { dynamic: true, clientName: dyn.name } : {}),
     };
+    // Ресурс: MCP-клиенту — только `/mcp` этого cortex (RFC 8707); встроенным клиентам параметр не нужен.
+    if (
+      dyn &&
+      p.resource !== undefined &&
+      p.resource.replace(/\/+$/, '') !== mcpResource(this.config)
+    )
+      throw new AuthorizeRedirect(
+        this.redirectWithError(pending, 'invalid_target', 'unknown resource'),
+      );
+    return pending;
   }
 
   /** Начать вход у провайдера: адрес, на который переадресовать браузер. */
@@ -132,8 +183,13 @@ export class SsoService {
   }
 
   /** Источники CSP `form-action` для адресов возврата клиентов: схема для `megabrain://`, адрес для http(s). */
-  formActionSources(): string[] {
+  formActionSources(pending?: {
+    redirectUri: string;
+    dynamic?: boolean;
+  }): string[] {
     const out = new Set<string>();
+    // Адрес возврата MCP-клиента известен только из запроса (порт петлевого адреса — любой).
+    if (pending?.dynamic) out.add(pending.redirectUri);
     for (const c of this.sso.clients) {
       for (const u of c.redirectUris) {
         const { protocol } = new URL(u);
@@ -141,6 +197,11 @@ export class SsoService {
       }
     }
     return [...out];
+  }
+
+  /** Запрос локальной формы без изъятия — для CSP повторного показа формы. */
+  peekLocal(id: string) {
+    return this.store.peek<Pending>('local', id);
   }
 
   /** Запомнить запрос для локальной формы; возвращает её идентификатор. */
@@ -251,7 +312,10 @@ export class SsoService {
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
       throw bad();
 
-    const user = await this.users.findOne({ id: issued.userId });
+    const user = await this.users.findOne({ id: issued.userId }, [
+      'roles',
+      'roles.permission',
+    ]);
     if (!user || user.status?.id !== StatusEnum.active) {
       throw new OAuthError(
         400,
@@ -260,6 +324,7 @@ export class SsoService {
         'user disabled',
       );
     }
+    if (issued.dynamic) return this.issueMcp(issued, user);
     const session = await this.sessions.create({ user });
     const t = await this.auth.getTokensData({ user, sessionId: session.id });
     return {
@@ -272,6 +337,46 @@ export class SsoService {
         tenant: this.config.getOrThrow('cortex', { infer: true }).tenant,
         email: user.email,
       },
+    };
+  }
+
+  /** Токен MCP-клиента: сессия с каналом `mcp`, аудитория — ресурс `/mcp`; вход пишется в журнал. */
+  private async issueMcp(
+    issued: IssuedCode,
+    user: NonNullable<Awaited<ReturnType<UsersService['findOne']>>>,
+  ) {
+    const client = await this.dynamic.find(issued.clientId);
+    if (!client || !hasPermission(user, MCP_USE_PERMISSION))
+      throw new OAuthError(
+        400,
+        'invalid_grant',
+        'mcp_not_allowed',
+        'MCP access is not allowed',
+      );
+    const session = await this.sessions.create({
+      user,
+      clientId: client.id,
+      channel: MCP_CHANNEL,
+      lastSeenAt: new Date(),
+    });
+    const t = await this.auth.getTokensData({
+      user,
+      sessionId: session.id,
+      audience: mcpResource(this.config),
+    });
+    await this.dynamic.touch(client.id);
+    await this.audit.record(this.ds.manager, {
+      actor: userRef(user.id),
+      action: 'mcp.client_login',
+      subjectType: 'oauth_client',
+      subjectId: client.id,
+      details: { client: client.name, session: session.id },
+    });
+    return {
+      access_token: t.token,
+      token_type: 'Bearer',
+      refresh_token: t.refreshToken,
+      expires_in: Math.round((t.tokenExpires - Date.now()) / 1000),
     };
   }
 
@@ -308,6 +413,18 @@ export class SsoService {
       }
       throw e;
     }
+    // Сессия MCP-клиента обновляется только им самим и пока клиент не отозван.
+    if (
+      r.session.channel === MCP_CHANNEL &&
+      (b.client_id !== r.session.clientId ||
+        !(await this.dynamic.find(r.session.clientId ?? undefined)))
+    )
+      throw new OAuthError(
+        401,
+        'invalid_grant',
+        'session_revoked',
+        'client revoked or does not match the session',
+      );
     const device = r.session.device;
     if (device) await this.devices.touch([device.id]);
     return {
@@ -326,12 +443,56 @@ export class SsoService {
   }
 
   private async redirectWithCode(p: Pending, userId: number): Promise<string> {
+    if (p.dynamic) {
+      const user = await this.users.findOne({ id: userId }, [
+        'roles',
+        'roles.permission',
+      ]);
+      if (!hasPermission(user ?? undefined, MCP_USE_PERMISSION))
+        return this.redirectWithError(p, 'access_denied', 'mcp_not_allowed');
+      if (!(await this.dynamic.hasConsent(p.clientId, userId))) {
+        const id = b64url(randomBytes(24));
+        await this.store.put('consent', id, { ...p, userId }, PENDING_TTL);
+        return `${publicBase(this.config)}/oauth/consent?request=${id}`;
+      }
+    }
+    return this.issueCode(p, userId);
+  }
+
+  /** Экран согласия: кто просит доступ (запрос не изымается). */
+  async consentRequest(id: string) {
+    const c = await this.store.peek<PendingConsent>('consent', id);
+    if (!c)
+      throw new AuthorizeRequestError(
+        'Запрос входа устарел или уже использован. Начните вход заново в приложении.',
+      );
+    return {
+      clientName: c.clientName ?? c.clientId,
+      redirectUri: c.redirectUri,
+    };
+  }
+
+  /** Решение на экране согласия: «Разрешить» — код и запомненное согласие, «Отклонить» — `access_denied`. */
+  async consentDecide(id: string, allow: boolean): Promise<string> {
+    const c = await this.store.take<PendingConsent>('consent', id);
+    if (!c)
+      throw new AuthorizeRequestError(
+        'Запрос входа устарел или уже использован. Начните вход заново в приложении.',
+      );
+    if (!allow)
+      return this.redirectWithError(c, 'access_denied', 'consent denied');
+    await this.dynamic.grantConsent(c.clientId, c.userId);
+    return this.issueCode(c, c.userId);
+  }
+
+  private async issueCode(p: Pending, userId: number): Promise<string> {
     const code = b64url(randomBytes(32));
     const issued: IssuedCode = {
       userId,
       clientId: p.clientId,
       redirectUri: p.redirectUri,
       codeChallenge: p.codeChallenge,
+      ...(p.dynamic ? { dynamic: true } : {}),
     };
     await this.store.put('code', code, issued, CODE_TTL);
     return withQuery(p.redirectUri, { code, state: p.state });

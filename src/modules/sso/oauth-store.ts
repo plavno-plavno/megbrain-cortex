@@ -23,6 +23,11 @@ export class OAuthStore {
     );
   }
 
+  async peek<T>(kind: string, key: string): Promise<T | null> {
+    const raw = await this.redis.get(`oauth:${kind}:${key}`);
+    return raw ? (JSON.parse(raw) as T) : null;
+  }
+
   async take<T>(kind: string, key: string): Promise<T | null> {
     const raw = await this.redis.getdel(`oauth:${kind}:${key}`);
     return raw ? (JSON.parse(raw) as T) : null;

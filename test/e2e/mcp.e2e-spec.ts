@@ -1,0 +1,638 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type Redis from 'ioredis';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { RoleEntity } from '../../src/modules/role/entities/role.entity';
+import { BuilderService } from '../../src/modules/agents/builder/builder.service';
+import {
+  MemoryBlobStore,
+  type BlobStore,
+} from '../../src/modules/agents/builder/blob-store';
+import {
+  createUser,
+  freePort,
+  login,
+  OPERATOR,
+  startApp,
+  TestApp,
+  unique,
+} from '../utils/app';
+import { localFormLogin, pkce, tokenRequest } from '../utils/oauth';
+import type { FastifyInstance } from 'fastify';
+import { TOOLS } from '../../src/modules/mcp/catalog';
+
+/** cortex-mcp-server: вход MCP-клиента, токен только для /mcp, инструменты с правами и аудитом, без секретов. */
+describe('cortex как MCP-сервер', () => {
+  let t: TestApp;
+  let base: string;
+  const ds = () => t.app.get(DataSource);
+  const REDIRECT = 'http://localhost:53122/callback';
+
+  beforeAll(async () => {
+    const port = await freePort();
+    base = `http://127.0.0.1:${port}`;
+    t = await startApp(
+      { CORTEX_PUBLIC_URL: base, CORTEX_MCP_ENABLED: 'true' },
+      port,
+    );
+    (t.app.get(BuilderService) as unknown as { blobs: BlobStore }).blobs =
+      new MemoryBlobStore();
+    await resetRegistrations();
+  });
+  /** Счётчик регистраций (не больше 20 в час с адреса) живёт в Redis между прогонами. */
+  const resetRegistrations = async () => {
+    const redis = t.app.get<Redis>('RedisClient');
+    const keys = await redis.keys('oauth:register:*');
+    if (keys.length) await redis.del(...keys);
+  };
+  afterAll(async () => {
+    await ds().query(`DELETE FROM system_setting WHERE key LIKE 'mcp.%'`);
+    await resetRegistrations();
+    await t.close();
+  });
+
+  const register = (body: Record<string, unknown>) =>
+    fetch(`${base}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+
+  const newClient = async (name = 'Claude Code') => {
+    const r = await register({ redirect_uris: [REDIRECT], client_name: name });
+    expect(r.status).toBe(201);
+    return r.body.client_id as string;
+  };
+
+  /** Вход MCP-клиента локальной формой; `consent` — решение на экране согласия, если он показан. */
+  const mcpLogin = async (
+    clientId: string,
+    who: { email: string; password: string },
+    o: {
+      consent?: 'allow' | 'deny';
+      redirect?: string;
+      resource?: string;
+    } = {},
+  ) => {
+    const { verifier, challenge } = pkce();
+    const redirect = o.redirect ?? REDIRECT;
+    const q = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: redirect,
+      state: 'st',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      resource: o.resource ?? `${base}/mcp`,
+    });
+    const first = await fetch(`${base}/oauth/authorize?${q}`, {
+      redirect: 'manual',
+    });
+    let loc = first.headers.get('location');
+    let consentShown = false;
+    if (!loc) {
+      const html = await first.text();
+      const id = /name="request" value="([^"]+)"/.exec(html)?.[1];
+      if (!id)
+        throw new Error(`no login form: ${first.status} ${html.slice(0, 300)}`);
+      const post = await fetch(`${base}/oauth/login`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ request: id, ...who }).toString(),
+      });
+      loc = post.headers.get('location') as string;
+      if (loc?.includes('/oauth/consent')) {
+        consentShown = true;
+        const page = await fetch(loc).then((r) => r.text());
+        expect(page).toContain('получит право управлять cortex');
+        const cid = /name="request" value="([^"]+)"/.exec(page)?.[1] as string;
+        const decide = await fetch(`${base}/oauth/consent`, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            request: cid,
+            decision: o.consent ?? 'allow',
+          }).toString(),
+        });
+        loc = decide.headers.get('location') as string;
+      }
+    }
+    const back = new URL(loc).searchParams;
+    const code = back.get('code');
+    const tokens = code
+      ? await tokenRequest(
+          t,
+          {
+            grant_type: 'authorization_code',
+            code,
+            code_verifier: verifier,
+            redirect_uri: redirect,
+            client_id: clientId,
+          },
+          true,
+        )
+      : null;
+    return { back, tokens, consentShown };
+  };
+
+  const operator = () => ({
+    email: OPERATOR.email(),
+    password: OPERATOR.password(),
+  });
+
+  const connect = async (token: string) => {
+    const c = new Client({ name: 'e2e', version: '1' });
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${token}` } },
+      }),
+    );
+    return c;
+  };
+
+  /** Роль с заданными правами консоли (через admin API оператора). */
+  const roleWith = async (consolePerms: string[]) => {
+    const role = await ds()
+      .getRepository(RoleEntity)
+      .save({ name: unique('mcp-r'), description: 'MCP e2e' });
+    const op = await login(t, OPERATOR.email(), OPERATOR.password());
+    await request(t.url)
+      .put(`/api/v1/admin/roles/${role.id}/access`)
+      .auth(op.token, { type: 'bearer' })
+      .send({ grants: [], console: consolePerms })
+      .expect(200);
+    return ds().getRepository(RoleEntity).findOneByOrFail({ id: role.id });
+  };
+
+  let opToken: string;
+  let opClient: string;
+  beforeAll(async () => {
+    opClient = await newClient();
+    const r = await mcpLogin(opClient, operator());
+    expect(r.tokens?.status).toBe(200);
+    opToken = r.tokens!.body.access_token;
+  });
+
+  describe('метаданные и регистрация', () => {
+    it('Метаданные ресурса', async () => {
+      const r = await fetch(`${base}/.well-known/oauth-protected-resource`);
+      expect(await r.json()).toMatchObject({
+        resource: `${base}/mcp`,
+        authorization_servers: [base],
+      });
+    });
+
+    it('Метаданные сервера авторизации', async () => {
+      const r = await fetch(`${base}/.well-known/oauth-authorization-server`);
+      expect(await r.json()).toMatchObject({
+        authorization_endpoint: `${base}/oauth/authorize`,
+        token_endpoint: `${base}/oauth/token`,
+        registration_endpoint: `${base}/oauth/register`,
+        code_challenge_methods_supported: ['S256'],
+        token_endpoint_auth_methods_supported: ['none'],
+      });
+    });
+
+    it('Регистрация Claude Code', async () => {
+      const r = await register({
+        redirect_uris: [REDIRECT],
+        client_name: 'Claude Code',
+      });
+      expect(r.status).toBe(201);
+      expect(r.body).toMatchObject({
+        token_endpoint_auth_method: 'none',
+        client_name: 'Claude Code',
+      });
+      expect(r.body.client_id).toMatch(/^mcp-/);
+    });
+
+    it('Чужой адрес возврата', async () => {
+      const r = await register({ redirect_uris: ['https://evil.example/cb'] });
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe('invalid_redirect_uri');
+    });
+
+    it('Конфиденциальный клиент', async () => {
+      const r = await register({
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: 'client_secret_basic',
+      });
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe('invalid_client_metadata');
+    });
+
+    it('Петлевой адрес с другим портом', async () => {
+      const r = await mcpLogin(opClient, operator(), {
+        redirect: 'http://localhost:60001/callback',
+      });
+      expect(r.tokens?.status).toBe(200);
+    });
+  });
+
+  describe('вход, согласие, права, аудитория', () => {
+    it('Согласие дано, отказ и запомненное согласие', async () => {
+      const role = await roleWith(['admin:mcp:use', 'admin:agents:read']);
+      const u = await createUser(t, { roles: [role] });
+      const client = await newClient('Claude Desktop');
+      const denied = await mcpLogin(client, u, { consent: 'deny' });
+      expect(denied.consentShown).toBe(true);
+      expect(denied.back.get('error')).toBe('access_denied');
+      expect(denied.back.get('code')).toBeNull();
+      const ok = await mcpLogin(client, u, { consent: 'allow' });
+      expect(ok.consentShown).toBe(true);
+      expect(ok.tokens?.status).toBe(200);
+      const [c] = await ds().query(
+        `SELECT 1 FROM oauth_consent WHERE "clientId" = $1 AND "userId" = $2`,
+        [client, u.user.id],
+      );
+      expect(c).toBeTruthy();
+      const again = await mcpLogin(client, u);
+      expect(again.consentShown).toBe(false);
+      expect(again.tokens?.status).toBe(200);
+    });
+
+    it('Встроенные клиенты без согласия', async () => {
+      const r = await localFormLogin(t, OPERATOR.email(), OPERATOR.password());
+      expect(r.tokens?.status).toBe(200);
+    });
+
+    it('Нет права', async () => {
+      const role = await roleWith(['admin:agents:read']);
+      const u = await createUser(t, { roles: [role] });
+      const r = await mcpLogin(await newClient(), u);
+      expect(r.back.get('error')).toBe('access_denied');
+      expect(r.back.get('error_description')).toBe('mcp_not_allowed');
+    });
+
+    it('Право отозвано', async () => {
+      const role = await roleWith(['admin:mcp:use', 'admin:agents:read']);
+      const u = await createUser(t, { roles: [role] });
+      const r = await mcpLogin(await newClient(), u);
+      const token = r.tokens!.body.access_token;
+      const op = await login(t, OPERATOR.email(), OPERATOR.password());
+      await request(t.url)
+        .put(`/api/v1/admin/roles/${role.id}/access`)
+        .auth(op.token, { type: 'bearer' })
+        .send({ grants: [], console: ['admin:agents:read'] })
+        .expect(200);
+      const res = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('mcp_not_allowed');
+    });
+
+    it('Запрос без токена', async () => {
+      const res = await fetch(`${base}/mcp`, { method: 'POST', body: '{}' });
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toBe(
+        `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"`,
+      );
+    });
+
+    it('Токен MCP в admin API', async () => {
+      await request(t.url)
+        .get('/api/v1/admin/agents/x/builder')
+        .auth(opToken, { type: 'bearer' })
+        .expect(401);
+    });
+
+    it('Токен консоли на /mcp', async () => {
+      const desk = await localFormLogin(
+        t,
+        OPERATOR.email(),
+        OPERATOR.password(),
+      );
+      const res = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${desk.tokens!.body.access_token}`,
+        },
+        body: '{}',
+      });
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toContain(
+        'resource_metadata',
+      );
+    });
+
+    it('Чужой ресурс', async () => {
+      const r = await mcpLogin(opClient, operator(), {
+        resource: 'https://other.example/mcp',
+      });
+      expect(r.back.get('error')).toBe('invalid_target');
+      expect(r.tokens).toBeNull();
+    });
+
+    it('обновление токена сохраняет аудиторию MCP', async () => {
+      const r = await mcpLogin(opClient, operator());
+      const ref = await tokenRequest(
+        t,
+        {
+          grant_type: 'refresh_token',
+          refresh_token: r.tokens!.body.refresh_token,
+          client_id: opClient,
+        },
+        true,
+      );
+      expect(ref.status).toBe(200);
+      const c = await connect(ref.body.access_token);
+      expect((await c.listTools()).tools.length).toBeGreaterThan(0);
+      await c.close();
+    });
+  });
+
+  describe('инструменты', () => {
+    it('каталог: каждый маршрут существует, каждое право — в каталоге прав', async () => {
+      const f = t.app.getHttpAdapter().getInstance() as FastifyInstance;
+      const perms = new Set(
+        (
+          (await ds().query(`SELECT description FROM permission`)) as {
+            description: string;
+          }[]
+        ).map((p) => p.description),
+      );
+      for (const d of TOOLS) {
+        for (const r of d.routes) {
+          const [method, path] = r.split(' ');
+          expect({
+            tool: d.name,
+            route: r,
+            exists: f.hasRoute({
+              method: method as 'GET',
+              url: `/api/v1${path}`,
+            }),
+          }).toMatchObject({ exists: true });
+        }
+        if (d.permission)
+          expect([d.name, perms.has(d.permission)]).toEqual([d.name, true]);
+        if (d.destructive) expect(d.readOnly).toBe(false);
+      }
+      expect(perms.has('admin:mcp:use')).toBe(true);
+    });
+
+    it('Инициализация с токеном и состав каталога', async () => {
+      const c = await connect(opToken);
+      expect(c.getServerVersion()?.name).toBe('megabrain-cortex');
+      expect(c.getServerCapabilities()?.tools).toBeDefined();
+      const { tools } = await c.listTools();
+      const names = tools.map((x) => x.name);
+      for (const n of [
+        'whoami',
+        'agents_list',
+        'agent_draft_update',
+        'agent_publish',
+        'role_access_set',
+        'users_list',
+        'devices_list',
+        'connections_list',
+        'databases_list',
+        'tools_list',
+        'llm_connections_list',
+        'audit_search',
+      ])
+        expect(names).toContain(n);
+      for (const x of tools) {
+        expect(x.inputSchema.type).toBe('object');
+        expect(x.annotations).toBeDefined();
+      }
+      const pub = tools.find((x) => x.name === 'agent_publish')!;
+      expect(pub.annotations).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+      });
+      expect(
+        tools.find((x) => x.name === 'agents_list')!.annotations?.readOnlyHint,
+      ).toBe(true);
+      await c.close();
+    });
+
+    it('Только чтение агентов и вызов без права', async () => {
+      const role = await roleWith(['admin:mcp:use', 'admin:agents:read']);
+      const u = await createUser(t, { roles: [role] });
+      const r = await mcpLogin(await newClient(), u);
+      const c = await connect(r.tokens!.body.access_token);
+      const names = (await c.listTools()).tools.map((x) => x.name);
+      expect(names).toContain('agents_list');
+      expect(names).not.toContain('agent_draft_update');
+      expect(names).not.toContain('agent_publish');
+      const res = await c.callTool({
+        name: 'agent_draft_update',
+        arguments: { agentId: 'x', revision: 1 },
+      });
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({ code: 'forbidden' });
+      await c.close();
+    });
+
+    it('Правка инструкций, конфликт ревизий, ошибка проверки и аудит канала', async () => {
+      const c = await connect(opToken);
+      const id = unique('mcp-ag')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-');
+      const created = await c.callTool({
+        name: 'agent_create',
+        arguments: { title: 'Агент из Claude', id },
+      });
+      expect(created.isError).toBe(false);
+      const d = (
+        await c.callTool({
+          name: 'agent_draft_get',
+          arguments: { agentId: id },
+        })
+      ).structuredContent as { revision: number };
+      const upd = await c.callTool({
+        name: 'agent_draft_update',
+        arguments: {
+          agentId: id,
+          revision: d.revision,
+          texts: { instructions: 'Отвечай кратко.' },
+          meta: { description: 'Создан через MCP' },
+        },
+      });
+      expect(upd.isError).toBe(false);
+      const after = upd.structuredContent as { revision: number };
+      expect(after.revision).toBe(d.revision + 1);
+      const [row] = await ds().query(
+        `SELECT texts, meta FROM agent_draft WHERE "agentId" = $1`,
+        [id],
+      );
+      expect(row.texts.instructions).toBe('Отвечай кратко.');
+      expect(row.meta.description).toBe('Создан через MCP');
+      // Конфликт ревизий.
+      const stale = await c.callTool({
+        name: 'agent_draft_update',
+        arguments: { agentId: id, revision: d.revision, meta: { title: 'x' } },
+      });
+      expect(stale.isError).toBe(true);
+      expect(stale.structuredContent).toMatchObject({ code: 'draft_conflict' });
+      // Публикация черновика с ошибками проверки — тот же код, что у admin API.
+      await c.callTool({
+        name: 'agent_draft_update',
+        arguments: {
+          agentId: id,
+          revision: after.revision,
+          spec: { tools: [{ ref: 'registry:no.such.tool@1' }] },
+        },
+      });
+      const pub = await c.callTool({
+        name: 'agent_publish',
+        arguments: { agentId: id, note: 'из MCP' },
+      });
+      expect(pub.isError).toBe(true);
+      expect((pub.structuredContent as { code: string }).code).toBe(
+        'invalid_draft',
+      );
+      // Аудит: действие пользователя с пометкой канала и клиента.
+      const [a] = await ds().query(
+        `SELECT actor, details FROM audit_record WHERE "subjectId" = $1 AND action = 'agent.created_in_builder' ORDER BY id DESC LIMIT 1`,
+        [id],
+      );
+      expect(a?.details).toMatchObject({ via: 'mcp', client: 'Claude Code' });
+      await c.close();
+    });
+
+    it('Чтение не засоряет журнал', async () => {
+      const c = await connect(opToken);
+      const [{ n: before }] = await ds().query(
+        `SELECT count(*)::int AS n FROM audit_record`,
+      );
+      await c.callTool({ name: 'whoami', arguments: {} });
+      await c.callTool({ name: 'agents_list', arguments: {} });
+      await c.callTool({ name: 'roles_list', arguments: {} });
+      const [{ n: after }] = await ds().query(
+        `SELECT count(*)::int AS n FROM audit_record`,
+      );
+      expect(after).toBe(before);
+      await c.close();
+    });
+
+    it('Правка роли через MCP', async () => {
+      const role = await roleWith([]);
+      const c = await connect(opToken);
+      const r = await c.callTool({
+        name: 'role_access_set',
+        arguments: {
+          roleId: role.id,
+          grants: [],
+          console: ['admin:agents:read'],
+        },
+      });
+      expect(r.isError).toBe(false);
+      const rows = await ds().query(
+        `SELECT details FROM audit_record WHERE "subjectType" = 'role' AND "subjectId" = $1 ORDER BY id DESC LIMIT 1`,
+        [String(role.id)],
+      );
+      expect(rows[0]?.details).toMatchObject({
+        via: 'mcp',
+        client: 'Claude Code',
+      });
+      await c.close();
+    });
+
+    it('Подключение LLM и попытка передать ключ', async () => {
+      const c = await connect(opToken);
+      const list = await c.callTool({
+        name: 'llm_connections_list',
+        arguments: {},
+      });
+      expect(JSON.stringify(list.structuredContent)).not.toMatch(
+        /apiKey|"token"|password/i,
+      );
+      const bad = await c.callTool({
+        name: 'llm_connection_update',
+        arguments: {
+          connectionId: 'x',
+          changes: { apiKey: 'sk-should-not-pass' },
+        },
+      });
+      expect(bad.isError).toBe(true);
+      expect(bad.structuredContent).toMatchObject({
+        code: 'secret_via_console',
+      });
+      expect((bad.structuredContent as { console: string }).console).toContain(
+        '/settings/llm/x',
+      );
+      const [{ n }] = await ds().query(
+        `SELECT count(*)::int AS n FROM audit_record WHERE details::text LIKE '%sk-should-not-pass%'`,
+      );
+      expect(n).toBe(0);
+      await c.close();
+    });
+  });
+
+  describe('управление доступом в консоли', () => {
+    it('Команда подключения, отзыв сессии и выключение сервера', async () => {
+      const op = await login(t, OPERATOR.email(), OPERATOR.password());
+      const s = await request(t.url)
+        .get('/api/v1/admin/settings/mcp')
+        .auth(op.token, { type: 'bearer' })
+        .expect(200);
+      expect(s.body.command).toBe(
+        `claude mcp add --transport http megabrain-cortex ${base}/mcp`,
+      );
+      const client = await newClient('Revoke me');
+      const r = await mcpLogin(client, operator());
+      const listed = await request(t.url)
+        .get('/api/v1/admin/settings/mcp')
+        .auth(op.token, { type: 'bearer' })
+        .expect(200);
+      const sess = listed.body.clients.find(
+        (x: { id: string }) => x.id === client,
+      ).sessions[0];
+      expect(sess.user.email).toBe(OPERATOR.email());
+      await request(t.url)
+        .delete(`/api/v1/admin/settings/mcp/sessions/${sess.id}`)
+        .auth(op.token, { type: 'bearer' })
+        .expect(200);
+      const gone = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${r.tokens!.body.access_token}` },
+        body: '{}',
+      });
+      expect(gone.status).toBe(401);
+      const ref = await tokenRequest(
+        t,
+        {
+          grant_type: 'refresh_token',
+          refresh_token: r.tokens!.body.refresh_token,
+          client_id: client,
+        },
+        true,
+      );
+      expect(ref.status).toBe(401);
+      // Выключение сервера.
+      await request(t.url)
+        .put('/api/v1/admin/settings/mcp')
+        .auth(op.token, { type: 'bearer' })
+        .send({ enabled: false })
+        .expect(200);
+      try {
+        const off = await fetch(`${base}/mcp`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${opToken}` },
+          body: '{}',
+        });
+        expect(off.status).toBe(503);
+        expect((await off.json()).error).toBe('mcp_disabled');
+        const reg = await register({ redirect_uris: [REDIRECT] });
+        expect(reg.status).toBe(403);
+      } finally {
+        await request(t.url)
+          .put('/api/v1/admin/settings/mcp')
+          .auth(op.token, { type: 'bearer' })
+          .send({ enabled: true })
+          .expect(200);
+      }
+    });
+  });
+});

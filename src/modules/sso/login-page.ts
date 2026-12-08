@@ -70,6 +70,8 @@ const CSS =
   `background:var(--fg);color:var(--bg);font:inherit;font-size:15px;font-weight:500;cursor:pointer;transition:color .5s var(--ease),border-color .5s var(--ease)}` +
   `button::before{content:"";position:absolute;left:50%;top:50%;width:160%;aspect-ratio:1;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%) scale(0);transition:transform .5s var(--ease);z-index:-1}` +
   `button:hover::before,button:focus-visible::before{transform:translate(-50%,-50%) scale(1)}button:hover,button:focus-visible{color:#fff;border-color:var(--accent)}` +
+  // Второстепенная кнопка (экран согласия: «Отклонить»).
+  `button.s{background:transparent;color:var(--fg)}.c{color:var(--fg);font-weight:500}.u{word-break:break-all}` +
   `@keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}` +
   `.e{color:var(--err);animation:shake .5s cubic-bezier(.36,.07,.19,.97) both}` +
   // Переключатель темы в углу.

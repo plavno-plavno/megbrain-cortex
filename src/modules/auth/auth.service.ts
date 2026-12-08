@@ -7,6 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import ms from 'ms';
+import { MCP_CHANNEL, mcpResource } from '@modules/sso/mcp-resource';
 import { JwtService } from '@nestjs/jwt';
 import { User } from '@usersModule/entities/user.entity';
 import bcrypt from 'bcryptjs';
@@ -453,6 +454,11 @@ export class AuthService {
       isTwoFAAuthenticated: session.isTwoFAAuthenticated,
       deviceId: device?.deviceId,
       deviceRevokedAt: device?.revokedAt,
+      // Сессия MCP-клиента продлевается токеном той же аудитории (cortex-mcp-server).
+      audience:
+        session.channel === MCP_CHANNEL
+          ? mcpResource(this.configService)
+          : undefined,
     });
     return { ...tokens, session };
   }
@@ -484,6 +490,7 @@ export class AuthService {
     isTwoFAAuthenticated?: boolean;
     deviceId?: string | null;
     deviceRevokedAt?: Date | null;
+    audience?: string;
   }): Promise<{ token: string; refreshToken: string; tokenExpires: number }> {
     const [{ token, tokenExpires }, refreshToken] = await Promise.all([
       this.sessionTokens.issue({
@@ -492,6 +499,7 @@ export class AuthService {
         deviceId: data.deviceId,
         twofa: data.isTwoFAAuthenticated,
         revokedAt: data.deviceRevokedAt,
+        audience: data.audience,
       }),
       // Токен обновления остаётся внутренним токеном cortex (HS256): его проверяет только cortex.
       this.jwtService.signAsync(

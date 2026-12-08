@@ -165,6 +165,10 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/console/role-access.controller').then(
             (m) => m.RoleAccessController,
           ),
+        () =>
+          import('../modules/mcp/mcp-admin.controller').then(
+            (m) => m.McpAdminController,
+          ),
       ];
 
       // Load all controllers in parallel

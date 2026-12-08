@@ -20,7 +20,9 @@ export function configureApp(app: NestFastifyApplication): Promise<void> {
   // Адреса стандартов (JWKS, OIDC) и внутренний API живут вне префикса пользовательского API.
   app.setGlobalPrefix(
     configService.getOrThrow('app.apiPrefix', { infer: true }),
-    { exclude: ['/', '.well-known/(.*)', 'oauth/(.*)', 'internal/(.*)'] },
+    {
+      exclude: ['/', '.well-known/(.*)', 'oauth/(.*)', 'internal/(.*)', 'mcp'],
+    },
   );
   app.enableVersioning({ type: VersioningType.URI });
   app.useGlobalPipes(new ValidationPipe(validationOptions));

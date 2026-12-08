@@ -37,19 +37,23 @@ export class SessionTokenService {
      * немедленное восстановление»).
      */
     revokedAt?: Date | null;
+    /** Аудитория: по умолчанию — сессионный токен; для MCP-клиента — адрес `/mcp`. */
+    audience?: string;
+    /** Срок жизни вместо настройки (внутренний токен ретрансляции MCP — 60 с). */
+    ttlSec?: number;
   }): Promise<{ token: string; tokenExpires: number }> {
     const c = this.config.getOrThrow('cortex', { infer: true });
     const nowSec = Math.floor(Date.now() / 1000);
     const iat = input.revokedAt
       ? Math.max(nowSec, Math.floor(input.revokedAt.getTime() / 1000) + 1)
       : nowSec;
-    const exp = iat + c.sessionTokenTtlSec;
-    const claims: CortexSessionClaims = {
+    const exp = iat + (input.ttlSec ?? c.sessionTokenTtlSec);
+    const claims: Omit<CortexSessionClaims, 'aud'> & { aud: string } = {
       iss: c.issuer,
       iat,
       exp,
       jti: randomUUID(),
-      aud: SESSION_TOKEN_AUDIENCE,
+      aud: input.audience ?? SESSION_TOKEN_AUDIENCE,
       sub: userRef(input.user.id),
       tenant: c.tenant,
       roles: (input.user.roles ?? []).map((r) => r.name).sort(),

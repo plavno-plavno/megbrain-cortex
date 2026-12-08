@@ -1,4 +1,9 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AuditModule } from '@modules/audit/audit.module';
+import { DynamicClientsService } from './dynamic-clients.service';
+import { McpSettingsService } from './mcp-settings.service';
+import { OAuthClientEntity, OAuthConsentEntity } from './oauth-client.entity';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthModule } from '@modules/auth/auth.module';
 import { UsersModule } from '@modules/users/users.module';
@@ -19,9 +24,18 @@ import { ProvisioningModule } from '@modules/provisioning/provisioning.module';
     DevicesModule,
     ProvisioningModule,
     JwtModule.register({}),
+    AuditModule,
+    TypeOrmModule.forFeature([OAuthClientEntity, OAuthConsentEntity]),
   ],
   controllers: [OAuthController],
-  providers: [SsoService, OidcClient, OAuthStore, UserProvisioning],
-  exports: [OAuthStore],
+  providers: [
+    SsoService,
+    OidcClient,
+    OAuthStore,
+    UserProvisioning,
+    DynamicClientsService,
+    McpSettingsService,
+  ],
+  exports: [OAuthStore, DynamicClientsService, McpSettingsService],
 })
 export class SsoModule {}

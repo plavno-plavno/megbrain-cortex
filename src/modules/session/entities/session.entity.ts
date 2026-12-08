@@ -32,6 +32,18 @@ export class Session extends EntityHelper {
   @Index()
   device?: Device | null;
 
+  /** OAuth-клиент, получивший сессию; задан для сессий MCP-клиентов (cortex-mcp-server). */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  clientId?: string | null;
+
+  /** Канал сессии: `mcp` — токен действует только на `/mcp`; пусто — обычная сессия. */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  channel?: string | null;
+
+  /** Последнее обращение (обновляется для сессий MCP не чаще раза в минуту). */
+  @Column({ type: 'timestamptz', nullable: true })
+  lastSeenAt?: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

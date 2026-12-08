@@ -1,3 +1,4 @@
+import { McpModule } from '@modules/mcp/mcp.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import JwtTwoFactorGuard from '@utils/guards/common/jwt-two-factor.guard';
@@ -53,6 +54,7 @@ import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
 /** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
 export const ModulesRunning = [
+  McpModule,
   UtilServices,
   RedisModule,
   UsersModule,

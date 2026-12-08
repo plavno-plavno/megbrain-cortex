@@ -1,3 +1,4 @@
+import { auditChannel } from './audit-channel';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
@@ -24,7 +25,11 @@ export class AuditService {
       subjectType: e.subjectType,
       subjectId: e.subjectId,
       reason: e.reason ?? null,
-      details: (e.details ?? {}) as never,
+      // Действие через MCP помечается каналом и именем клиента.
+      details: {
+        ...(e.details ?? {}),
+        ...(auditChannel.getStore() ?? {}),
+      } as never,
     });
   }
 
