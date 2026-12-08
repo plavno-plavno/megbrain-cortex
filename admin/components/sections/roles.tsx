@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, ChevronRight, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ChevronRight, Plus, ShieldCheck } from "lucide-react";
+import { RoleAccessEditor } from "@/components/role-access";
 import { api, ApiError } from "@/lib/api";
 import { useList } from "@/lib/use-list";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Area, Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
+import { Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 
 export interface RoleRow {
@@ -18,6 +19,7 @@ export interface RoleRow {
   uploadFileTypes: string[];
   limits: { maxSteps: number; maxTokens: number; maxRunSeconds: number };
   grants: string[];
+  console: string[];
   users: number;
 }
 
@@ -33,11 +35,34 @@ export function grantError(g: string): string | null {
 
 export function RolesSection({ can }: { can: Can }) {
   const [open, setOpen] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
   const list = useList<RoleRow>("/admin/roles", { limit: 200 });
   const role = list.page?.data.find((r) => r.id === open);
+  if (creating)
+    return (
+      <CreateRole
+        onBack={() => setCreating(false)}
+        onCreated={async (id) => {
+          await list.reload();
+          setCreating(false);
+          setOpen(id);
+        }}
+      />
+    );
   if (role) return <RoleCard role={role} can={can} onBack={() => setOpen(null)} onSaved={list.reload} />;
   return (
-    <Page testId="roles" title="Роли" lead="Права ролей и политика устройств их сотрудников.">
+    <Page
+      testId="roles"
+      title="Роли"
+      lead="Права ролей и политика устройств их сотрудников."
+      actions={
+        can("admin:roles:create") ? (
+          <Button onClick={() => setCreating(true)} data-testid="role-create-open">
+            <Plus className="h-4 w-4" /> Роль
+          </Button>
+        ) : null
+      }
+    >
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
       <List testId="roles-list">
         {(list.page?.data ?? []).map((r) => (
@@ -59,29 +84,11 @@ export function RolesSection({ can }: { can: Can }) {
 }
 
 function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onBack: () => void; onSaved: () => Promise<void> }) {
-  const [grants, setGrants] = useState(role.grants.join("\n"));
-  const [grantErr, setGrantErr] = useState<string | null>(null);
   const [policy, setPolicy] = useState({ allowRoots: role.allowRoots, allowWrite: role.allowWrite, types: role.uploadFileTypes.join(", ") });
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const canGrants = can("admin:roles:write");
   const canPolicy = can("admin:roles:update");
 
-  const saveGrants = async () => {
-    const list = grants.split("\n").map((s) => s.trim()).filter(Boolean);
-    const bad = list.map(grantError).find(Boolean);
-    setMsg(null);
-    if (bad) return setGrantErr(bad);
-    setGrantErr(null);
-    try {
-      const r = await api<{ permissions: string[] }>(`/roles/${role.id}/grants`, { method: "PUT", body: { permissions: list } });
-      setGrants(r.permissions.join("\n"));
-      await onSaved();
-      setMsg({ tone: "ok", text: "Права сохранены. Идущие запуски получат их при следующем продлении." });
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "invalid_permission") setGrantErr(e.message);
-      else setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Права не сохранены" });
-    }
-  };
   const savePolicy = async () => {
     setMsg(null);
     const uploadFileTypes = policy.types.split(/[\s,]+/).map((s) => s.replace(/^\./, "").toLowerCase()).filter(Boolean);
@@ -141,25 +148,53 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
         </div>
       </Card>
       <Card title="Права" testId="role-grants">
-        <p className="mb-3 text-xs text-muted-foreground">По одному в строке: tool:use:…, connection:use:…, agent:run:…, agent:publish:…</p>
-        <Area value={grants} onChange={setGrants} testId="grants" rows={8} mono invalid={!!grantErr} />
-        {grantErr ? (
-          <p className="mt-2 text-xs text-destructive" data-testid="grants-error">
-            {grantErr}
-          </p>
-        ) : null}
-        {canGrants ? (
-          <div className="mt-3 flex justify-end">
-            <Button onClick={() => void saveGrants()} data-testid="grants-save">
-              Сохранить права
-            </Button>
-          </div>
-        ) : null}
+        <RoleAccessEditor roleId={role.id} roleName={role.name} initial={{ grants: role.grants, console: role.console }} canEdit={canGrants} onSaved={onSaved} />
       </Card>
       <Card title="Лимиты запусков">
         <p className="text-sm text-muted-foreground">
           шагов {role.limits.maxSteps} · токенов {role.limits.maxTokens.toLocaleString("ru-RU")} · до {Math.round(role.limits.maxRunSeconds / 60)} мин
         </p>
+      </Card>
+    </Page>
+  );
+}
+
+/** Новая роль: имя (латиница) и описание; права и политика — в карточке роли после создания. */
+function CreateRole({ onBack, onCreated }: { onBack: () => void; onCreated: (id: number) => Promise<void> }) {
+  const [f, setF] = useState({ name: "", description: "" });
+  const [msg, setMsg] = useState<string | null>(null);
+  const valid = /^[a-z][a-z0-9_-]{1,99}$/.test(f.name.trim());
+  const save = async () => {
+    setMsg(null);
+    try {
+      const r = await api<{ id: number }>("/roles", { method: "POST", body: { name: f.name.trim(), description: f.description.trim() || f.name.trim() } });
+      await onCreated(r.id);
+    } catch (e) {
+      setMsg(e instanceof ApiError ? (/taken/i.test(e.message) ? "Роль с таким именем уже есть." : e.message) : "Роль не создана");
+    }
+  };
+  return (
+    <Page
+      testId="role-create"
+      title="Новая роль"
+      lead="После создания откроется карточка роли: там права по категориям и политика устройства."
+      actions={
+        <Button variant="ghost" onClick={onBack} data-testid="back">
+          <ArrowLeft className="h-4 w-4" /> К списку
+        </Button>
+      }
+    >
+      {msg ? <Notice tone="bad" testId="role-create-msg">{msg}</Notice> : null}
+      <Card>
+        <div className="space-y-4">
+          <Field label="Имя (латиница, например sales-manager)" value={f.name} onChange={(name) => setF({ ...f, name })} testId="role-name" invalid={f.name !== "" && !valid ? "Латиница, цифры, - и _; начинается с буквы" : null} />
+          <Field label="Описание (например, Менеджер по продажам)" value={f.description} onChange={(description) => setF({ ...f, description })} testId="role-description" />
+          <div className="flex justify-end">
+            <Button onClick={() => void save()} disabled={!valid} data-testid="role-create-save">
+              Создать роль
+            </Button>
+          </div>
+        </div>
       </Card>
     </Page>
   );

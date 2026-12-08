@@ -363,24 +363,105 @@ describe('группа 11: консоль администратора', () => {
       expect(await page.getByTestId('policy-roots').isChecked()).toBe(false);
     });
 
-    it('право не в форме «ресурс:действие» — не сохраняется, поле с ошибкой', async () => {
+    it('новая роль из консоли; права через JSON сохраняются в оба набора и видны чекбоксами', async () => {
+      const name = slug('role');
+      const { page } = await admin();
+      await page.getByTestId('nav-roles').click();
+      await page.getByTestId('role-create-open').click();
+      await page.getByTestId('role-name').fill(name);
+      await page.getByTestId('role-description').fill('Роль из консоли');
+      await page.getByTestId('role-create-save').click();
+      await page.getByTestId('role-card').waitFor();
+      const role = await ds()
+        .getRepository(RoleEntity)
+        .findOneByOrFail({ name });
+      await page
+        .locator('[data-testid="access-mode"] [data-value="json"]')
+        .click();
+      await page
+        .getByTestId('access-json')
+        .locator('.cm-content')
+        .fill(
+          JSON.stringify({
+            grants: ['agent:run:harness', 'connection:use:erp:stock.get'],
+            console: ['admin:users:read'],
+          }),
+        );
+      await page.getByTestId('access-save').click();
+      await expect(
+        page.getByTestId('access-msg').textContent(),
+      ).resolves.toContain('Права сохранены');
+      const grants = await ds().query(
+        `SELECT permission FROM authz_grant WHERE "roleId" = $1 ORDER BY 1`,
+        [role.id],
+      );
+      expect(grants.map((g: { permission: string }) => g.permission)).toEqual([
+        'agent:run:harness',
+        'connection:use:erp:stock.get',
+      ]);
+      const consoleP = await ds().query(
+        `SELECT p.description FROM role_permission rp JOIN permission p ON p.id = rp."permissionId" WHERE rp."roleId" = $1`,
+        [role.id],
+      );
+      expect(
+        consoleP.map((p: { description: string }) => p.description),
+      ).toEqual(['admin:users:read']);
+      await page
+        .locator('[data-testid="access-mode"] [data-value="visual"]')
+        .click();
+      await page.locator('[data-category="console"] button').first().click();
+      expect(await page.getByTestId('perm-admin:users:read').isChecked()).toBe(
+        true,
+      );
+      expect(
+        await page.getByTestId('perm-admin:users:create').isChecked(),
+      ).toBe(false);
+    });
+
+    it('JSON с неверным правом не сохраняется, ошибка рядом с редактором', async () => {
       const r = await ds()
         .getRepository(RoleEntity)
         .save({ name: slug('r'), description: 'Тестовая роль' });
       const { page } = await admin();
       await page.getByTestId('nav-roles').click();
       await page.getByTestId('role-row').filter({ hasText: r.name }).click();
-      await page.getByTestId('grants').fill('tool:use:web.search\nнеправильно');
-      await page.getByTestId('grants-save').click();
-      await page.getByTestId('grants-error').waitFor();
-      expect(
-        await page.getByTestId('grants').getAttribute('aria-invalid'),
-      ).toBe('true');
+      await page
+        .locator('[data-testid="access-mode"] [data-value="json"]')
+        .click();
+      await page
+        .getByTestId('access-json')
+        .locator('.cm-content')
+        .fill(
+          '{"grants": ["tool:use:web.search", "неправильно"], "console": []}',
+        );
+      await page.getByTestId('access-save').click();
+      await page.getByTestId('access-json-error').waitFor();
       const saved = await ds().query(
         `SELECT count(*)::int AS n FROM authz_grant WHERE "roleId" = $1`,
         [r.id],
       );
       expect(saved[0].n).toBe(0);
+    });
+
+    it('нельзя снять с последней своей роли право менять права (409 self_lockout)', async () => {
+      const a = await admin();
+      const roleId = (
+        await ds()
+          .getRepository(RoleEntity)
+          .findOneByOrFail({ name: 'client-admin' })
+      ).id;
+      const res = await a.page.evaluate(async (id) => {
+        const csrf = decodeURIComponent(
+          (document.cookie.match(/(?:^|; )mb_csrf=([^;]+)/) || [])[1] || '',
+        );
+        const r = await fetch(`/api/admin/roles/${id}/access`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+          body: JSON.stringify({ grants: [], console: ['admin:users:read'] }),
+        });
+        return r.status;
+      }, roleId);
+      expect(res).toBe(409);
     });
   });
 

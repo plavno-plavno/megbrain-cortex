@@ -1,3 +1,4 @@
+import { RoleAccessController } from './role-access.controller';
 import { DatabasesController } from './databases.controller';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@modules/auth/auth.module';
@@ -17,6 +18,11 @@ import { ConsoleController, MyAccessController } from './console.controller';
     ProvisioningModule,
     UsersModule,
   ],
-  controllers: [MyAccessController, ConsoleController, DatabasesController],
+  controllers: [
+    MyAccessController,
+    ConsoleController,
+    DatabasesController,
+    RoleAccessController,
+  ],
 })
 export class ConsoleModule {}

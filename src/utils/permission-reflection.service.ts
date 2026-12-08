@@ -153,6 +153,10 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/console/databases.controller').then(
             (m) => m.DatabasesController,
           ),
+        () =>
+          import('../modules/console/role-access.controller').then(
+            (m) => m.RoleAccessController,
+          ),
       ];
 
       // Load all controllers in parallel

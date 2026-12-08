@@ -27,6 +27,7 @@ import { deviceView } from '@modules/devices/devices.service';
 import { Agent, AgentVersion } from '@modules/agents/agent.entity';
 import { AgentsService } from '@modules/agents/agents.service';
 import { ToolsService } from '@modules/tools/tools.service';
+import { RoleAccessController } from './role-access.controller';
 import {
   Connection,
   ConnectionTool,
@@ -202,6 +203,7 @@ export class ConsoleController {
           maxRunSeconds: r.maxRunSeconds,
         },
         grants: await this.authz.permissionsOfRole(r.id),
+        console: await RoleAccessController.consoleOf(this.ds, r.id),
         users: counts.find((c) => c.roleId === r.id)?.n ?? 0,
       })),
     );
