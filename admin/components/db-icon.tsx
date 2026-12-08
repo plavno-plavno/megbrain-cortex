@@ -27,6 +27,7 @@ import {
   type SimpleIcon,
 } from "simple-icons";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 type Engine = { label: string; group: Group; icon?: SimpleIcon; mono?: { text: string; hex: string } };
 type Group = "Реляционные" | "Google Cloud" | "Аналитические" | "Документы и ключ-значение" | "Поиск и графы" | "Другое";
@@ -80,13 +81,14 @@ const lightHex = (hex: string) => parseInt(hex.slice(0, 2), 16) * 0.299 + parseI
 
 /** Плитка с логотипом движка (или монограммой) на фирменном цвете. */
 export function DbIcon({ engine, className }: { engine: string; className?: string }) {
+  const t = useT();
   const e = ENGINES[engine];
   const hex = e?.icon?.hex ?? e?.mono?.hex ?? "2a2a2a";
   return (
     <span
       className={cn("@container inline-flex shrink-0 items-center justify-center rounded-xl border border-white/10", className ?? "h-10 w-10")}
       style={{ background: `#${hex}`, color: lightHex(hex) ? "#000" : "#fff" }}
-      title={e?.label ?? engine}
+      title={e ? t(e.label) : engine}
       data-engine={engine}
     >
       {e?.icon ? (

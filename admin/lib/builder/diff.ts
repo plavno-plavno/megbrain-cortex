@@ -1,7 +1,8 @@
 import diff from "microdiff";
+import type { T } from "@/lib/i18n";
 import { POLICY_LABEL, RISK_LABEL, shortName, type BuilderForm, type Policy, type Risk } from "./model";
 
-/** Разделы конструктора (концепт конструктора 5.1–5.9 и 8). */
+/** Разделы конструктора (концепт конструктора 5.1–5.9 и 8). Подписи — ключи перевода, переводятся при показе. */
 export const SECTIONS = [
   { key: "basics", label: "Основное" },
   { key: "launch", label: "Запуск" },
@@ -58,29 +59,29 @@ const FIELD_LABEL: Record<string, string> = {
   "limits.timeout": "Время запуска",
 };
 /** Подпись поля для отличий: `starters.1` → «Пример 2», `access.run.0` → «Запуск: роль». */
-export function fieldLabel(path: string): string {
-  if (FIELD_LABEL[path]) return FIELD_LABEL[path];
+export function fieldLabel(path: string, t: T): string {
+  if (FIELD_LABEL[path]) return t(FIELD_LABEL[path]);
   let m = /^starters\.(\d+)$/.exec(path);
-  if (m) return `Пример ${Number(m[1]) + 1}`;
-  if (/^access\.run\.\d+$/.test(path)) return "Запуск: роль";
+  if (m) return t("Пример {n}", { n: Number(m[1]) + 1 });
+  if (/^access\.run\.\d+$/.test(path)) return t("Запуск: роль");
   m = /^skills\.(\d+)\.(name|description)$/.exec(path);
-  if (m) return `Навык ${Number(m[1]) + 1}: ${m[2] === "name" ? "имя" : "когда нужен"}`;
-  if (/^skills\.\d+$/.test(path)) return "Навык";
+  if (m) return m[2] === "name" ? t("Навык {n}: имя", { n: Number(m[1]) + 1 }) : t("Навык {n}: когда нужен", { n: Number(m[1]) + 1 });
+  if (/^skills\.\d+$/.test(path)) return t("Навык");
   return path;
 }
 
 const show = (v: unknown) => (v === undefined ? undefined : typeof v === "string" ? v : JSON.stringify(v));
 
 /** Отличия формы от действующей версии — по разделам, тексты инструкций и навыков отдельно (их показывает merge-вид). */
-export function formChanges(prev: BuilderForm, next: BuilderForm): Change[] {
+export function formChanges(prev: BuilderForm, next: BuilderForm, t: T): Change[] {
   const out: Change[] = [];
-  const toolsPrev = new Map(prev.tools.map((t) => [t.key, t.approval]));
-  const toolsNext = new Map(next.tools.map((t) => [t.key, t.approval]));
+  const toolsPrev = new Map(prev.tools.map((x) => [x.key, x.approval]));
+  const toolsNext = new Map(next.tools.map((x) => [x.key, x.approval]));
   for (const [k, a] of toolsNext) {
-    if (!toolsPrev.has(k)) out.push({ section: "tools", label: `Добавлен ${shortName(k)}`, after: POLICY_LABEL[a] });
-    else if (toolsPrev.get(k) !== a) out.push({ section: "approvals", label: `Согласование ${shortName(k)}`, before: POLICY_LABEL[toolsPrev.get(k)!], after: POLICY_LABEL[a] });
+    if (!toolsPrev.has(k)) out.push({ section: "tools", label: t("Добавлен {name}", { name: shortName(k) }), after: t(POLICY_LABEL[a]) });
+    else if (toolsPrev.get(k) !== a) out.push({ section: "approvals", label: t("Согласование {name}", { name: shortName(k) }), before: t(POLICY_LABEL[toolsPrev.get(k)!]), after: t(POLICY_LABEL[a]) });
   }
-  for (const k of toolsPrev.keys()) if (!toolsNext.has(k)) out.push({ section: "tools", label: `Убран ${shortName(k)}` });
+  for (const k of toolsPrev.keys()) if (!toolsNext.has(k)) out.push({ section: "tools", label: t("Убран {name}", { name: shortName(k) }) });
 
   const strip = (f: BuilderForm) => {
     const rest: Partial<BuilderForm> = { ...f };
@@ -92,15 +93,15 @@ export function formChanges(prev: BuilderForm, next: BuilderForm): Change[] {
     const path = d.path.join(".");
     out.push({
       section: sectionOf(path),
-      label: fieldLabel(path),
+      label: fieldLabel(path, t),
       before: d.type === "CREATE" ? undefined : show(d.oldValue),
       after: d.type === "REMOVE" ? undefined : show(d.value),
     });
   }
-  if (prev.instructions !== next.instructions) out.push({ section: "instructions", label: "Текст инструкций" });
+  if (prev.instructions !== next.instructions) out.push({ section: "instructions", label: t("Текст инструкций") });
   for (const s of next.skills) {
     const p = prev.skills.find((x) => x.name === s.name);
-    if (p && p.text !== s.text) out.push({ section: "instructions", label: `Текст навыка ${s.name}` });
+    if (p && p.text !== s.text) out.push({ section: "instructions", label: t("Текст навыка {name}", { name: s.name }) });
   }
   return out;
 }
@@ -119,24 +120,23 @@ export const weakened = (from: Policy, to: Policy) => STRICTNESS[to] < STRICTNES
  * «Стало опаснее» для показа в консоли. Сервер считает то же самое при публикации (`riskDelta`),
  * здесь — для макета и мгновенной подсказки до сохранения.
  */
-export function dangers(prev: BuilderForm | null, next: BuilderForm, riskOf: (key: string) => Risk | null): Danger[] {
+export function dangers(prev: BuilderForm | null, next: BuilderForm, riskOf: (key: string) => Risk | null, t: T): Danger[] {
   const out: Danger[] = [];
-  const before = new Map((prev?.tools ?? []).map((t) => [t.key, t.approval]));
-  for (const t of next.tools) {
-    const risk = riskOf(t.key);
-    const was = before.get(t.key);
+  const before = new Map((prev?.tools ?? []).map((x) => [x.key, x.approval]));
+  for (const tool of next.tools) {
+    const risk = riskOf(tool.key);
+    const was = before.get(tool.key);
     if (was === undefined) {
-      if (risk !== "read") out.push({ code: "tool_added", text: `Новый инструмент ${shortName(t.key)} — ${risk ? RISK_LABEL[risk] : "без класса"}` });
-    } else if (weakened(was, t.approval)) {
-      out.push({ code: "approval_weakened", text: `${shortName(t.key)}: «${POLICY_LABEL[was]}» → «${POLICY_LABEL[t.approval]}»` });
+      if (risk !== "read") out.push({ code: "tool_added", text: t("Новый инструмент {name} — {risk}", { name: shortName(tool.key), risk: risk ? t(RISK_LABEL[risk]) : t("без класса") }) });
+    } else if (weakened(was, tool.approval)) {
+      out.push({ code: "approval_weakened", text: t("{name}: «{from}» → «{to}»", { name: shortName(tool.key), from: t(POLICY_LABEL[was]), to: t(POLICY_LABEL[tool.approval]) }) });
     }
   }
   if (prev) {
-    for (const k of ["maxSteps", "maxTokens"] as const)
-      if (next.limits[k] > prev.limits[k]) out.push({ code: "limit_raised", text: `${fieldLabel(`limits.${k}`)}: ${prev.limits[k]} → ${next.limits[k]}` });
-    if (durationMs(next.limits.timeout) > durationMs(prev.limits.timeout)) out.push({ code: "limit_raised", text: `Время запуска: ${prev.limits.timeout} → ${next.limits.timeout}` });
+    for (const k of ["maxSteps", "maxTokens"] as const) if (next.limits[k] > prev.limits[k]) out.push({ code: "limit_raised", text: `${fieldLabel(`limits.${k}`, t)}: ${prev.limits[k]} → ${next.limits[k]}` });
+    if (durationMs(next.limits.timeout) > durationMs(prev.limits.timeout)) out.push({ code: "limit_raised", text: t("Время запуска: {from} → {to}", { from: prev.limits.timeout, to: next.limits.timeout }) });
     const added = next.access.run.filter((r) => !prev.access.run.includes(r));
-    if (added.length) out.push({ code: "access_widened", text: `Запуск разрешён ещё: ${added.join(", ")}` });
+    if (added.length) out.push({ code: "access_widened", text: t("Запуск разрешён ещё: {roles}", { roles: added.join(", ") }) });
   }
   return out;
 }

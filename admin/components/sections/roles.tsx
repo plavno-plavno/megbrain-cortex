@@ -9,6 +9,7 @@ import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
+import { translate, useI18n, useT, type T } from "@/lib/i18n";
 
 export interface RoleRow {
   id: number;
@@ -26,14 +27,15 @@ export interface RoleRow {
 /** Форма права `ресурс:действие[:уточнение]` — та же, что проверяет cortex (authz/permission.ts). */
 const PART = /^[a-z][a-z0-9_-]*$/;
 const QUALIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$/;
-export function grantError(g: string): string | null {
+export function grantError(g: string, t: T = (s, v) => translate({}, s, v)): string | null {
   const [resource, action, ...rest] = g.split(":");
-  if (!resource || !action || !PART.test(resource) || !PART.test(action)) return `«${g}»: нужно «ресурс:действие»`;
-  if (rest.length && !QUALIFIER.test(rest.join(":"))) return `«${g}»: недопустимое уточнение`;
+  if (!resource || !action || !PART.test(resource) || !PART.test(action)) return t("«{grant}»: нужно «ресурс:действие»", { grant: g });
+  if (rest.length && !QUALIFIER.test(rest.join(":"))) return t("«{grant}»: недопустимое уточнение", { grant: g });
   return null;
 }
 
 export function RolesSection({ can }: { can: Can }) {
+  const t = useT();
   const [open, setOpen] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const list = useList<RoleRow>("/admin/roles", { limit: 200 });
@@ -53,12 +55,12 @@ export function RolesSection({ can }: { can: Can }) {
   return (
     <Page
       testId="roles"
-      title="Роли"
-      lead="Права ролей и политика устройств их сотрудников."
+      title={t("Роли")}
+      lead={t("Права ролей и политика устройств их сотрудников.")}
       actions={
         can("admin:roles:create") ? (
           <Button onClick={() => setCreating(true)} data-testid="role-create-open">
-            <Plus className="h-4 w-4" /> Роль
+            <Plus className="h-4 w-4" /> {t("Роль")}
           </Button>
         ) : null
       }
@@ -74,7 +76,7 @@ export function RolesSection({ can }: { can: Can }) {
               <p className="text-sm font-medium">{r.description ?? r.name}</p>
               <p className="font-mono text-xs text-muted-foreground">{r.name}</p>
             </div>
-            <Badge>{r.users} польз.</Badge>
+            <Badge>{t("{n} польз.", { n: r.users })}</Badge>
             <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
           </Row>
         ))}
@@ -84,6 +86,7 @@ export function RolesSection({ can }: { can: Can }) {
 }
 
 function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onBack: () => void; onSaved: () => Promise<void> }) {
+  const { t, locale } = useI18n();
   const [policy, setPolicy] = useState({ allowRoots: role.allowRoots, allowWrite: role.allowWrite, types: role.uploadFileTypes.join(", ") });
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const canGrants = can("admin:roles:write");
@@ -91,7 +94,10 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
 
   const savePolicy = async () => {
     setMsg(null);
-    const uploadFileTypes = policy.types.split(/[\s,]+/).map((s) => s.replace(/^\./, "").toLowerCase()).filter(Boolean);
+    const uploadFileTypes = policy.types
+      .split(/[\s,]+/)
+      .map((s) => s.replace(/^\./, "").toLowerCase())
+      .filter(Boolean);
     try {
       const r = await api<{ allowRoots: boolean; allowWrite: boolean; uploadFileTypes: string[] }>(`/roles/${role.id}`, {
         method: "PATCH",
@@ -99,9 +105,9 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
       });
       setPolicy({ allowRoots: r.allowRoots, allowWrite: r.allowWrite, types: r.uploadFileTypes.join(", ") });
       await onSaved();
-      setMsg({ tone: "ok", text: "Политика сохранена. Она дойдёт до устройств при следующем обновлении токена." });
+      setMsg({ tone: "ok", text: t("Политика сохранена. Она дойдёт до устройств при следующем обновлении токена.") });
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Политика не сохранена" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Политика не сохранена") });
     }
   };
 
@@ -109,10 +115,10 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
     <Page
       testId="role-card"
       title={role.description ?? role.name}
-      lead={`${role.name} · пользователей: ${role.users}`}
+      lead={t("{role} · пользователей: {n}", { role: role.name, n: role.users })}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
@@ -121,38 +127,38 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
           {msg.text}
         </Notice>
       ) : null}
-      <Card title="Политика устройства" testId="role-policy">
+      <Card title={t("Политика устройства")} testId="role-policy">
         <div className="space-y-3">
           <div className="flex items-center gap-4">
             <div className="flex-1">
-              <p className="text-sm">Открывать папки</p>
-              <p className="text-xs text-muted-foreground">Помощник видит выбранные сотрудником папки на компьютере.</p>
+              <p className="text-sm">{t("Открывать папки")}</p>
+              <p className="text-xs text-muted-foreground">{t("Помощник видит выбранные сотрудником папки на компьютере.")}</p>
             </div>
             <Toggle checked={policy.allowRoots} disabled={!canPolicy} onChange={(v) => setPolicy({ ...policy, allowRoots: v })} testId="policy-roots" />
           </div>
           <div className="flex items-center gap-4">
             <div className="flex-1">
-              <p className="text-sm">Изменять файлы</p>
-              <p className="text-xs text-muted-foreground">Помощник может записывать в открытые папки.</p>
+              <p className="text-sm">{t("Изменять файлы")}</p>
+              <p className="text-xs text-muted-foreground">{t("Помощник может записывать в открытые папки.")}</p>
             </div>
             <Toggle checked={policy.allowWrite} disabled={!canPolicy} onChange={(v) => setPolicy({ ...policy, allowWrite: v })} testId="policy-write" />
           </div>
-          <Field label="Типы загружаемых файлов" hint="Расширения через запятую; * — любые." value={policy.types} onChange={(v) => setPolicy({ ...policy, types: v })} testId="policy-types" />
+          <Field label={t("Типы загружаемых файлов")} hint={t("Расширения через запятую; * — любые.")} value={policy.types} onChange={(v) => setPolicy({ ...policy, types: v })} testId="policy-types" />
           {canPolicy ? (
             <div className="flex justify-end">
               <Button onClick={() => void savePolicy()} data-testid="policy-save">
-                Сохранить политику
+                {t("Сохранить политику")}
               </Button>
             </div>
           ) : null}
         </div>
       </Card>
-      <Card title="Права" testId="role-grants">
+      <Card title={t("Права")} testId="role-grants">
         <RoleAccessEditor roleId={role.id} roleName={role.name} initial={{ grants: role.grants, console: role.console }} canEdit={canGrants} onSaved={onSaved} />
       </Card>
-      <Card title="Лимиты запусков">
+      <Card title={t("Лимиты запусков")}>
         <p className="text-sm text-muted-foreground">
-          шагов {role.limits.maxSteps} · токенов {role.limits.maxTokens.toLocaleString("ru-RU")} · до {Math.round(role.limits.maxRunSeconds / 60)} мин
+          {t("шагов {steps} · токенов {tokens} · до {min} мин", { steps: role.limits.maxSteps, tokens: role.limits.maxTokens.toLocaleString(locale), min: Math.round(role.limits.maxRunSeconds / 60) })}
         </p>
       </Card>
     </Page>
@@ -161,6 +167,7 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
 
 /** Новая роль: имя (латиница) и описание; права и политика — в карточке роли после создания. */
 function CreateRole({ onBack, onCreated }: { onBack: () => void; onCreated: (id: number) => Promise<void> }) {
+  const t = useT();
   const [f, setF] = useState({ name: "", description: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const valid = /^[a-z][a-z0-9_-]{1,99}$/.test(f.name.trim());
@@ -170,28 +177,32 @@ function CreateRole({ onBack, onCreated }: { onBack: () => void; onCreated: (id:
       const r = await api<{ id: number }>("/roles", { method: "POST", body: { name: f.name.trim(), description: f.description.trim() || f.name.trim() } });
       await onCreated(r.id);
     } catch (e) {
-      setMsg(e instanceof ApiError ? (/taken/i.test(e.message) ? "Роль с таким именем уже есть." : e.message) : "Роль не создана");
+      setMsg(e instanceof ApiError ? (/taken/i.test(e.message) ? t("Роль с таким именем уже есть.") : e.message) : t("Роль не создана"));
     }
   };
   return (
     <Page
       testId="role-create"
-      title="Новая роль"
-      lead="После создания откроется карточка роли: там права по категориям и политика устройства."
+      title={t("Новая роль")}
+      lead={t("После создания откроется карточка роли: там права по категориям и политика устройства.")}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
-      {msg ? <Notice tone="bad" testId="role-create-msg">{msg}</Notice> : null}
+      {msg ? (
+        <Notice tone="bad" testId="role-create-msg">
+          {msg}
+        </Notice>
+      ) : null}
       <Card>
         <div className="space-y-4">
-          <Field label="Имя (латиница, например sales-manager)" value={f.name} onChange={(name) => setF({ ...f, name })} testId="role-name" invalid={f.name !== "" && !valid ? "Латиница, цифры, - и _; начинается с буквы" : null} />
-          <Field label="Описание (например, Менеджер по продажам)" value={f.description} onChange={(description) => setF({ ...f, description })} testId="role-description" />
+          <Field label={t("Имя (латиница, например sales-manager)")} value={f.name} onChange={(name) => setF({ ...f, name })} testId="role-name" invalid={f.name !== "" && !valid ? t("Латиница, цифры, - и _; начинается с буквы") : null} />
+          <Field label={t("Описание (например, Менеджер по продажам)")} value={f.description} onChange={(description) => setF({ ...f, description })} testId="role-description" />
           <div className="flex justify-end">
             <Button onClick={() => void save()} disabled={!valid} data-testid="role-create-save">
-              Создать роль
+              {t("Создать роль")}
             </Button>
           </div>
         </div>

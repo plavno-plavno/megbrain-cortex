@@ -170,6 +170,7 @@ export class DatabaseWizardService {
       this.log.warn(`toolbox did not load ${input.id}`);
       throw new UnprocessableEntityException({
         code: 'database_unreachable',
+        params: { variant: 'create' },
         message:
           'MCP Toolbox не смог подключиться к базе: проверьте адрес, порт, имя базы, логин и пароль. Адрес должен быть доступен из контейнера toolbox.',
       });
@@ -318,6 +319,7 @@ export class DatabaseWizardService {
         if (env && !managed)
           throw new UnprocessableEntityException({
             code: 'password_from_env',
+            params: { name: e.name, env },
             message: `Пароль источника ${e.name} задаётся переменной окружения стенда ${env}; он меняется в infra/stand/.env.`,
           });
         doc.password = e.password;
@@ -366,6 +368,7 @@ export class DatabaseWizardService {
       if (!ok)
         throw new UnprocessableEntityException({
           code: 'database_unreachable',
+          params: { variant: 'update', name },
           message: `MCP Toolbox не смог подключиться с новыми параметрами (${name}): проверьте адрес, порт, имя базы, логин и пароль. Подключение не изменено.`,
         });
     }

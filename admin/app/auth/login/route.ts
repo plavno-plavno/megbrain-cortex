@@ -12,6 +12,9 @@ export function GET(req: NextRequest) {
     code_challenge: p.challenge,
     code_challenge_method: "S256",
   });
+  // Язык страницы входа — язык консоли в этом браузере (OIDC `ui_locales`); без него cortex смотрит Accept-Language.
+  const lang = req.cookies.get("mb_lang")?.value;
+  if (lang && /^[a-z]{2}$/.test(lang)) q.set("ui_locales", lang);
   const res = NextResponse.redirect(`${cortexPublicUrl()}/oauth/authorize?${q}`);
   res.cookies.set(PKCE, `${p.state}.${p.verifier}`, {
     httpOnly: true,

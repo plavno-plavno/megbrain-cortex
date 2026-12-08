@@ -918,6 +918,8 @@ describe('группа 11: консоль администратора', () => {
           document.documentElement.dir,
         ]);
       expect(await html()).toEqual(['ur', 'rtl']);
+      // Интерфейс переведён сразу, без перезагрузки.
+      await page.getByTestId('logout').filter({ hasText: 'لاگ آؤٹ' }).waitFor();
       await page.reload();
       await page.getByTestId('language-list').waitFor();
       expect(await html()).toEqual(['ur', 'rtl']);
@@ -927,6 +929,19 @@ describe('группа 11: консоль администратора', () => {
         .filter({ hasText: 'English' })
         .waitFor();
       expect(await html()).toEqual(['en', 'ltr']);
+      // Подписи меню — бегущие буквы; текст целиком — в aria-label.
+      await page
+        .getByTestId('nav-settings')
+        .locator('[aria-label="System settings"]')
+        .waitFor();
+      await page
+        .getByTestId('logout')
+        .locator('[aria-label="Sign out"]')
+        .waitFor();
+      // Кириллицы на странице нет, кроме названия русского языка на нём самом.
+      expect(
+        (await page.locator('main').innerText()).replace('Русский', ''),
+      ).not.toMatch(/[А-Яа-яЁё]/);
     });
   });
 

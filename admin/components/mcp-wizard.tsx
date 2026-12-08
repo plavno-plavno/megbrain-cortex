@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, Field, Notice } from "@/components/ui/fields";
+import { useI18n, useT } from "@/lib/i18n";
 
 interface Header {
   name: string;
@@ -77,10 +78,11 @@ const CATEGORIES: { key: string; label: string }[] = [
   { key: "ai", label: "ИИ и агенты" },
   { key: "other", label: "Другое" },
 ];
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "—");
+const fmt = (d: string | null, locale: string) => (d ? new Date(d).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" }) : "—");
 
 /** Мастер MCP-подключения: из каталога (официальный реестр MCP) или вручную → ключ и название → проверка. */
 export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id: string) => void }) {
+  const t = useT();
   const [step, setStep] = useState(0);
   const [path, setPath] = useState<"catalog" | "manual" | null>(null);
   const [entry, setEntry] = useState<Entry | null>(null);
@@ -91,7 +93,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
   const [idTouched, setIdTouched] = useState(false);
   const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "ok"; tools: string[] } | { kind: "bad"; text: string; auth?: boolean }>({ kind: "idle" });
 
-  const target = path === "catalog" ? entry?.url ?? "" : url.trim();
+  const target = path === "catalog" ? (entry?.url ?? "") : url.trim();
   const urlOk = /^https?:\/\/\S+$/.test(target);
   const authHeader = entry?.headers.find((h) => /^authorization$/i.test(h.name));
   const otherHeaders = entry?.headers.filter((h) => !/^authorization$/i.test(h.name) && h.isRequired) ?? [];
@@ -118,20 +120,20 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
         setState({
           kind: "bad",
           auth: e.code === "mcp_needs_auth",
-          text: e.code === "connection_exists" ? `Подключение «${id}» уже есть — смените идентификатор на шаге «Доступ и название».` : e.message,
+          text: e.code === "connection_exists" ? t("Подключение «{id}» уже есть — смените идентификатор на шаге «Доступ и название».", { id }) : e.message,
         });
-      else setState({ kind: "bad", text: "Подключение не создано" });
+      else setState({ kind: "bad", text: t("Подключение не создано") });
     }
   };
 
   return (
     <Page
       testId="mcp-wizard"
-      title="Новое MCP-подключение"
-      lead="MCP-сервер даёт помощнику инструменты внешнего сервиса. Ключ доступа уходит в vault, в cortex хранится только ссылка на него."
+      title={t("Новое MCP-подключение")}
+      lead={t("MCP-сервер даёт помощнику инструменты внешнего сервиса. Ключ доступа уходит в vault, в cortex хранится только ссылка на него.")}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
@@ -144,8 +146,10 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
               onClick={() => (setState({ kind: "idle" }), setStep(i))}
               className={cn("flex items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors duration-500", i === step ? "text-foreground" : i < step ? "text-foreground/70 hover:text-foreground" : "text-muted-foreground/60")}
             >
-              <span className={cn("grid h-6 w-6 place-items-center rounded-full border text-xs", i === step ? "border-white bg-white text-black" : i < step ? "border-white/40" : "border-input")}>{i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
-              {s}
+              <span className={cn("grid h-6 w-6 place-items-center rounded-full border text-xs", i === step ? "border-white bg-white text-black" : i < step ? "border-white/40" : "border-input")}>
+                {i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}
+              </span>
+              {t(s)}
             </button>
             {i < STEPS.length - 1 ? <span className="h-px w-6 bg-border" /> : null}
           </li>
@@ -156,8 +160,8 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
         <div className="grid gap-3 sm:grid-cols-2" data-testid="mcp-path">
           {(
             [
-              { value: "catalog", icon: BookOpen, title: "Из каталога", text: "Готовые удалённые MCP-серверы из официального реестра MCP: найдите сервис по названию — адрес подставится сам." },
-              { value: "manual", icon: PencilLine, title: "Вручную", text: "Свой или внутренний MCP-сервер: укажите адрес (streamable HTTP) и, если нужен, ключ доступа." },
+              { value: "catalog", icon: BookOpen, title: t("Из каталога"), text: t("Готовые удалённые MCP-серверы из официального реестра MCP: найдите сервис по названию — адрес подставится сам.") },
+              { value: "manual", icon: PencilLine, title: t("Вручную"), text: t("Свой или внутренний MCP-сервер: укажите адрес (streamable HTTP) и, если нужен, ключ доступа.") },
             ] as const
           ).map((o) => (
             <button
@@ -184,7 +188,15 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
       {step === 1 && path === "manual" ? (
         <Card>
           <div className="flex flex-col gap-4">
-            <Field label="Адрес MCP-сервера" value={url} autoFocus onChange={setUrl} testId="mcp-url" hint="Streamable HTTP, например https://mcp.example.com/mcp или http://intranet:8080/mcp." invalid={url !== "" && !urlOk ? "Нужен адрес http(s)://…" : null} />
+            <Field
+              label={t("Адрес MCP-сервера")}
+              value={url}
+              autoFocus
+              onChange={setUrl}
+              testId="mcp-url"
+              hint={t("Streamable HTTP, например https://mcp.example.com/mcp или http://intranet:8080/mcp.")}
+              invalid={url !== "" && !urlOk ? t("Нужен адрес http(s)://…") : null}
+            />
           </div>
         </Card>
       ) : null}
@@ -203,7 +215,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
             ) : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
-                label="Название"
+                label={t("Название")}
                 value={title}
                 onChange={(v) => {
                   setTitle(v);
@@ -212,28 +224,26 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
                 testId="mcp-title"
               />
               <Field
-                label="Идентификатор"
+                label={t("Идентификатор")}
                 value={id}
                 onChange={(v) => (setIdTouched(true), setId(v.toLowerCase()))}
                 testId="mcp-id"
-                invalid={id !== "" && !ID.test(id) ? "Латиница, цифры, - и _; 2–64 символа" : null}
-                hint={id ? `Подключение mcp:${id}` : undefined}
+                invalid={id !== "" && !ID.test(id) ? t("Латиница, цифры, - и _; 2–64 символа") : null}
+                hint={id ? t("Подключение mcp:{id}", { id }) : undefined}
               />
               <div className="sm:col-span-2">
                 <Field
-                  label={authHeader ? `Ключ доступа${authHeader.isRequired ? "" : " (необязательно)"}` : "Ключ доступа (если сервер его требует)"}
+                  label={authHeader ? (authHeader.isRequired ? t("Ключ доступа") : t("Ключ доступа (необязательно)")) : t("Ключ доступа (если сервер его требует)")}
                   type="password"
                   value={token}
                   onChange={setToken}
                   testId="mcp-token"
-                  hint={authHeader?.description ? `${authHeader.description} Хранится в vault.` : "Передаётся заголовком Authorization: Bearer …; хранится в vault, в cortex и журнале его нет."}
+                  hint={authHeader?.description ? t("{description} Хранится в vault.", { description: authHeader.description }) : t("Передаётся заголовком Authorization: Bearer …; хранится в vault, в cortex и журнале его нет.")}
                 />
               </div>
             </div>
             {otherHeaders.length ? (
-              <Notice tone="bad">
-                Сервер требует заголовки {otherHeaders.map((h) => h.name).join(", ")} — их подключения cortex пока не передают. Подключение может не пройти проверку.
-              </Notice>
+              <Notice tone="bad">{t("Сервер требует заголовки {headers} — их подключения cortex пока не передают. Подключение может не пройти проверку.", { headers: otherHeaders.map((h) => h.name).join(", ") })}</Notice>
             ) : null}
           </div>
         </Card>
@@ -243,17 +253,17 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
         <Card>
           <div className="flex flex-col gap-4" data-testid="mcp-summary">
             <dl className="grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5 text-sm">
-              <dt className="text-muted-foreground">Название</dt>
+              <dt className="text-muted-foreground">{t("Название")}</dt>
               <dd>{title}</dd>
-              <dt className="text-muted-foreground">Подключение</dt>
+              <dt className="text-muted-foreground">{t("Подключение")}</dt>
               <dd className="font-mono text-xs leading-5">mcp:{id}</dd>
-              <dt className="text-muted-foreground">Адрес</dt>
+              <dt className="text-muted-foreground">{t("Адрес")}</dt>
               <dd className="truncate">{target}</dd>
-              <dt className="text-muted-foreground">Ключ доступа</dt>
-              <dd>{token.trim() ? "задан, будет в vault" : "без ключа"}</dd>
+              <dt className="text-muted-foreground">{t("Ключ доступа")}</dt>
+              <dd>{token.trim() ? t("задан, будет в vault") : t("без ключа")}</dd>
               {entry && path === "catalog" ? (
                 <>
-                  <dt className="text-muted-foreground">Из каталога</dt>
+                  <dt className="text-muted-foreground">{t("Из каталога")}</dt>
                   <dd className="truncate font-mono text-xs leading-5">{entry.name}</dd>
                 </>
               ) : null}
@@ -261,7 +271,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
             {state.kind === "busy" ? (
               <Notice testId="mcp-busy">
                 <span className="inline-flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Подключаемся к серверу и получаем список инструментов…
+                  <Loader2 className="h-4 w-4 animate-spin" /> {t("Подключаемся к серверу и получаем список инструментов…")}
                 </span>
               </Notice>
             ) : null}
@@ -272,7 +282,10 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
             ) : null}
             {state.kind === "ok" ? (
               <Notice tone="ok" testId="mcp-ok">
-                Подключено, инструментов: {state.tools.length}{state.tools.length ? ` (${state.tools.slice(0, 8).join(", ")}${state.tools.length > 8 ? "…" : ""})` : ""}. Дальше — классы риска в карточке подключения: без класса инструмент агентам недоступен.
+                {t("Подключено, инструментов: {n}{list}. Дальше — классы риска в карточке подключения: без класса инструмент агентам недоступен.", {
+                  n: state.tools.length,
+                  list: state.tools.length ? ` (${state.tools.slice(0, 8).join(", ")}${state.tools.length > 8 ? "…" : ""})` : "",
+                })}
               </Notice>
             ) : null}
           </div>
@@ -287,11 +300,11 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
             <Button variant="ghost" disabled={state.kind === "busy"} onClick={() => (setState({ kind: "idle" }), setStep(state.kind === "bad" && state.auth ? 2 : step - 1))} data-testid="wizard-prev">
               {state.kind === "bad" && state.auth ? (
                 <>
-                  <KeyRound className="h-4 w-4" /> Указать ключ
+                  <KeyRound className="h-4 w-4" /> {t("Указать ключ")}
                 </>
               ) : (
                 <>
-                  <ArrowLeft className="h-4 w-4" /> Назад
+                  <ArrowLeft className="h-4 w-4" /> {t("Назад")}
                 </>
               )}
             </Button>
@@ -300,15 +313,15 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
             <span />
           ) : step < 3 ? (
             <Button disabled={!canNext} onClick={() => setStep(step + 1)} data-testid="wizard-next">
-              Далее <ArrowRight className="h-4 w-4" />
+              {t("Далее")} <ArrowRight className="h-4 w-4" />
             </Button>
           ) : state.kind === "ok" ? (
             <Button onClick={() => onDone(id)} data-testid="wizard-done">
-              Открыть подключение
+              {t("Открыть подключение")}
             </Button>
           ) : (
             <Button disabled={state.kind === "busy"} onClick={() => void submit()} data-testid="wizard-submit">
-              {state.kind === "bad" ? "Повторить проверку" : "Подключить и проверить"}
+              {state.kind === "bad" ? t("Повторить проверку") : t("Подключить и проверить")}
             </Button>
           )}
         </div>
@@ -317,8 +330,7 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
   );
 }
 
-const chip = (on: boolean) =>
-  cn("rounded-full border px-3 py-1 text-xs transition-colors duration-500", on ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground");
+const chip = (on: boolean) => cn("rounded-full border px-3 py-1 text-xs transition-colors duration-500", on ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground");
 
 type Brand = { path: string; hex: string };
 let brands: Promise<Map<string, Brand>> | null = null;
@@ -389,6 +401,7 @@ function Mono({ text }: { text: string }) {
 
 /** Каталог: поиск по названию, описанию и адресу; загрузка из официального реестра MCP. */
 function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Entry) => void }) {
+  const { t, locale } = useI18n();
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [official, setOfficial] = useState<"" | "true" | "false">("true");
@@ -403,7 +416,7 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
           `/connections/catalog?limit=30&q=${encodeURIComponent(q)}${category ? `&category=${category}` : ""}${official ? `&official=${official}` : ""}`,
         )
           .then((r) => (setRes(r), setError(null)))
-          .catch((e) => setError(e instanceof ApiError ? e.message : "Каталог не загрузился")),
+          .catch((e) => setError(e instanceof ApiError ? e.message : "")),
       q ? 250 : 0,
     );
     return () => clearTimeout(h);
@@ -427,23 +440,34 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
       <div className="flex items-center gap-3">
         <label className="flex flex-1 items-center gap-3 border-b border-input py-2 text-sm transition-colors duration-500 focus-within:border-white/60">
           <Search className="h-4 w-4 text-muted-foreground" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти сервис: jira, github, notion, stripe…" className="w-full bg-transparent outline-none placeholder:text-muted-foreground" autoFocus data-testid="catalog-search" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("Найти сервис: jira, github, notion, stripe…")}
+            className="w-full bg-transparent outline-none placeholder:text-muted-foreground"
+            autoFocus
+            data-testid="catalog-search"
+          />
         </label>
         <Button variant="outline" disabled={!!refreshing} onClick={() => void refresh()} data-testid="catalog-refresh">
-          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} {st?.entries ? "Обновить" : "Загрузить каталог"}
+          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} {st?.entries ? t("Обновить") : t("Загрузить каталог")}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground" data-testid="catalog-status">
-        {refreshing ? `Загрузка из реестра MCP… записей: ${st?.loaded ?? 0}` : st ? `Серверов в каталоге: ${st.entries.toLocaleString("ru-RU")} · обновлён ${fmt(st.updatedAt)} · источник — официальный реестр MCP` : "…"}
-        {st?.error ? <span className="text-destructive"> · ошибка загрузки: {st.error}</span> : null}
+        {refreshing
+          ? t("Загрузка из реестра MCP… записей: {n}", { n: st?.loaded ?? 0 })
+          : st
+            ? t("Серверов в каталоге: {n} · обновлён {date} · источник — официальный реестр MCP", { n: st.entries.toLocaleString(locale), date: fmt(st.updatedAt, locale) })
+            : "…"}
+        {st?.error ? <span className="text-destructive"> · {t("ошибка загрузки: {error}", { error: st.error })}</span> : null}
       </p>
       <div className="flex flex-col gap-3" data-testid="catalog-filters">
         <div className="flex flex-wrap gap-1.5" data-testid="catalog-official-filter">
           {(
             [
-              { v: "true", label: "Официальные" },
-              { v: "false", label: "Неофициальные" },
-              { v: "", label: "Все" },
+              { v: "true", label: t("Официальные") },
+              { v: "false", label: t("Неофициальные") },
+              { v: "", label: t("Все") },
             ] as const
           ).map((o) => (
             <button key={o.v || "all"} type="button" aria-pressed={official === o.v} data-value={o.v || "all"} onClick={() => setOfficial(o.v)} className={chip(official === o.v)}>
@@ -453,17 +477,17 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
         </div>
         <div className="flex flex-wrap gap-1.5" data-testid="catalog-categories">
           <button type="button" aria-pressed={!category} data-value="all" onClick={() => setCategory("")} className={chip(!category)}>
-            Все категории
+            {t("Все категории")}
           </button>
           {CATEGORIES.filter((c) => (res?.facets[c.key] ?? 0) > 0 || category === c.key).map((c) => (
             <button key={c.key} type="button" aria-pressed={category === c.key} data-value={c.key} onClick={() => setCategory(category === c.key ? "" : c.key)} className={chip(category === c.key)}>
-              {c.label} <span className="opacity-60">{(res?.facets[c.key] ?? 0).toLocaleString("ru-RU")}</span>
+              {t(c.label)} <span className="opacity-60">{(res?.facets[c.key] ?? 0).toLocaleString(locale)}</span>
             </button>
           ))}
         </div>
       </div>
-      {error ? <Notice tone="bad">{error}</Notice> : null}
-      {st && st.entries === 0 && !refreshing ? <Notice testId="catalog-empty">Каталог пуст. Нажмите «Загрузить каталог» — cortex загрузит удалённые MCP-серверы из официального реестра (несколько минут).</Notice> : null}
+      {error !== null ? <Notice tone="bad">{error || t("Каталог не загрузился")}</Notice> : null}
+      {st && st.entries === 0 && !refreshing ? <Notice testId="catalog-empty">{t("Каталог пуст. Нажмите «Загрузить каталог» — cortex загрузит удалённые MCP-серверы из официального реестра (несколько минут).")}</Notice> : null}
       {res && res.data.length ? (
         <div className="overflow-hidden rounded-2xl border border-border bg-card" data-testid="catalog-list">
           {res.data.map((e, i) => (
@@ -481,12 +505,12 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
                   <span className="truncate text-[15px] font-medium">{titleOf(e)}</span>
                   {e.official ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 px-2 py-0.5 text-[10px] text-emerald-300" data-testid="catalog-official">
-                      <BadgeCheck className="h-3 w-3" /> официальный
+                      <BadgeCheck className="h-3 w-3" /> {t("официальный")}
                     </span>
                   ) : null}
                   {e.headers.some((h) => /^authorization$/i.test(h.name)) ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input px-2 py-0.5 text-[10px] text-muted-foreground">
-                      <KeyRound className="h-3 w-3" /> ключ
+                      <KeyRound className="h-3 w-3" /> {t("ключ")}
                     </span>
                   ) : null}
                 </span>
@@ -498,9 +522,9 @@ function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Ent
           ))}
         </div>
       ) : res && st && st.entries > 0 ? (
-        <Notice>{official === "true" ? "Официальных серверов не найдено — посмотрите «Все» или подключите сервер вручную." : "Ничего не найдено. Попробуйте другое слово, другую категорию или подключите сервер вручную."}</Notice>
+        <Notice>{official === "true" ? t("Официальных серверов не найдено — посмотрите «Все» или подключите сервер вручную.") : t("Ничего не найдено. Попробуйте другое слово, другую категорию или подключите сервер вручную.")}</Notice>
       ) : null}
-      {res && res.total > res.data.length ? <p className="text-xs text-muted-foreground">Показаны первые {res.data.length} из {res.total.toLocaleString("ru-RU")} — уточните поиск.</p> : null}
+      {res && res.total > res.data.length ? <p className="text-xs text-muted-foreground">{t("Показаны первые {n} из {total} — уточните поиск.", { n: res.data.length, total: res.total.toLocaleString(locale) })}</p> : null}
     </div>
   );
 }

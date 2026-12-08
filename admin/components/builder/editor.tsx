@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import { api, ApiError, fmt } from "@/lib/api";
 import { navigate } from "@/lib/nav";
+import { useT, type T } from "@/lib/i18n";
 import { Badge, Notice } from "@/components/ui/fields";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/confirm";
@@ -72,16 +73,19 @@ interface Check {
 /** Разделы следующих этапов концепта (триггеры, согласования с условиями, журнал) — на рабочем экране скрыты. */
 const HIDDEN: SectionKey[] = ["launch", "approvals", "journal"];
 
-/** Сообщения сервера проверки — по-русски, где они типовые. */
+/** Сообщения сервера проверки — по-русски, где они типовые; `{x}` — часть сообщения из скобок выражения. Переводятся через t. */
 const SERVER_MSG: [RegExp, string][] = [
   [/^instructions are empty$/, "Инструкции пустые"],
   [/^title is required$/, "Нужно название"],
-  [/^skill (\S+) has no text$/, "У навыка $1 нет текста"],
-  [/^unknown role (\S+)$/, "Нет роли $1"],
-  [/^\/(\S+) is mentioned but not connected$/, "Инструмент /$1 упомянут, но не подключён"],
+  [/^skill (\S+) has no text$/, "У навыка {x} нет текста"],
+  [/^unknown role (\S+)$/, "Нет роли {x}"],
+  [/^\/(\S+) is mentioned but not connected$/, "Инструмент /{x} упомянут, но не подключён"],
 ];
-const ru = (m: string) => {
-  for (const [re, t] of SERVER_MSG) if (re.test(m)) return m.replace(re, t);
+const ru = (m: string, t: T) => {
+  for (const [re, key] of SERVER_MSG) {
+    const hit = re.exec(m);
+    if (hit) return t(key, { x: hit[1] ?? "" });
+  }
   return m;
 };
 
@@ -114,6 +118,7 @@ const draftBody = (form: BuilderForm, revision: number) => ({
  * Правки сохраняются в черновик через 1 с, действующая версия не меняется до публикации.
  */
 export function BuilderEditor({ agentId, me, canEdit, canPublish }: { agentId: string; me: string; canEdit: boolean; canPublish: boolean }) {
+  const t = useT();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [draft, setDraft] = useState<DraftView | null>(null);
@@ -143,9 +148,9 @@ export function BuilderEditor({ agentId, me, canEdit, canPublish }: { agentId: s
       }
       setKey((k) => k + 1);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Не удалось открыть агента");
+      setError(e instanceof ApiError ? e.message : t("Не удалось открыть агента"));
     }
-  }, [agentId, canEdit]);
+  }, [agentId, canEdit, t]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -166,6 +171,7 @@ function Loading() {
 
 /** Агент из CI: в конструкторе только просмотр; «Перевести в конструктор» делает конструктор источником версий. */
 function CiView({ summary, canEdit, onAdopted }: { summary: Summary; canEdit: boolean; onAdopted: () => Promise<void> }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const adopt = async () => {
@@ -175,7 +181,7 @@ function CiView({ summary, canEdit, onAdopted }: { summary: Summary; canEdit: bo
       await api(`/admin/agents/${encodeURIComponent(summary.id)}/adopt`, { method: "POST", body: {} });
       await onAdopted();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "Не удалось перевести агента");
+      setErr(e instanceof ApiError ? e.message : t("Не удалось перевести агента"));
     } finally {
       setBusy(false);
     }
@@ -183,19 +189,17 @@ function CiView({ summary, canEdit, onAdopted }: { summary: Summary; canEdit: bo
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-6 py-12" data-testid="builder-ci">
       <Button variant="ghost" onClick={() => navigate("/agents")} data-testid="builder-back">
-        ← К агентам
+        {t("← К агентам")}
       </Button>
       <h1 className="text-2xl font-semibold">{summary.title}</h1>
       <Notice testId="ci-notice">
-        Версии этого агента загружает CI. В конструкторе он открыт только для просмотра. Чтобы править его здесь, переведите агента в конструктор: после этого загрузка версий из CI для него будет отклоняться.
+        {t("Версии этого агента загружает CI. В конструкторе он открыт только для просмотра. Чтобы править его здесь, переведите агента в конструктор: после этого загрузка версий из CI для него будет отклоняться.")}
       </Notice>
       {err ? <Notice tone="bad">{err}</Notice> : null}
-      <p className="text-sm text-muted-foreground">
-        Действует v{summary.currentVersion ?? "—"} · версий: {summary.versions.length}
-      </p>
+      <p className="text-sm text-muted-foreground">{t("Действует v{version} · версий: {count}", { version: summary.currentVersion ?? "—", count: summary.versions.length })}</p>
       {canEdit ? (
         <Button onClick={() => void adopt()} disabled={busy || !summary.currentVersion} data-testid="builder-adopt">
-          Перевести в конструктор
+          {t("Перевести в конструктор")}
         </Button>
       ) : null}
     </div>
@@ -223,6 +227,7 @@ function Editor({
   canPublish: boolean;
   reload: () => Promise<void>;
 }) {
+  const t = useT();
   const initial = useMemo(() => formOf(draft.spec, draft.texts, draft.meta), [draft]);
   const methods = useForm<BuilderForm>({ defaultValues: initial, resolver: zodResolver(BuilderForm), mode: "onChange" });
   const form = useWatch({ control: methods.control }) as BuilderForm;
@@ -239,9 +244,12 @@ function Editor({
   const revision = useRef(draft.revision);
   const readOnly = !canEdit;
 
-  const groups: CatalogGroup[] = useMemo(() => catalog.groups.map((g) => ({ ref: g.ref, title: g.title, subtitle: g.subtitle, tools: g.tools.map((t) => ({ key: t.key, risk: t.riskClass, note: t.description })) })), [catalog]);
+  const groups: CatalogGroup[] = useMemo(
+    () => catalog.groups.map((g) => ({ ref: g.ref, title: g.ref === "registry" ? t("Встроенные") : g.title, subtitle: g.subtitle, tools: g.tools.map((x) => ({ key: x.key, risk: x.riskClass, note: x.description })) })),
+    [catalog, t],
+  );
   const env: BuilderEnv = { catalog: groups, models: catalog.models, roles: catalog.roles, readOnly, idLocked: true };
-  const riskOf = useCallback((k: string) => groups.flatMap((g) => g.tools).find((t) => t.key === k)?.risk ?? null, [groups]);
+  const riskOf = useCallback((k: string) => groups.flatMap((g) => g.tools).find((x) => x.key === k)?.risk ?? null, [groups]);
 
   const refreshChecks = useCallback(async () => {
     const id = encodeURIComponent(summary.id);
@@ -274,8 +282,8 @@ function Editor({
           setSave({ kind: "saved", at: d.updatedAt });
           await refreshChecks();
         } catch (e) {
-          if (e instanceof ApiError && e.code === "draft_conflict") setSave({ kind: "conflict", by: "другой автор" });
-          else setSave({ kind: "error", text: e instanceof ApiError ? e.message : "Не удалось сохранить" });
+          if (e instanceof ApiError && e.code === "draft_conflict") setSave({ kind: "conflict", by: t("другой автор") });
+          else setSave({ kind: "error", text: e instanceof ApiError ? e.message : t("Не удалось сохранить") });
         }
       })();
     }, 1000);
@@ -284,21 +292,21 @@ function Editor({
     };
   }, [JSON.stringify(form)]);
 
-  const clientErrors = flattenErrors(methods.formState.errors);
-  const serverErrors = (check?.errors ?? []).map((i) => ({ path: i.path, message: ru(i.message) }));
+  const clientErrors = flattenErrors(methods.formState.errors).map((i) => ({ ...i, message: t(i.message) }));
+  const serverErrors = (check?.errors ?? []).map((i) => ({ path: i.path, message: ru(i.message, t) }));
   const errors: Issue[] = [...clientErrors, ...serverErrors.filter((s) => !clientErrors.some((c) => c.path === s.path))];
-  const connected = new Set(form.tools.map((t) => shortName(t.key)));
+  const connected = new Set(form.tools.map((x) => shortName(x.key)));
   const warnings: Issue[] = mentions(form.instructions ?? "")
     .filter((m) => !connected.has(m))
-    .map((m) => ({ path: "instructions", message: `Инструмент /${m} упомянут, но не подключён` }));
+    .map((m) => ({ path: "instructions", message: t("Инструмент /{x} упомянут, но не подключён", { x: m }) }));
   const states = sectionStates(errors, warnings);
-  const dangers = useMemo(() => dangersOf(base, form, riskOf), [base, form, riskOf]);
-  const changes = useMemo(() => (base ? formChanges(base, form) : []), [base, form]);
+  const dangers = useMemo(() => dangersOf(base, form, riskOf, t), [base, form, riskOf, t]);
+  const changes = useMemo(() => (base ? formChanges(base, form, t) : []), [base, form, t]);
   const texts = [
-    ...(form.instructions !== (base?.instructions ?? "") ? [{ label: "Инструкции", before: base?.instructions ?? "", after: form.instructions }] : []),
+    ...(form.instructions !== (base?.instructions ?? "") ? [{ label: t("Инструкции"), before: base?.instructions ?? "", after: form.instructions }] : []),
     ...form.skills.flatMap((s) => {
       const p = base?.skills.find((x) => x.name === s.name);
-      return (p?.text ?? "") !== s.text ? [{ label: `Навык ${s.name}`, before: p?.text ?? "", after: s.text }] : [];
+      return (p?.text ?? "") !== s.text ? [{ label: t("Навык {name}", { name: s.name }), before: p?.text ?? "", after: s.text }] : [];
     }),
   ];
   const View = SECTION_VIEW[active];
@@ -316,14 +324,14 @@ function Editor({
       });
       if (r.state === "review") {
         setState({ state: "review", submittedBy: me, note });
-        setMsg({ tone: "ok", text: "Стало опаснее — черновик отправлен на проверку. Опубликует другой человек с правом публикации." });
+        setMsg({ tone: "ok", text: t("Стало опаснее — черновик отправлен на проверку. Опубликует другой человек с правом публикации.") });
       } else {
-        setMsg({ tone: "ok", text: `Опубликована v${r.version}.` });
+        setMsg({ tone: "ok", text: t("Опубликована v{version}.", { version: r.version }) });
         await reload();
       }
     } catch (e) {
-      if (e instanceof ApiError && e.code === "draft_conflict") throw new Error("Черновик изменился, пока вы его смотрели. Обновите страницу.", { cause: e });
-      throw new Error(e instanceof ApiError ? e.message : "Не удалось опубликовать", { cause: e });
+      if (e instanceof ApiError && e.code === "draft_conflict") throw new Error(t("Черновик изменился, пока вы его смотрели. Обновите страницу."), { cause: e });
+      throw new Error(e instanceof ApiError ? e.message : t("Не удалось опубликовать"), { cause: e });
     }
   };
 
@@ -331,18 +339,18 @@ function Editor({
     <BuilderContext.Provider value={env}>
       <FormProvider {...methods}>
         <BuilderShell
-          title={`Агент: ${form.title || "без названия"}`}
+          title={t("Агент: {title}", { title: form.title || t("без названия") })}
           onBack={() => navigate("/agents")}
           hidden={HIDDEN}
           badges={
             <>
-              {readOnly ? <Badge testId="readonly-badge">только просмотр</Badge> : null}
+              {readOnly ? <Badge testId="readonly-badge">{t("только просмотр")}</Badge> : null}
               {inReview ? (
                 <Badge tone="warn" testId="review-badge">
-                  на проверке{state.submittedBy ? ` · отправил ${state.submittedBy}` : ""}
+                  {state.submittedBy ? t("на проверке · отправил {name}", { name: state.submittedBy }) : t("на проверке")}
                 </Badge>
               ) : null}
-              <Badge testId="draft-state">{summary.currentVersion ? `черновик · действует v${summary.currentVersion}` : "черновик · ещё не опубликован"}</Badge>
+              <Badge testId="draft-state">{summary.currentVersion ? t("черновик · действует v{version}", { version: summary.currentVersion }) : t("черновик · ещё не опубликован")}</Badge>
             </>
           }
           states={states}
@@ -354,11 +362,11 @@ function Editor({
               value={tab}
               onChange={setTab}
               tabs={[
-                { key: "check", label: "Проверка", content: <CheckPanel errors={errors} warnings={warnings} onGo={(p) => setActive(sectionOf(p))} /> },
-                { key: "diff", label: "Отличия", content: <DiffView baseVersion={summary.currentVersion} dangers={dangers} changes={changes} texts={texts} /> },
+                { key: "check", label: t("Проверка"), content: <CheckPanel errors={errors} warnings={warnings} onGo={(p) => setActive(sectionOf(p))} /> },
+                { key: "diff", label: t("Отличия"), content: <DiffView baseVersion={summary.currentVersion} dangers={dangers} changes={changes} texts={texts} /> },
                 {
                   key: "spec",
-                  label: "Спека",
+                  label: t("Спека"),
                   content: (
                     <pre className="overflow-x-auto rounded-xl bg-muted/60 p-4 font-mono text-[11.5px] leading-5" data-testid="spec-text">
                       {specText || JSON.stringify(toSpec(form, { tenant: "-", version: nextVersion, createdBy: form.owner }), null, 2)}
@@ -380,15 +388,15 @@ function Editor({
               {inReview && !iSubmitted && canPublish ? (
                 <>
                   <Button variant="destructive" onClick={() => setRejecting(true)} data-testid="review-reject">
-                    Отклонить
+                    {t("Отклонить")}
                   </Button>
                   <Button onClick={() => void doPublish("").catch((e: Error) => setMsg({ tone: "bad", text: e.message }))} disabled={busy || errors.length > 0} data-testid="review-approve">
-                    Одобрить и опубликовать
+                    {t("Одобрить и опубликовать")}
                   </Button>
                 </>
               ) : canPublish && !readOnly ? (
                 <Button onClick={() => setPublish(true)} disabled={busy || errors.length > 0 || save.kind === "conflict" || (inReview && iSubmitted)} data-testid="publish-open">
-                  {inReview && iSubmitted ? "Ждёт проверки" : dangers.length ? "Отправить на проверку" : "Опубликовать"}
+                  {inReview && iSubmitted ? t("Ждёт проверки") : dangers.length ? t("Отправить на проверку") : t("Опубликовать")}
                 </Button>
               ) : null}
             </>
@@ -407,10 +415,10 @@ function Editor({
         <PublishDialog open={publish} onOpenChange={setPublish} dangers={dangers} nextVersion={nextVersion} onSubmit={doPublish} />
         {rejecting ? (
           <Confirm
-            title="Отклонить черновик?"
-            object={`${summary.title} · отправил ${state.submittedBy ?? "—"}`}
-            consequences="Черновик вернётся автору с вашей причиной; действующая версия не меняется."
-            action="Отклонить"
+            title={t("Отклонить черновик?")}
+            object={t("{title} · отправил {name}", { title: summary.title, name: state.submittedBy ?? "—" })}
+            consequences={t("Черновик вернётся автору с вашей причиной; действующая версия не меняется.")}
+            action={t("Отклонить")}
             onClose={() => setRejecting(false)}
             onConfirm={async (reason) => {
               await api(`/admin/agents/${encodeURIComponent(summary.id)}/draft/reject`, { method: "POST", body: { reason } });
@@ -420,10 +428,10 @@ function Editor({
         ) : null}
         {rollback !== null ? (
           <Confirm
-            title={`Включить v${rollback}?`}
+            title={t("Включить v{version}?", { version: rollback })}
             object={summary.title}
-            consequences="Новые запуски сразу пойдут на выбранную версию; черновик не меняется. Укажите причину — она попадёт в журнал."
-            action="Включить"
+            consequences={t("Новые запуски сразу пойдут на выбранную версию; черновик не меняется. Укажите причину — она попадёт в журнал.")}
+            action={t("Включить")}
             onClose={() => setRollback(null)}
             onConfirm={async (reason) => {
               await api(`/admin/agents/${encodeURIComponent(summary.id)}/rollback`, { method: "POST", body: { version: rollback, reason } });
@@ -437,35 +445,40 @@ function Editor({
 }
 
 function SaveLine({ save, onReload }: { save: SaveState; onReload: () => void }) {
+  const t = useT();
   if (save.kind === "conflict")
     return (
       <span className="flex items-center gap-3 text-sm text-destructive" data-testid="save-conflict">
-        Черновик изменил другой автор — ваши последние правки не сохранены.
+        {t("Черновик изменил другой автор — ваши последние правки не сохранены.")}
         <Button variant="outline" className="px-3 py-1 text-xs" onClick={onReload} data-testid="save-reload">
-          Загрузить его версию
+          {t("Загрузить его версию")}
         </Button>
       </span>
     );
   return (
     <span className={save.kind === "error" ? "text-sm text-destructive" : "text-sm text-muted-foreground"} data-testid="saved-at" data-state={save.kind}>
-      {save.kind === "saved" ? `Черновик сохранён ${fmt(save.at)}` : save.kind === "error" ? save.text : "Сохраняется…"}
+      {save.kind === "saved" ? t("Черновик сохранён {at}", { at: fmt(save.at) }) : save.kind === "error" ? save.text : t("Сохраняется…")}
     </span>
   );
 }
 
 function CheckPanel({ errors, warnings, onGo }: { errors: Issue[]; warnings: Issue[]; onGo: (path: string) => void }) {
-  const label = (p: string) => SECTIONS.find((s) => s.key === sectionOf(p))?.label;
+  const t = useT();
+  const label = (p: string) => {
+    const s = SECTIONS.find((x) => x.key === sectionOf(p));
+    return s ? t(s.label) : undefined;
+  };
   if (!errors.length && !warnings.length)
     return (
       <p className="text-sm text-emerald-200" data-testid="check-ok">
-        Черновик проходит проверку — его можно публиковать.
+        {t("Черновик проходит проверку — его можно публиковать.")}
       </p>
     );
   return (
     <div className="space-y-4" data-testid="check-list">
       {[
-        { items: errors, tone: "text-destructive", title: "Ошибки — публикация недоступна", tid: "check-error" },
-        { items: warnings, tone: "text-amber-200", title: "Предупреждения", tid: "check-warning" },
+        { items: errors, tone: "text-destructive", title: t("Ошибки — публикация недоступна"), tid: "check-error" },
+        { items: warnings, tone: "text-amber-200", title: t("Предупреждения"), tid: "check-warning" },
       ]
         .filter((g) => g.items.length)
         .map((g) => (
@@ -487,10 +500,11 @@ function CheckPanel({ errors, warnings, onGo }: { errors: Issue[]; warnings: Iss
 }
 
 function Versions({ summary, canPublish, onRollback }: { summary: Summary; canPublish: boolean; onRollback: (v: number) => void }) {
+  const t = useT();
   if (!summary.versions.length) return null;
   return (
     <div className="mt-8">
-      <p className="mb-2 text-sm font-medium">Версии</p>
+      <p className="mb-2 text-sm font-medium">{t("Версии")}</p>
       <ul className="overflow-hidden rounded-2xl border border-border bg-card" data-testid="versions">
         {summary.versions.map((v) => (
           <li key={v.version} className="flex items-center gap-3 border-b border-border px-5 py-3 last:border-b-0" data-testid="version-row">
@@ -499,10 +513,10 @@ function Versions({ summary, canPublish, onRollback }: { summary: Summary; canPu
               {fmt(v.createdAt)} · {v.uploadedBy}
             </span>
             {v.version === summary.currentVersion ? (
-              <Badge tone="ok">действует</Badge>
+              <Badge tone="ok">{t("действует")}</Badge>
             ) : canPublish ? (
               <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => onRollback(v.version)} data-testid="version-rollback">
-                Включить
+                {t("Включить")}
               </Button>
             ) : null}
           </li>

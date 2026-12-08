@@ -14,6 +14,7 @@ import { DbIcon, ENGINE_GROUPS, ENGINES } from "@/components/db-icon";
 import { DatabaseParams } from "@/components/database-params";
 import { McpWizard } from "@/components/mcp-wizard";
 import { cn } from "@/lib/utils";
+import { useT, type T } from "@/lib/i18n";
 
 type Risk = "read" | "write" | "external" | "irreversible";
 const RISK: { value: Risk; label: string }[] = [
@@ -22,7 +23,8 @@ const RISK: { value: Risk; label: string }[] = [
   { value: "external", label: "внешнее" },
   { value: "irreversible", label: "необратимое" },
 ];
-const riskLabel = (r: Risk | null) => RISK.find((x) => x.value === r)?.label ?? "без класса";
+const riskLabel = (t: T, r: Risk | null) => t(RISK.find((x) => x.value === r)?.label ?? "без класса");
+const riskOptions = (t: T) => RISK.map((r) => ({ ...r, label: t(r.label) }));
 
 interface BuiltinTool {
   key: string;
@@ -57,6 +59,7 @@ const errText = (e: unknown, d: string) => (e instanceof ApiError ? e.message : 
 
 /** Права ролей на один инструмент: включение роли добавляет грант, выключение — снимает. */
 function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: RoleRow[]; can: Can; onChanged: () => Promise<void> }) {
+  const t = useT();
   const [msg, setMsg] = useState<string | null>(null);
   const toggle = async (r: RoleRow, on: boolean) => {
     const next = on ? [...new Set([...r.grants, grant])] : r.grants.filter((g) => g !== grant);
@@ -65,7 +68,7 @@ function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: Role
       await onChanged();
       setMsg(null);
     } catch (e) {
-      setMsg(errText(e, "Права не изменены"));
+      setMsg(errText(e, t("Права не изменены")));
     }
   };
   return (
@@ -85,6 +88,7 @@ function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: Role
 
 /** Раздел «MCP подключения» или «Инструменты» (встроенные) — два пункта меню. */
 export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "builtin" }) {
+  const t = useT();
   const tab = kind;
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -108,35 +112,35 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
     );
   if (open) return <ConnectionCard id={open} can={can} roles={roles.page?.data ?? []} reloadRoles={roles.reload} onBack={() => (setOpen(null), void conns.reload())} />;
 
-  const setBuiltinRisk = async (t: BuiltinTool, riskClass: Risk) => {
+  const setBuiltinRisk = async (tool: BuiltinTool, riskClass: Risk) => {
     setMsg(null);
     try {
-      await api(`/tools/${encodeURIComponent(t.name)}/${t.version}/risk-class`, { method: "PUT", body: { riskClass } });
+      await api(`/tools/${encodeURIComponent(tool.name)}/${tool.version}/risk-class`, { method: "PUT", body: { riskClass } });
       await builtin.reload();
     } catch (e) {
-      setMsg({ tone: "bad", text: errText(e, "Класс не назначен") });
+      setMsg({ tone: "bad", text: errText(e, t("Класс не назначен")) });
     }
   };
   return (
     <Page
       testId={tab === "connections" ? "connections" : "tools"}
-      title={tab === "connections" ? "MCP подключения" : "Инструменты"}
+      title={tab === "connections" ? t("MCP подключения") : t("Инструменты")}
       lead={
         tab === "connections"
-          ? "MCP-подключения к внешним системам. Инструмент подключения доступен агентам, когда у него есть класс риска и право роли."
-          : "Встроенные инструменты runtime. Инструмент доступен агентам, когда у него есть класс риска и право роли."
+          ? t("MCP-подключения к внешним системам. Инструмент подключения доступен агентам, когда у него есть класс риска и право роли.")
+          : t("Встроенные инструменты runtime. Инструмент доступен агентам, когда у него есть класс риска и право роли.")
       }
       actions={
         tab === "connections" && can("admin:connections:create") ? (
           <Button onClick={() => setCreating(true)} data-testid="connection-create-open">
-            <Plus className="h-4 w-4" /> Подключение
+            <Plus className="h-4 w-4" /> {t("Подключение")}
           </Button>
         ) : null
       }
     >
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
       {tab === "connections" ? (
-        <List testId="connections-list" empty="Подключений пока нет.">
+        <List testId="connections-list" empty={t("Подключений пока нет.")}>
           {(conns.page?.data ?? []).map((c) => (
             <Row key={c.id} testId="connection-row" onClick={() => setOpen(c.id)}>
               <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
@@ -145,36 +149,39 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
               <div className="row-title min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{c.title ?? c.id}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  <span className="font-mono">mcp:{c.id}</span> · инструментов {c.tools}
-                  {c.pendingTools ? `, без класса ${c.pendingTools}` : ""}
+                  <span className="font-mono">mcp:{c.id}</span> · {t("инструментов {n}", { n: c.tools })}
+                  {c.pendingTools ? t(", без класса {n}", { n: c.pendingTools }) : ""}
                 </p>
               </div>
-              <Badge tone={c.status === "open" ? "ok" : "bad"}>{c.status === "open" ? "открыто" : "закрыто"}</Badge>
+              <Badge tone={c.status === "open" ? "ok" : "bad"}>{c.status === "open" ? t("открыто") : t("закрыто")}</Badge>
               <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
             </Row>
           ))}
         </List>
       ) : (
-        <List testId="builtin-list" empty="Встроенные инструменты ещё не зарегистрированы.">
-          {(builtin.page?.data ?? []).map((t) => (
-            <li key={t.key} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="builtin-row">
+        <List testId="builtin-list" empty={t("Встроенные инструменты ещё не зарегистрированы.")}>
+          {(builtin.page?.data ?? []).map((b) => (
+            <li key={b.key} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="builtin-row">
               <div className="flex items-center gap-3">
                 <Wrench className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">
-                    {t.name} <span className="text-xs text-muted-foreground">v{t.version} · {t.queue}</span>
+                    {b.name}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      v{b.version} · {b.queue}
+                    </span>
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">{t.description}</p>
+                  <p className="truncate text-xs text-muted-foreground">{b.description}</p>
                 </div>
-                {!t.riskClass ? <Badge tone="warn">недоступен агентам</Badge> : null}
-                <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setRoleOf(roleOf === t.key ? null : t.key)}>
-                  Роли
+                {!b.riskClass ? <Badge tone="warn">{t("недоступен агентам")}</Badge> : null}
+                <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setRoleOf(roleOf === b.key ? null : b.key)}>
+                  {t("Роли")}
                 </Button>
               </div>
               <div className="mt-2">
-                <Pills value={t.riskClass ?? ""} disabled={!can("admin:tools:risk")} onChange={(v) => v && void setBuiltinRisk(t, v)} testId="builtin-risk" options={RISK} />
+                <Pills value={b.riskClass ?? ""} disabled={!can("admin:tools:risk")} onChange={(v) => v && void setBuiltinRisk(b, v)} testId="builtin-risk" options={riskOptions(t)} />
               </div>
-              {roleOf === t.key ? <RolesFor grant={`tool:use:${t.name}`} roles={roles.page?.data ?? []} can={can} onChanged={roles.reload} /> : null}
+              {roleOf === b.key ? <RolesFor grant={`tool:use:${b.name}`} roles={roles.page?.data ?? []} can={can} onChanged={roles.reload} /> : null}
             </li>
           ))}
         </List>
@@ -184,6 +191,7 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
 }
 
 export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: string; can: Can; roles: RoleRow[]; reloadRoles: () => Promise<void>; onBack: () => void }) {
+  const t = useT();
   const c = useOne<Omit<ConnRow, "tools" | "pendingTools"> & { tools: ConnTool[] }>(`/connections/${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
   const [bulkRisk, setBulkRisk] = useState<Risk | null>(null);
@@ -198,12 +206,17 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
       await c.reload();
       setMsg({ tone: "ok", text });
     } catch (e) {
-      setMsg({ tone: "bad", text: errText(e, "Не удалось выполнить действие") });
+      setMsg({ tone: "bad", text: errText(e, t("Не удалось выполнить действие")) });
     }
   };
   const d = c.data;
-  if (!d) return <Page testId="connection-card" title={id} lead={c.error ?? "Загрузка…"}>{null}</Page>;
-  const tools = d.tools.filter((t) => !t.missing);
+  if (!d)
+    return (
+      <Page testId="connection-card" title={id} lead={c.error ?? t("Загрузка…")}>
+        {null}
+      </Page>
+    );
+  const tools = d.tools.filter((x) => !x.missing);
   return (
     <Page
       testId="connection-card"
@@ -211,148 +224,157 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
       lead={`mcp:${d.id} · ${d.url}`}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={d.status === "open" ? "ok" : "bad"} testId="connection-status">
-          {d.status === "open" ? "открыто" : "закрыто"}
+          {d.status === "open" ? t("открыто") : t("закрыто")}
         </Badge>
         <div className="flex-1" />
         {can("admin:connections:update") ? (
-          <Button variant="outline" data-testid="tools-refresh" onClick={() => void act(async () => ((await api(`${path}/tools/refresh`, { method: "POST", body: {} })), "Список инструментов обновлён."))}>
-            <RefreshCw className="h-4 w-4" /> Обновить инструменты
+          <Button variant="outline" data-testid="tools-refresh" onClick={() => void act(async () => (await api(`${path}/tools/refresh`, { method: "POST", body: {} }), t("Список инструментов обновлён.")))}>
+            <RefreshCw className="h-4 w-4" /> {t("Обновить инструменты")}
           </Button>
         ) : null}
         {can("admin:connections:close") && d.status === "open" ? (
           <Button variant="destructive" onClick={() => setConfirm(true)} data-testid="connection-close">
-            Закрыть
+            {t("Закрыть")}
           </Button>
         ) : null}
         {can("admin:connections:close") && d.status === "closed" ? (
           <Button
             variant="outline"
             data-testid="connection-open"
-            onClick={() => void act(async () => ((await api<{ status: string }>(`${path}/open`, { method: "POST", body: {} })).status === "open" ? "Подключение снова открыто." : "Состояние не изменилось."))}
+            onClick={() => void act(async () => ((await api<{ status: string }>(`${path}/open`, { method: "POST", body: {} })).status === "open" ? t("Подключение снова открыто.") : t("Состояние не изменилось.")))}
           >
-            Открыть
+            {t("Открыть")}
           </Button>
         ) : null}
       </div>
-      {msg ? <Notice tone={msg.tone} testId="connection-msg">{msg.text}</Notice> : null}
+      {msg ? (
+        <Notice tone={msg.tone} testId="connection-msg">
+          {msg.text}
+        </Notice>
+      ) : null}
       {d.kind === "database" ? (
         <DatabaseParams id={d.id} canEdit={can("admin:connections:update")} onSaved={c.reload} />
       ) : (
-      <Card title="Учётная запись" testId="connection-auth">
-        {d.auth.mode === "service_account" ? (
-          <p className="text-sm">
-            Сервисная учётная запись, секрет в vault: <span className="font-mono text-xs" data-testid="secret-ref">{d.auth.secretRef}</span>
-            <span className="block text-xs text-muted-foreground">Значение секрета консоль не показывает и не принимает.</span>
-          </p>
-        ) : (
-          <p className="text-sm">{d.auth.mode === "user_account" ? "Учётная запись каждого пользователя" : "Без авторизации"}</p>
-        )}
-        {d.lastError ? <p className="mt-2 text-xs text-destructive">Последняя ошибка: {d.lastError}</p> : null}
-        <p className="mt-1 text-xs text-muted-foreground">Инструменты обновлены {fmt(d.toolsRefreshedAt)}</p>
-      </Card>
+        <Card title={t("Учётная запись")} testId="connection-auth">
+          {d.auth.mode === "service_account" ? (
+            <p className="text-sm">
+              {t("Сервисная учётная запись, секрет в vault:")}{" "}
+              <span className="font-mono text-xs" data-testid="secret-ref">
+                {d.auth.secretRef}
+              </span>
+              <span className="block text-xs text-muted-foreground">{t("Значение секрета консоль не показывает и не принимает.")}</span>
+            </p>
+          ) : (
+            <p className="text-sm">{d.auth.mode === "user_account" ? t("Учётная запись каждого пользователя") : t("Без авторизации")}</p>
+          )}
+          {d.lastError ? <p className="mt-2 text-xs text-destructive">{t("Последняя ошибка: {error}", { error: d.lastError })}</p> : null}
+          <p className="mt-1 text-xs text-muted-foreground">{t("Инструменты обновлены {date}", { date: fmt(d.toolsRefreshedAt) })}</p>
+        </Card>
       )}
-      {can("admin:connections:update") && d.tools.some((t) => !t.missing) ? (
-        <Card title={d.kind === "database" ? "Класс риска для всех таблиц и запросов" : "Класс риска для всех инструментов"} testId="risk-all">
+      {can("admin:connections:update") && d.tools.some((x) => !x.missing) ? (
+        <Card title={d.kind === "database" ? t("Класс риска для всех таблиц и запросов") : t("Класс риска для всех инструментов")} testId="risk-all">
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2" data-testid="risk-all-buttons">
               {RISK.map((r) => {
-                const live = d.tools.filter((t) => !t.missing);
-                const on = live.length > 0 && live.every((t) => t.riskClass === r.value);
+                const live = d.tools.filter((x) => !x.missing);
+                const on = live.length > 0 && live.every((x) => x.riskClass === r.value);
                 return (
                   <Button key={r.value} variant={on ? "default" : "outline"} aria-pressed={on} data-value={r.value} onClick={() => setBulkRisk(r.value)}>
-                    {r.label}
+                    {t(r.label)}
                   </Button>
                 );
               })}
             </div>
             <p className="text-xs text-muted-foreground">
-              Меняет класс сразу у всех инструментов {d.kind === "database" ? "базы" : "подключения"}; по одному — ниже. «Запись», «внешнее» и «необратимое» идут через согласование сотрудника.
+              {d.kind === "database"
+                ? t("Меняет класс сразу у всех инструментов базы; по одному — ниже. «Запись», «внешнее» и «необратимое» идут через согласование сотрудника.")
+                : t("Меняет класс сразу у всех инструментов подключения; по одному — ниже. «Запись», «внешнее» и «необратимое» идут через согласование сотрудника.")}
             </p>
           </div>
         </Card>
       ) : null}
       {bulkRisk ? (
         <Confirm
-          title={`Класс «${riskLabel(bulkRisk)}» для всех инструментов?`}
-          object={`${d.title ?? d.id} (mcp:${d.id}): ${d.tools.filter((t) => !t.missing).length} инстр.`}
+          title={t("Класс «{risk}» для всех инструментов?", { risk: riskLabel(t, bulkRisk) })}
+          object={t("{name} (mcp:{id}): {n} инстр.", { name: d.title ?? d.id, id: d.id, n: d.tools.filter((x) => !x.missing).length })}
           consequences={
             bulkRisk === "read"
-              ? "Все инструменты станут «чтением» и будут выполняться без согласования — в том числе изменяющие данные. Выбирайте, только если учётка базы может лишь читать."
-              : "Классы отдельных инструментов будут заменены. Действия этих классов помощник выполняет только после согласования сотрудника."
+              ? t("Все инструменты станут «чтением» и будут выполняться без согласования — в том числе изменяющие данные. Выбирайте, только если учётка базы может лишь читать.")
+              : t("Классы отдельных инструментов будут заменены. Действия этих классов помощник выполняет только после согласования сотрудника.")
           }
-          action="Применить"
+          action={t("Применить")}
           onClose={() => setBulkRisk(null)}
           onConfirm={async () => {
             const r = await api<{ changed: string[] }>(`${path}/risk-class`, { method: "PUT", body: { riskClass: bulkRisk } });
             await c.reload();
-            setMsg({ tone: "ok", text: r.changed.length ? `Класс «${riskLabel(bulkRisk)}» назначен: ${r.changed.length} инстр.` : "Все инструменты уже в этом классе." });
+            setMsg({ tone: "ok", text: r.changed.length ? t("Класс «{risk}» назначен: {n} инстр.", { risk: riskLabel(t, bulkRisk), n: r.changed.length }) : t("Все инструменты уже в этом классе.") });
           }}
         />
       ) : null}
-      <List testId="connection-tools" empty="Инструменты ещё не получены.">
-        {tools.map((t) => (
-          <li key={t.name} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="connection-tool" data-tool={t.name}>
+      <List testId="connection-tools" empty={t("Инструменты ещё не получены.")}>
+        {tools.map((tool) => (
+          <li key={tool.name} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="connection-tool" data-tool={tool.name}>
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
-                <p className="font-mono text-sm">{t.name}</p>
-                {t.description ? <p className="truncate text-xs text-muted-foreground">{t.description}</p> : null}
+                <p className="font-mono text-sm">{tool.name}</p>
+                {tool.description ? <p className="truncate text-xs text-muted-foreground">{tool.description}</p> : null}
               </div>
-              {t.riskClass ? (
-                <Badge testId="tool-risk">{riskLabel(t.riskClass)}</Badge>
+              {tool.riskClass ? (
+                <Badge testId="tool-risk">{riskLabel(t, tool.riskClass)}</Badge>
               ) : (
                 <>
                   <Badge tone="warn" testId="tool-unavailable">
-                    недоступен агентам
+                    {t("недоступен агентам")}
                   </Badge>
                   {can("admin:connections:update") ? (
-                    <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => setAssigning(t.name)} data-testid="tool-assign">
-                      Назначить класс
+                    <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => setAssigning(tool.name)} data-testid="tool-assign">
+                      {t("Назначить класс")}
                     </Button>
                   ) : null}
                 </>
               )}
-              <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setRoleOf(roleOf === t.name ? null : t.name)}>
-                Роли
+              <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setRoleOf(roleOf === tool.name ? null : tool.name)}>
+                {t("Роли")}
               </Button>
             </div>
-            {(t.riskClass || assigning === t.name) && can("admin:connections:update") ? (
+            {(tool.riskClass || assigning === tool.name) && can("admin:connections:update") ? (
               <div className="mt-2">
                 <Pills
-                  value={t.riskClass ?? ""}
+                  value={tool.riskClass ?? ""}
                   testId="tool-risk-pills"
-                  options={RISK}
+                  options={riskOptions(t)}
                   onChange={(v) =>
                     v &&
                     void act(async () => {
-                      await api(`${path}/tools/${encodeURIComponent(t.name)}/risk-class`, { method: "PUT", body: { riskClass: v } });
+                      await api(`${path}/tools/${encodeURIComponent(tool.name)}/risk-class`, { method: "PUT", body: { riskClass: v } });
                       setAssigning(null);
-                      return `Инструменту ${t.name} назначен класс «${riskLabel(v)}».`;
+                      return t("Инструменту {name} назначен класс «{risk}».", { name: tool.name, risk: riskLabel(t, v) });
                     })
                   }
                 />
               </div>
             ) : null}
-            {roleOf === t.name ? <RolesFor grant={`connection:use:${d.id}:${t.name}`} roles={roles} can={can} onChanged={reloadRoles} /> : null}
+            {roleOf === tool.name ? <RolesFor grant={`connection:use:${d.id}:${tool.name}`} roles={roles} can={can} onChanged={reloadRoles} /> : null}
           </li>
         ))}
       </List>
       {confirm ? (
         <Confirm
-          title="Закрыть подключение?"
+          title={t("Закрыть подключение?")}
           object={`${d.title ?? d.id} (mcp:${d.id})`}
-          consequences="Инструменты подключения станут недоступны всем агентам, в том числе в идущих запусках. Настройки, классы риска и права ролей сохранятся — подключение можно открыть снова."
-          action="Закрыть"
+          consequences={t("Инструменты подключения станут недоступны всем агентам, в том числе в идущих запусках. Настройки, классы риска и права ролей сохранятся — подключение можно открыть снова.")}
+          action={t("Закрыть")}
           onClose={() => setConfirm(false)}
           onConfirm={async (reason) => {
             const r = await api<{ status: string }>(`${path}/close`, { method: "POST", body: { reason } });
             await c.reload();
-            setMsg({ tone: "ok", text: r.status === "closed" ? "Подключение закрыто." : `Состояние: ${r.status}` });
+            setMsg({ tone: "ok", text: r.status === "closed" ? t("Подключение закрыто.") : t("Состояние: {status}", { status: r.status }) });
           }}
         />
       ) : null}
@@ -363,6 +385,7 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
 /** Регистрация подключения: для сервисной учётной записи — только ссылка на секрет в vault. */
 export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void; kind?: "mcp" | "database" }) {
   const [f, setF] = useState({ id: "", title: "", url: "", mode: "none" as "none" | "service_account" | "user_account", secretRef: "", kind: kind as "mcp" | "database", engine: "postgres" });
+  const t = useT();
   const [msg, setMsg] = useState<Msg>(null);
   const save = async () => {
     setMsg(null);
@@ -371,31 +394,31 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
       await api("/connections", { method: "POST", body: { id: f.id.trim(), title: f.title.trim() || undefined, url: f.url.trim(), transport: "streamable-http", kind: f.kind, ...(f.kind === "database" ? { engine: f.engine } : {}), auth } });
       onBack();
     } catch (e) {
-      setMsg({ tone: "bad", text: errText(e, "Подключение не создано") });
+      setMsg({ tone: "bad", text: errText(e, t("Подключение не создано")) });
     }
   };
   return (
     <Page
       testId="connection-create"
-      title="Новое подключение"
-      lead="MCP-сервер по Streamable HTTP. После создания получите список инструментов и назначьте им классы риска."
+      title={t("Новое подключение")}
+      lead={t("MCP-сервер по Streamable HTTP. После создания получите список инструментов и назначьте им классы риска.")}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> Назад
+          <ArrowLeft className="h-4 w-4" /> {t("Назад")}
         </Button>
       }
     >
       <div className="space-y-4">
-        <Field label="Идентификатор (латиница, например erp)" value={f.id} onChange={(id) => setF({ ...f, id })} testId="conn-id" />
-        <Field label="Название" value={f.title} onChange={(title) => setF({ ...f, title })} testId="conn-title" />
-        <Field label="Адрес сервера (https://…)" value={f.url} onChange={(url) => setF({ ...f, url })} testId="conn-url" />
+        <Field label={t("Идентификатор (латиница, например erp)")} value={f.id} onChange={(id) => setF({ ...f, id })} testId="conn-id" />
+        <Field label={t("Название")} value={f.title} onChange={(title) => setF({ ...f, title })} testId="conn-title" />
+        <Field label={t("Адрес сервера (https://…)")} value={f.url} onChange={(url) => setF({ ...f, url })} testId="conn-url" />
         {f.kind === "database" ? (
           <div className="flex flex-col gap-2">
-            <p className="text-xs text-muted-foreground">Движок</p>
+            <p className="text-xs text-muted-foreground">{t("Движок")}</p>
             <div className="flex flex-col gap-4" data-testid="conn-engine">
               {ENGINE_GROUPS.map((g) => (
                 <div key={g} className="flex flex-col gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{g}</p>
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{t(g)}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                     {Object.entries(ENGINES)
                       .filter(([, e]) => e.group === g)
@@ -412,7 +435,7 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
                           )}
                         >
                           <DbIcon engine={engine} className="h-8 w-8 rounded-lg" />
-                          <span className="truncate">{e.label}</span>
+                          <span className="truncate">{t(e.label)}</span>
                         </button>
                       ))}
                   </div>
@@ -426,19 +449,25 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
           onChange={(mode) => mode && setF({ ...f, mode })}
           testId="conn-auth"
           options={[
-            { value: "none", label: "без авторизации" },
-            { value: "service_account", label: "сервисная учётная запись" },
-            { value: "user_account", label: "учётная запись пользователя" },
+            { value: "none", label: t("без авторизации") },
+            { value: "service_account", label: t("сервисная учётная запись") },
+            { value: "user_account", label: t("учётная запись пользователя") },
           ]}
         />
         {f.mode === "service_account" ? (
-          <Field label="Ссылка на секрет в vault" hint="Вид путь#поле, например megabrain/erp#token. Значение секрета сюда не вводится." value={f.secretRef} onChange={(secretRef) => setF({ ...f, secretRef })} testId="conn-secret-ref" />
+          <Field
+            label={t("Ссылка на секрет в vault")}
+            hint={t("Вид путь#поле, например megabrain/erp#token. Значение секрета сюда не вводится.")}
+            value={f.secretRef}
+            onChange={(secretRef) => setF({ ...f, secretRef })}
+            testId="conn-secret-ref"
+          />
         ) : null}
       </div>
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
       <div className="flex justify-end">
         <Button onClick={() => void save()} disabled={!f.id || !f.url} data-testid="conn-save">
-          Создать
+          {t("Создать")}
         </Button>
       </div>
     </Page>

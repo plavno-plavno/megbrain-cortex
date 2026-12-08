@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { BuilderForm, fromSpec, mentions, shortName, toSpec } from "./model";
 import { PAYMENTS_RECON } from "./fixture";
 import { dangers, formChanges, sectionOf } from "./diff";
+import type { T } from "@/lib/i18n";
 
+/** Перевод без словаря: ключ с подстановками, как русский исходник. */
+const t: T = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m)) : s);
 const riskOf = (key: string) => PAYMENTS_RECON.catalog.flatMap((g) => g.tools).find((t) => t.key === key)?.risk ?? null;
 
 describe("фикстура «Сверка платежей»", () => {
@@ -29,7 +32,13 @@ describe("форма ↔ спека", () => {
     expect(spec.skills[0].ref).toBe("blob://agents/acme/payments-recon/3/skills/matching-rules.md");
   });
   it("политика согласования сохраняется туда и обратно", () => {
-    const form = { ...PAYMENTS_RECON.form, tools: [{ key: "mcp:invoices/payments.apply", approval: "always" as const }, { key: "registry:doc.parse@2", approval: "once" as const }] };
+    const form = {
+      ...PAYMENTS_RECON.form,
+      tools: [
+        { key: "mcp:invoices/payments.apply", approval: "always" as const },
+        { key: "registry:doc.parse@2", approval: "once" as const },
+      ],
+    };
     const spec = toSpec(form, at);
     const back = fromSpec(spec, { instructions: form.instructions, skills: { "matching-rules": form.skills[0].text } }, { title: form.title, description: form.description, starters: form.starters, run: form.access.run });
     expect(back.tools).toEqual(form.tools);
@@ -45,23 +54,23 @@ describe("упоминания", () => {
 
 describe("отличия и «Стало опаснее»", () => {
   it("правка черновика сверки: новый инструмент записи и поднятый лимит шагов", () => {
-    const d = dangers(PAYMENTS_RECON.current.form, PAYMENTS_RECON.form, riskOf);
+    const d = dangers(PAYMENTS_RECON.current.form, PAYMENTS_RECON.form, riskOf, t);
     expect(d.map((x) => x.code).sort()).toEqual(["limit_raised", "tool_added"]);
   });
   it("правка только инструкций не опаснее", () => {
     const prev = PAYMENTS_RECON.form;
-    expect(dangers(prev, { ...prev, instructions: prev.instructions + "\nЕщё правило." }, riskOf)).toEqual([]);
+    expect(dangers(prev, { ...prev, instructions: prev.instructions + "\nЕщё правило." }, riskOf, t)).toEqual([]);
   });
   it("ослабление согласования always → never опаснее", () => {
     const prev = { ...PAYMENTS_RECON.form, tools: [{ key: "mcp:invoices/payments.apply", approval: "always" as const }] };
     const next = { ...prev, tools: [{ key: "mcp:invoices/payments.apply", approval: "never" as const }] };
-    expect(dangers(prev, next, riskOf).map((x) => x.code)).toEqual(["approval_weakened"]);
+    expect(dangers(prev, next, riskOf, t).map((x) => x.code)).toEqual(["approval_weakened"]);
   });
   it("первая версия: опасны все инструменты выше чтения", () => {
-    expect(dangers(null, PAYMENTS_RECON.form, riskOf)).toHaveLength(3);
+    expect(dangers(null, PAYMENTS_RECON.form, riskOf, t)).toHaveLength(3);
   });
   it("изменения разложены по разделам", () => {
-    const c = formChanges(PAYMENTS_RECON.current.form, PAYMENTS_RECON.form);
+    const c = formChanges(PAYMENTS_RECON.current.form, PAYMENTS_RECON.form, t);
     expect(new Set(c.map((x) => x.section))).toEqual(new Set(["tools", "limits", "starters", "instructions"]));
     expect(sectionOf("limits.maxSteps")).toBe("limits");
     expect(sectionOf("skills.0.name")).toBe("instructions");

@@ -10,6 +10,7 @@ import { TriangleAlert } from "lucide-react";
 import { editorTheme } from "@/components/editor-theme";
 import { proseHighlight, proseTheme } from "./instructions-editor";
 import { SECTIONS, type Change, type Danger } from "@/lib/builder/diff";
+import { useT } from "@/lib/i18n";
 
 const mergeTheme = EditorView.theme({
   "&.cm-editor .cm-content": { fontSize: "12.5px", padding: "10px 4px" },
@@ -29,24 +30,15 @@ export function TextDiff({ before, after, testId }: { before: string; after: str
   );
 }
 
-export function DiffView({
-  baseVersion,
-  dangers,
-  changes,
-  texts,
-}: {
-  baseVersion: number | null;
-  dangers: Danger[];
-  changes: Change[];
-  texts: { label: string; before: string; after: string }[];
-}) {
+export function DiffView({ baseVersion, dangers, changes, texts }: { baseVersion: number | null; dangers: Danger[]; changes: Change[]; texts: { label: string; before: string; after: string }[] }) {
+  const t = useT();
   const bySection = SECTIONS.map((s) => ({ ...s, items: changes.filter((c) => c.section === s.key) })).filter((s) => s.items.length);
   return (
     <div className="space-y-5" data-testid="diff">
-      <p className="text-xs text-muted-foreground">{baseVersion ? `Черновик против действующей версии v${baseVersion}` : "Первая версия: всё содержимое новое"}</p>
+      <p className="text-xs text-muted-foreground">{baseVersion ? t("Черновик против действующей версии v{version}", { version: baseVersion }) : t("Первая версия: всё содержимое новое")}</p>
       <section>
         <p className="mb-2 flex items-center gap-2 text-sm font-medium">
-          <TriangleAlert className="h-4 w-4 text-amber-300" /> Стало опаснее
+          <TriangleAlert className="h-4 w-4 text-amber-300" /> {t("Стало опаснее")}
         </p>
         {dangers.length ? (
           <ul className="space-y-1.5 rounded-xl border border-amber-300/30 bg-amber-300/5 px-4 py-3" data-testid="dangers">
@@ -58,14 +50,14 @@ export function DiffView({
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="dangers-empty">
-            Ничего — автор с правом публикации публикует сам.
+            {t("Ничего — автор с правом публикации публикует сам.")}
           </p>
         )}
       </section>
-      {bySection.length === 0 ? <p className="text-sm text-muted-foreground">Отличий нет.</p> : null}
+      {bySection.length === 0 ? <p className="text-sm text-muted-foreground">{t("Отличий нет.")}</p> : null}
       {bySection.map((s) => (
         <section key={s.key} data-testid="diff-section">
-          <p className="mb-1.5 text-xs tracking-wide text-muted-foreground uppercase">{s.label}</p>
+          <p className="mb-1.5 text-xs tracking-wide text-muted-foreground uppercase">{t(s.label)}</p>
           <ul className="space-y-1">
             {s.items.map((c, i) => (
               <li key={i} className="text-sm" data-testid="diff-change">
@@ -83,10 +75,10 @@ export function DiffView({
           </ul>
         </section>
       ))}
-      {texts.map((t) => (
-        <section key={t.label}>
-          <p className="mb-1.5 text-xs tracking-wide text-muted-foreground uppercase">{t.label}</p>
-          <TextDiff before={t.before} after={t.after} testId="text-diff" />
+      {texts.map((x) => (
+        <section key={x.label}>
+          <p className="mb-1.5 text-xs tracking-wide text-muted-foreground uppercase">{x.label}</p>
+          <TextDiff before={x.before} after={x.after} testId="text-diff" />
         </section>
       ))}
     </div>

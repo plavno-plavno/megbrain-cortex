@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 /** Поле с плавающей подписью и растущим подчёркиванием — как в клиенте (notifications.tsx). */
 export function Field({
@@ -27,15 +28,7 @@ export function Field({
     <div>
       <label className={cn("underline-field block border-b pt-2 text-sm", invalid ? "border-destructive" : "border-input")} data-filled={String(value !== "")}>
         <span className="float-label pointer-events-none block text-muted-foreground">{label}</span>
-        <input
-          type={type}
-          value={value}
-          autoFocus={autoFocus}
-          onChange={(e) => onChange(e.target.value)}
-          aria-invalid={invalid ? true : undefined}
-          className="w-full bg-transparent py-2 outline-none"
-          data-testid={testId}
-        />
+        <input type={type} value={value} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid ? true : undefined} className="w-full bg-transparent py-2 outline-none" data-testid={testId} />
       </label>
       {invalid ? (
         <p className="mt-1 text-xs text-destructive" data-testid={`${testId}-error`}>
@@ -107,21 +100,18 @@ export function Pills<T extends string>({ value, options, onChange, testId, disa
 
 /** Карточка-список в стиле клиента; разделителя после последней строки нет. */
 export function List({ children, testId, empty }: { children: ReactNode; testId?: string; empty?: string }) {
+  const t = useT();
   const has = Array.isArray(children) ? children.length > 0 : !!children;
   return (
     <ul className="overflow-hidden rounded-2xl border border-border bg-card" data-testid={testId}>
-      {has ? children : <li className="px-5 py-6 text-center text-sm text-muted-foreground">{empty ?? "Пусто."}</li>}
+      {has ? children : <li className="px-5 py-6 text-center text-sm text-muted-foreground">{empty ?? t("Пусто.")}</li>}
     </ul>
   );
 }
 
 export function Row({ children, onClick, testId, className }: { children: ReactNode; onClick?: () => void; testId?: string; className?: string }) {
   return (
-    <li
-      onClick={onClick}
-      data-testid={testId}
-      className={cn("row-hover flex items-center gap-4 border-b border-border px-5 py-3 last:border-b-0", onClick && "cursor-pointer", className)}
-    >
+    <li onClick={onClick} data-testid={testId} className={cn("row-hover flex items-center gap-4 border-b border-border px-5 py-3 last:border-b-0", onClick && "cursor-pointer", className)}>
       {children}
     </li>
   );
@@ -164,10 +154,7 @@ export function Notice({ tone = "muted", children, testId }: { tone?: "muted" | 
     <p
       data-testid={testId}
       role={tone === "bad" ? "alert" : "status"}
-      className={cn(
-        "rounded-xl border px-4 py-3 text-sm",
-        tone === "bad" ? "border-destructive/40 text-destructive" : tone === "ok" ? "border-emerald-400/30 text-emerald-200" : "border-border bg-muted/50 text-muted-foreground",
-      )}
+      className={cn("rounded-xl border px-4 py-3 text-sm", tone === "bad" ? "border-destructive/40 text-destructive" : tone === "ok" ? "border-emerald-400/30 text-emerald-200" : "border-border bg-muted/50 text-muted-foreground")}
     >
       {children}
     </p>

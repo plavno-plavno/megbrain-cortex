@@ -4,6 +4,8 @@
  * переключатель темы — флажок и селектор `:has()`; без флажка тема следует системной.
  */
 
+import { pageDir, pageT } from './page-i18n';
+
 /** Адрес видео волны; отдаёт `OAuthController.wave`. */
 export const WAVE_PATH = '/oauth/assets/login-wave.mp4';
 
@@ -83,11 +85,12 @@ const wordmark =
   `<span aria-hidden="true">${LETTERS.map(([c]) => `<i>${c}</i>`).join('')}</span></h1>`;
 
 /** Полная страница входа: надпись, подзаголовок и содержимое (форма или сообщение об ошибке). */
-export function loginPageHtml(body: string): string {
+export function loginPageHtml(body: string, lang = 'ru'): string {
+  const t = pageT(lang);
   return (
-    `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<title>megabrain — вход</title><style>${CSS}</style></head><body>` +
-    `<input type="checkbox" id="t" aria-label="Сменить тему"><label class="tg" for="t" title="Сменить тему"></label>` +
+    `<!doctype html><html lang="${lang}" dir="${pageDir(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${t('megabrain — вход')}</title><style>${CSS}</style></head><body>` +
+    `<input type="checkbox" id="t" aria-label="${t('Сменить тему')}"><label class="tg" for="t" title="${t('Сменить тему')}"></label>` +
     `<main>${wordmark}${body}</main></body></html>`
   );
 }

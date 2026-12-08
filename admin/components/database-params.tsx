@@ -7,6 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { useOne } from "@/lib/use-list";
 import { Button } from "@/components/ui/button";
 import { Card, Field, Notice } from "@/components/ui/fields";
+import { useT } from "@/lib/i18n";
 
 type Key = "host" | "port" | "database" | "user" | "connectionString" | "catalog" | "schema";
 interface Source {
@@ -38,6 +39,7 @@ const ORDER: Key[] = ["host", "port", "database", "user", "connectionString", "c
 
 /** Параметры подключения базы (источники MCP Toolbox): правка с проверкой, пароль — в vault. */
 export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: boolean; onSaved: () => Promise<void> | void }) {
+  const t = useT();
   const info = useOne<Info>(`/connections/${encodeURIComponent(id)}/database`);
   const [form, setForm] = useState<Record<string, Record<string, string>>>({});
   const [open, setOpen] = useState(false);
@@ -54,8 +56,8 @@ export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: 
   if (!d) return null;
   if (!d.editable)
     return (
-      <Card title="Параметры подключения" testId="database-params">
-        <p className="text-sm text-muted-foreground">Эта база не настроена в папке MCP Toolbox — параметры задаются на стороне её MCP-сервера.</p>
+      <Card title={t("Параметры подключения")} testId="database-params">
+        <p className="text-sm text-muted-foreground">{t("Эта база не настроена в папке MCP Toolbox — параметры задаются на стороне её MCP-сервера.")}</p>
       </Card>
     );
 
@@ -84,11 +86,14 @@ export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: 
       await api(`/connections/${encodeURIComponent(id)}/database`, { method: "PUT", body: { sources } });
       await info.reload();
       await onSaved();
-      setState({ kind: "ok", text: "Параметры проверены и сохранены. MCP Toolbox уже работает с новыми." });
+      setState({ kind: "ok", text: t("Параметры проверены и сохранены. MCP Toolbox уже работает с новыми.") });
     } catch (e) {
-      setState({ kind: "bad", text: e instanceof ApiError ? e.message : "Параметры не сохранены" });
+      setState({ kind: "bad", text: e instanceof ApiError ? e.message : t("Параметры не сохранены") });
     }
   };
+
+  // Имя переменной — моноширинным, поэтому предложение делится по подстановке.
+  const envNote = t("Пароль задан переменной окружения стенда {env} и меняется в infra/stand/.env.").split("{env}");
 
   const summary = d.sources
     .map((s) => {
@@ -102,77 +107,81 @@ export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: 
     <section className="rounded-2xl border border-border bg-card px-5 py-4" data-testid="database-params" data-open={open}>
       <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 text-left" aria-expanded={open} data-testid="database-params-toggle">
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium">Параметры подключения</span>
-          {open ? null : <span className="block truncate text-xs text-muted-foreground" data-testid="database-params-summary">{summary}</span>}
+          <span className="block text-sm font-medium">{t("Параметры подключения")}</span>
+          {open ? null : (
+            <span className="block truncate text-xs text-muted-foreground" data-testid="database-params-summary">
+              {summary}
+            </span>
+          )}
         </span>
         <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform duration-500", open && "rotate-180")} />
       </button>
       {open ? (
-      <div className="mt-4 flex flex-col gap-6">
-        {d.sources.map((s) => (
-          <div key={s.name} className="flex flex-col gap-4" data-testid="database-source" data-source={s.name}>
-            {d.sources.length > 1 ? (
-              <p className="text-xs text-muted-foreground">
-                Учётка <span className="font-mono">{s.name}</span>
-                {s.readOnly ? " · только чтение" : ""}
-              </p>
-            ) : null}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {ORDER.filter((k) => s.values[k] !== undefined).map((k) => (
-                <div key={k} className={k === "host" || k === "connectionString" || (k === "database" && isSqlite(s)) ? "sm:col-span-2" : ""}>
+        <div className="mt-4 flex flex-col gap-6">
+          {d.sources.map((s) => (
+            <div key={s.name} className="flex flex-col gap-4" data-testid="database-source" data-source={s.name}>
+              {d.sources.length > 1 ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("Учётка")} <span className="font-mono">{s.name}</span>
+                  {s.readOnly ? ` · ${t("только чтение")}` : ""}
+                </p>
+              ) : null}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {ORDER.filter((k) => s.values[k] !== undefined).map((k) => (
+                  <div key={k} className={k === "host" || k === "connectionString" || (k === "database" && isSqlite(s)) ? "sm:col-span-2" : ""}>
+                    <Field
+                      label={k === "database" && isSqlite(s) ? t("Путь к файлу базы") : t(LABEL[k])}
+                      value={form[s.name]?.[k] ?? ""}
+                      onChange={(v) => setForm({ ...form, [s.name]: { ...form[s.name], [k]: v } })}
+                      testId={`param-${s.name}-${k}`}
+                      invalid={k === "port" && form[s.name]?.port !== undefined && !/^\d{1,5}$/.test(form[s.name].port) ? t("Число от 1 до 65535") : null}
+                    />
+                  </div>
+                ))}
+                {s.password === "env" && !d.managed ? (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-muted-foreground">
+                      {envNote[0]}
+                      <span className="font-mono">{s.passwordEnv}</span>
+                      {envNote[1]}
+                    </p>
+                  </div>
+                ) : isSqlite(s) ? null : (
                   <Field
-                    label={k === "database" && isSqlite(s) ? "Путь к файлу базы" : LABEL[k]}
-                    value={form[s.name]?.[k] ?? ""}
-                    onChange={(v) => setForm({ ...form, [s.name]: { ...form[s.name], [k]: v } })}
-                    testId={`param-${s.name}-${k}`}
-                    invalid={k === "port" && form[s.name]?.port !== undefined && !/^\d{1,5}$/.test(form[s.name].port) ? "Число от 1 до 65535" : null}
+                    label={s.password === "none" ? t("Пароль") : t("Новый пароль")}
+                    type="password"
+                    value={form[s.name]?.password ?? ""}
+                    onChange={(v) => setForm({ ...form, [s.name]: { ...form[s.name], password: v } })}
+                    testId={`param-${s.name}-password`}
+                    hint={s.password === "none" ? t("Сейчас без пароля.") : t("Пусто — оставить прежний. Хранится в vault.")}
                   />
-                </div>
-              ))}
-              {s.password === "env" && !d.managed ? (
-                <div className="sm:col-span-2">
-                  <p className="text-xs text-muted-foreground">
-                    Пароль задан переменной окружения стенда <span className="font-mono">{s.passwordEnv}</span> и меняется в infra/stand/.env.
-                  </p>
-                </div>
-              ) : isSqlite(s) ? null : (
-                <Field
-                  label={s.password === "none" ? "Пароль" : "Новый пароль"}
-                  type="password"
-                  value={form[s.name]?.password ?? ""}
-                  onChange={(v) => setForm({ ...form, [s.name]: { ...form[s.name], password: v } })}
-                  testId={`param-${s.name}-password`}
-                  hint={s.password === "none" ? "Сейчас без пароля." : "Пусто — оставить прежний. Хранится в vault."}
-                />
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-        {state.kind === "busy" ? (
-          <Notice testId="params-busy">
-            <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" /> MCP Toolbox проверяет подключение с новыми параметрами…
-            </span>
-          </Notice>
-        ) : state.kind !== "idle" ? (
-          <Notice tone={state.kind} testId="params-msg">
-            {state.text}
-          </Notice>
-        ) : null}
-        {canEdit ? (
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" disabled={!dirty || state.kind === "busy"} onClick={() => (reset(d), setState({ kind: "idle" }))} data-testid="params-reset">
-              Отменить
-            </Button>
-            <Button disabled={!dirty || invalid || state.kind === "busy"} onClick={() => void save()} data-testid="params-save">
-              Проверить и сохранить
-            </Button>
-          </div>
-        ) : null}
-        <p className="text-xs text-muted-foreground">
-          Конфигурация: toolbox/conf.d/{d.file}. Новые параметры сначала проверяются — если toolbox не подключится к базе, ничего не меняется.
-        </p>
-      </div>
+          ))}
+          {state.kind === "busy" ? (
+            <Notice testId="params-busy">
+              <span className="inline-flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" /> {t("MCP Toolbox проверяет подключение с новыми параметрами…")}
+              </span>
+            </Notice>
+          ) : state.kind !== "idle" ? (
+            <Notice tone={state.kind} testId="params-msg">
+              {state.text}
+            </Notice>
+          ) : null}
+          {canEdit ? (
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" disabled={!dirty || state.kind === "busy"} onClick={() => (reset(d), setState({ kind: "idle" }))} data-testid="params-reset">
+                {t("Отменить")}
+              </Button>
+              <Button disabled={!dirty || invalid || state.kind === "busy"} onClick={() => void save()} data-testid="params-save">
+                {t("Проверить и сохранить")}
+              </Button>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted-foreground">{t("Конфигурация: toolbox/conf.d/{file}. Новые параметры сначала проверяются — если toolbox не подключится к базе, ничего не меняется.", { file: d.file ?? "" })}</p>
+        </div>
       ) : null}
     </section>
   );

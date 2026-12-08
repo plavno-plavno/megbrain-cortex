@@ -6,6 +6,7 @@ import { Bot, BrainCircuit, Cable, ChevronDown, Database, Languages, LogOut, Mon
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
+import { I18nProvider, useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { RollingText } from "@/components/ui/rolling-text";
 import { SpringLogo } from "@/components/ui/spring-logo";
@@ -99,7 +100,34 @@ const csrf = () =>
     .find((c) => c.startsWith("mb_csrf="))
     ?.slice(8) ?? "";
 
+const LANGS = ["ru", "en", "de", "es", "sv", "fi", "pl", "ar", "ur"];
+
+/** Язык консоли: из профиля после входа; до входа — последний выбранный в этом браузере или язык браузера. */
 export function Console({ error }: { error?: string }) {
+  const [lang, setLang] = useState("ru");
+  useEffect(() => {
+    const saved = localStorage.getItem("mb_lang");
+    const browser = navigator.language.slice(0, 2);
+    const l = saved && LANGS.includes(saved) ? saved : LANGS.includes(browser) ? browser : "ru";
+    applyLanguage(l);
+    setLang(l);
+  }, []);
+  const change = useCallback((l: string) => {
+    localStorage.setItem("mb_lang", l);
+    // Для страницы входа cortex: маршрут /auth/login передаёт язык в `ui_locales`.
+    document.cookie = `mb_lang=${l}; path=/; max-age=31536000; samesite=lax`;
+    applyLanguage(l);
+    setLang(l);
+  }, []);
+  return (
+    <I18nProvider lang={lang} onChange={change}>
+      <ConsoleBody error={error} onLanguage={change} />
+    </I18nProvider>
+  );
+}
+
+function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: string) => void }) {
+  const t = useT();
   const [access, setAccess] = useState<Access | null | "anon">(null);
   // Раздел — в адресе (/users, /databases, …): ссылки в меню открываются в новой вкладке, работают «назад» и обновление.
   const [screen, setScreenState] = useState<Key | null>(null);
@@ -127,12 +155,12 @@ export function Console({ error }: { error?: string }) {
   const load = useCallback(async () => {
     try {
       const a = await api<Access>("/me/access");
-      applyLanguage(a.user.language);
+      onLanguage(a.user.language);
       setAccess(a);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAccess("anon");
     }
-  }, []);
+  }, [onLanguage]);
   useEffect(() => {
     setUnauthorizedHandler(() => setAccess("anon"));
     void load();
@@ -158,10 +186,10 @@ export function Console({ error }: { error?: string }) {
     return (
       <Centered>
         <div className="anim-rise space-y-4 text-center" data-testid="no-access">
-          <p className="text-2xl font-semibold">Нет доступа</p>
-          <p className="max-w-sm text-sm text-muted-foreground">У учётной записи {access.user.email} нет прав администратора. Обратитесь к администратору клиента.</p>
+          <p className="text-2xl font-semibold">{t("Нет доступа")}</p>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("У учётной записи {email} нет прав администратора. Обратитесь к администратору клиента.", { email: access.user.email })}</p>
           <Button variant="outline" onClick={() => void logout()}>
-            Выйти
+            {t("Выйти")}
           </Button>
         </div>
       </Centered>
@@ -178,7 +206,7 @@ export function Console({ error }: { error?: string }) {
           <SpringLogo compact className="h-7 w-7" />
           <VideoWordmark compact />
         </div>
-        <p className="px-4 pb-3 text-xs text-muted-foreground">Консоль администратора</p>
+        <p className="px-4 pb-3 text-xs text-muted-foreground">{t("Консоль администратора")}</p>
         <nav className="relative px-2" data-testid="nav">
           {visible.map((sec) => {
             const { key, label, icon: Icon } = sec;
@@ -197,7 +225,7 @@ export function Console({ error }: { error?: string }) {
                     className={cn("roll relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors duration-500", active ? "text-foreground" : "text-foreground/60 hover:text-foreground")}
                   >
                     <Icon className="h-4 w-4" />
-                    <RollingText text={label} />
+                    <RollingText text={t(label)} />
                     <ChevronDown className={cn("ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform duration-500", isOpen && "rotate-180")} />
                   </button>
                   <div className={cn("grid transition-[grid-template-rows] duration-500 [transition-timing-function:var(--ease-snap)]", isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
@@ -223,7 +251,7 @@ export function Console({ error }: { error?: string }) {
                             )}
                           >
                             <CIcon className="h-3.5 w-3.5" />
-                            <RollingText text={c.label} />
+                            <RollingText text={t(c.label)} />
                           </a>
                         );
                       })}
@@ -246,7 +274,7 @@ export function Console({ error }: { error?: string }) {
                 className={cn("roll relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors duration-500", active ? "bg-accent text-white" : "text-foreground/60 hover:text-foreground")}
               >
                 <Icon className={cn("h-4 w-4 transition-transform duration-500", active && "scale-110")} />
-                <RollingText text={label} />
+                <RollingText text={t(label)} />
               </a>
             );
           })}
@@ -258,9 +286,9 @@ export function Console({ error }: { error?: string }) {
           <p className="truncate text-xs text-muted-foreground" data-testid="me-email">
             {access.user.email}
           </p>
-          <p className="truncate text-xs text-muted-foreground">{access.roles.join(", ") || "без ролей"}</p>
+          <p className="truncate text-xs text-muted-foreground">{access.roles.join(", ") || t("без ролей")}</p>
           <button type="button" onClick={() => void logout()} data-testid="logout" className="roll mt-2 inline-flex items-center gap-2 text-xs text-muted-foreground transition-colors duration-500 hover:text-foreground">
-            <LogOut className="h-3.5 w-3.5" /> <RollingText text="Выйти" />
+            <LogOut className="h-3.5 w-3.5" /> <RollingText text={t("Выйти")} />
           </button>
         </div>
       </aside>
@@ -292,19 +320,20 @@ const LOGIN_ERRORS: Record<string, string> = {
 };
 
 function Login({ error }: { error?: string }) {
+  const t = useT();
   return (
     <Centered>
       <div className="anim-rise flex flex-col items-center gap-8 text-center" data-testid="login">
         <SpringLogo className="h-16 w-16" />
         <VideoWordmark />
-        <p className="max-w-sm text-sm text-muted-foreground">Консоль администратора. Вход через учётную запись организации.</p>
+        <p className="max-w-sm text-sm text-muted-foreground">{t("Консоль администратора. Вход через учётную запись организации.")}</p>
         {error ? (
           <p role="alert" className="text-sm text-destructive" data-testid="login-error">
-            {LOGIN_ERRORS[error] ?? "Не удалось войти."}
+            {t(LOGIN_ERRORS[error] ?? "Не удалось войти.")}
           </p>
         ) : null}
         <a href="/auth/login" data-testid="login-button" className="roll fill-hover inline-flex items-center rounded-full border border-white bg-white px-6 py-2 text-sm font-medium text-black [--fill:#000] [--fill-fg:#fff]">
-          <RollingText text="Войти" />
+          <RollingText text={t("Войти")} />
         </a>
       </div>
     </Centered>

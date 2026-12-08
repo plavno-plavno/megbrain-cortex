@@ -8,6 +8,7 @@ import { Page } from "@/components/page";
 import { DbIcon, ENGINE_GROUPS, ENGINES } from "@/components/db-icon";
 import { Button } from "@/components/ui/button";
 import { Card, Field, Notice } from "@/components/ui/fields";
+import { useT } from "@/lib/i18n";
 
 type FieldKey = "host" | "port" | "database" | "user" | "password" | "path" | "connectionString" | "catalog" | "schema";
 type Spec = { fields: FieldKey[]; required: FieldKey[]; port: number | null };
@@ -30,15 +31,53 @@ const FIELD: Record<FieldKey, { label: string; hint?: string; type?: string }> =
 /** Где запрет записи держит сам toolbox, а где — только права учётки базы. */
 const ENFORCED_READ_ONLY = new Set(["postgres", "cockroachdb"]);
 
-const TRANSLIT: Record<string, string> = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "c", ч: "ch", ш: "sh", щ: "sch", ы: "y", э: "e", ю: "yu", я: "ya" };
+const TRANSLIT: Record<string, string> = {
+  а: "a",
+  б: "b",
+  в: "v",
+  г: "g",
+  д: "d",
+  е: "e",
+  ё: "e",
+  ж: "zh",
+  з: "z",
+  и: "i",
+  й: "y",
+  к: "k",
+  л: "l",
+  м: "m",
+  н: "n",
+  о: "o",
+  п: "p",
+  р: "r",
+  с: "s",
+  т: "t",
+  у: "u",
+  ф: "f",
+  х: "h",
+  ц: "c",
+  ч: "ch",
+  ш: "sh",
+  щ: "sch",
+  ы: "y",
+  э: "e",
+  ю: "yu",
+  я: "ya",
+};
 const slugOf = (title: string) => {
-  const s = [...title.toLowerCase()].map((c) => TRANSLIT[c] ?? c).join("").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^[^a-z]+/, "");
+  const s = [...title.toLowerCase()]
+    .map((c) => TRANSLIT[c] ?? c)
+    .join("")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^[^a-z]+/, "");
   return s.slice(0, 40);
 };
 const ID = /^[a-z][a-z0-9_]{1,40}$/;
 
 /** Мастер подключения базы через MCP Toolbox: движок → подключение → название и доступ → проверка. */
 export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => void; onDone: (id: string) => void; onManual: () => void }) {
+  const t = useT();
   const [specs, setSpecs] = useState<Record<string, Spec> | null>(null);
   const [step, setStep] = useState(0);
   const [engine, setEngine] = useState<string | null>(null);
@@ -53,11 +92,12 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
   useEffect(() => {
     api<{ engines: Record<string, Spec> }>("/connections/databases/engines")
       .then((r) => setSpecs(r.engines))
-      .catch((e) => setLoadError(e instanceof ApiError ? e.message : "Не удалось загрузить движки"));
+      // Пустая строка — ошибка без текста от API; запасной текст подставляется при показе.
+      .catch((e) => setLoadError(e instanceof ApiError ? e.message : ""));
   }, []);
 
   const spec = engine && specs ? specs[engine] : null;
-  const label = engine ? (ENGINES[engine]?.label ?? engine) : "";
+  const label = engine ? (ENGINES[engine] ? t(ENGINES[engine].label) : engine) : "";
 
   const missing = useMemo(() => (spec ? spec.required.filter((f) => !(values[f] ?? "").trim()) : []), [spec, values]);
   const portBad = values.port !== undefined && values.port !== "" && !/^\d{1,5}$/.test(values.port);
@@ -87,11 +127,11 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
       const text =
         e instanceof ApiError
           ? e.code === "connection_exists"
-            ? `Подключение с идентификатором «${id}» уже есть — выберите другой на шаге «Название и доступ».`
+            ? t("Подключение с идентификатором «{id}» уже есть — выберите другой на шаге «Название и доступ».", { id })
             : e.code === "toolbox_not_configured"
-              ? "MCP Toolbox не настроен в cortex (CORTEX_TOOLBOX_URL, CORTEX_TOOLBOX_CONFIG_DIR)."
+              ? t("MCP Toolbox не настроен в cortex (CORTEX_TOOLBOX_URL, CORTEX_TOOLBOX_CONFIG_DIR).")
               : e.message
-          : "Подключение не создано";
+          : t("Подключение не создано");
       setState({ kind: "bad", text });
     }
   };
@@ -99,11 +139,11 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
   return (
     <Page
       testId="database-wizard"
-      title="Новая база данных"
-      lead="Помощник получит доступ к базе через MCP Toolbox. Пароль уходит в vault, в cortex хранится только подключение и права."
+      title={t("Новая база данных")}
+      lead={t("Помощник получит доступ к базе через MCP Toolbox. Пароль уходит в vault, в cortex хранится только подключение и права.")}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
@@ -119,14 +159,14 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
               <span className={cn("grid h-6 w-6 place-items-center rounded-full border text-xs", i === step ? "border-white bg-white text-black" : i < step ? "border-white/40" : "border-input")}>
                 {i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}
               </span>
-              {s}
+              {t(s)}
             </button>
             {i < STEPS.length - 1 ? <span className="h-px w-6 bg-border" /> : null}
           </li>
         ))}
       </ol>
 
-      {loadError ? <Notice tone="bad">{loadError}</Notice> : null}
+      {loadError !== null ? <Notice tone="bad">{loadError || t("Не удалось загрузить движки")}</Notice> : null}
 
       {step === 0 ? (
         <Card>
@@ -136,7 +176,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
               if (!list.length) return null;
               return (
                 <div key={g} className="flex flex-col gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{g}</p>
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{t(g)}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                     {list.map(([k, e]) => {
                       const ok = !!specs?.[k];
@@ -146,7 +186,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
                           type="button"
                           disabled={!ok}
                           onClick={() => pick(k)}
-                          title={ok ? undefined : "Мастер пока не настраивает этот движок — подключите готовый MCP-сервер базы"}
+                          title={ok ? undefined : t("Мастер пока не настраивает этот движок — подключите готовый MCP-сервер базы")}
                           className={cn(
                             "flex items-center gap-3 rounded-xl border px-2.5 py-2 text-left text-sm transition-colors duration-500",
                             engine === k ? "border-white bg-white/10" : "border-input",
@@ -156,8 +196,8 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
                           data-value={k}
                         >
                           <DbIcon engine={k} className="h-8 w-8 rounded-lg" />
-                          <span className="min-w-0 flex-1 truncate">{e.label}</span>
-                          {ok ? null : <span className="text-[10px] text-muted-foreground">вручную</span>}
+                          <span className="min-w-0 flex-1 truncate">{t(e.label)}</span>
+                          {ok ? null : <span className="text-[10px] text-muted-foreground">{t("вручную")}</span>}
                         </button>
                       );
                     })}
@@ -166,9 +206,9 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
               );
             })}
             <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
-              <p className="text-xs text-muted-foreground">Неактивные движки мастер пока не настраивает. Для них — готовый MCP-сервер базы.</p>
+              <p className="text-xs text-muted-foreground">{t("Неактивные движки мастер пока не настраивает. Для них — готовый MCP-сервер базы.")}</p>
               <Button variant="ghost" onClick={onManual} data-testid="wizard-manual">
-                <PencilLine className="h-4 w-4" /> Готовый MCP-сервер
+                <PencilLine className="h-4 w-4" /> {t("Готовый MCP-сервер")}
               </Button>
             </div>
           </div>
@@ -182,20 +222,20 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
               <DbIcon engine={engine!} className="h-10 w-10" />
               <div>
                 <p className="text-[15px] font-medium">{label}</p>
-                <p className="text-xs text-muted-foreground">Данные для входа в базу</p>
+                <p className="text-xs text-muted-foreground">{t("Данные для входа в базу")}</p>
               </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               {spec.fields.map((f) => (
                 <div key={f} className={cn(f === "host" || f === "connectionString" || f === "path" ? "sm:col-span-2" : "")}>
                   <Field
-                    label={`${FIELD[f].label}${spec.required.includes(f) ? "" : " (необязательно)"}`}
+                    label={spec.required.includes(f) ? t(FIELD[f].label) : t("{label} (необязательно)", { label: t(FIELD[f].label) })}
                     type={FIELD[f].type}
                     value={values[f] ?? ""}
                     onChange={(v) => setValues({ ...values, [f]: v })}
                     testId={`wizard-${f}`}
-                    hint={FIELD[f].hint}
-                    invalid={f === "port" && portBad ? "Число от 1 до 65535" : null}
+                    hint={FIELD[f].hint ? t(FIELD[f].hint) : undefined}
+                    invalid={f === "port" && portBad ? t("Число от 1 до 65535") : null}
                   />
                 </div>
               ))}
@@ -209,7 +249,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
           <div className="flex flex-col gap-5 px-5 py-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
-                label="Название (видят администраторы и помощник)"
+                label={t("Название (видят администраторы и помощник)")}
                 value={title}
                 autoFocus
                 onChange={(v) => {
@@ -219,24 +259,29 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
                 testId="wizard-title"
               />
               <Field
-                label="Идентификатор"
+                label={t("Идентификатор")}
                 value={id}
                 onChange={(v) => {
                   setIdTouched(true);
                   setId(v.toLowerCase());
                 }}
                 testId="wizard-id"
-                invalid={id !== "" && !ID.test(id) ? "Латиница, цифры и _; начинается с буквы, 2–41 символ" : null}
-                hint={id ? `Подключение mcp:${id}, инструменты ${id}_…` : "Заполнится из названия"}
+                invalid={id !== "" && !ID.test(id) ? t("Латиница, цифры и _; начинается с буквы, 2–41 символ") : null}
+                hint={id ? t("Подключение mcp:{id}, инструменты {id}_…", { id }) : t("Заполнится из названия")}
               />
             </div>
             <div className="flex flex-col gap-2">
-              <p className="text-xs text-muted-foreground">Что помощнику можно делать с базой</p>
+              <p className="text-xs text-muted-foreground">{t("Что помощнику можно делать с базой")}</p>
               <div className="grid gap-2 sm:grid-cols-2" data-testid="wizard-access">
                 {(
                   [
-                    { value: "read", icon: Lock, title: "Только чтение", text: ENFORCED_READ_ONLY.has(engine!) ? "Запросы на чтение. Запись запрещена на уровне подключения." : "Запросы на чтение. Запись запрещается только правами учётки — дайте ей лишь SELECT." },
-                    { value: "full", icon: ShieldCheck, title: "Чтение и запись", text: "Любые SQL-запросы. Каждый запрос помощника идёт через согласование сотрудника." },
+                    {
+                      value: "read",
+                      icon: Lock,
+                      title: t("Только чтение"),
+                      text: ENFORCED_READ_ONLY.has(engine!) ? t("Запросы на чтение. Запись запрещена на уровне подключения.") : t("Запросы на чтение. Запись запрещается только правами учётки — дайте ей лишь SELECT."),
+                    },
+                    { value: "full", icon: ShieldCheck, title: t("Чтение и запись"), text: t("Любые SQL-запросы. Каждый запрос помощника идёт через согласование сотрудника.") },
                   ] as const
                 ).map((o) => (
                   <button
@@ -268,7 +313,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
               <div className="min-w-0">
                 <p className="truncate text-[15px] font-medium">{title}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {label} · mcp:{id} · {access === "read" ? "только чтение" : "чтение и запись"}
+                  {label} · mcp:{id} · {access === "read" ? t("только чтение") : t("чтение и запись")}
                 </p>
               </div>
             </div>
@@ -277,7 +322,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
                 .filter((f) => (values[f] ?? "") !== "")
                 .map((f) => (
                   <div key={f} className="contents">
-                    <dt className="text-muted-foreground">{FIELD[f].label}</dt>
+                    <dt className="text-muted-foreground">{t(FIELD[f].label)}</dt>
                     <dd className="truncate">{f === "password" ? "••••••••" : values[f]}</dd>
                   </div>
                 ))}
@@ -285,7 +330,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
             {state.kind === "busy" ? (
               <Notice testId="wizard-busy">
                 <span className="inline-flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" /> MCP Toolbox подключается к базе…
+                  <Loader2 className="h-4 w-4 animate-spin" /> {t("MCP Toolbox подключается к базе…")}
                 </span>
               </Notice>
             ) : null}
@@ -296,7 +341,9 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
             ) : null}
             {state.kind === "ok" ? (
               <Notice tone="ok" testId="wizard-ok">
-                База подключена. Инструменты: {state.tools.map((t) => `${t.name} (${t.riskClass === "read" ? "чтение" : "запись"})`).join(", ")}. Доступ ролям выдаётся в карточке роли, категория «Базы данных».
+                {t("База подключена. Инструменты: {tools}. Доступ ролям выдаётся в карточке роли, категория «Базы данных».", {
+                  tools: state.tools.map((x) => `${x.name} (${x.riskClass === "read" ? t("чтение") : t("запись")})`).join(", "),
+                })}
               </Notice>
             ) : null}
           </div>
@@ -309,20 +356,20 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
             <span />
           ) : (
             <Button variant="ghost" disabled={state.kind === "busy"} onClick={() => (setState({ kind: "idle" }), setStep(step - 1))} data-testid="wizard-prev">
-              <ArrowLeft className="h-4 w-4" /> Назад
+              <ArrowLeft className="h-4 w-4" /> {t("Назад")}
             </Button>
           )}
           {step < 3 ? (
             <Button disabled={!canNext} onClick={() => setStep(step + 1)} data-testid="wizard-next">
-              Далее <ArrowRight className="h-4 w-4" />
+              {t("Далее")} <ArrowRight className="h-4 w-4" />
             </Button>
           ) : state.kind === "ok" ? (
             <Button onClick={() => onDone(id)} data-testid="wizard-done">
-              Готово
+              {t("Готово")}
             </Button>
           ) : (
             <Button disabled={state.kind === "busy"} onClick={() => void submit()} data-testid="wizard-submit">
-              {state.kind === "bad" ? "Повторить проверку" : "Подключить и проверить"}
+              {state.kind === "bad" ? t("Повторить проверку") : t("Подключить и проверить")}
             </Button>
           )}
         </div>

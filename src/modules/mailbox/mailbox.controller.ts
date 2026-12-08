@@ -10,6 +10,7 @@ import {
   Request,
   Res,
   VERSION_NEUTRAL,
+  Headers,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
@@ -18,6 +19,7 @@ import { parseUserRef } from '@utils/ids/external-id';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { esc, page } from '@modules/sso/oauth.controller';
+import { pageT, pickLanguage } from '@modules/sso/page-i18n';
 import { User } from '@usersModule/entities/user.entity';
 import { MailboxError, MailboxService } from './mailbox.service';
 
@@ -65,14 +67,19 @@ export class MailboxCallbackController {
     @Param('provider') provider: string,
     @Query() q: { code?: string; state?: string; error?: string },
     @Res() reply: FastifyReply,
+    @Headers('accept-language') acceptLanguage?: string,
   ) {
+    const lang = pickLanguage(undefined, acceptLanguage);
+    const t = pageT(lang);
     try {
       const a = await this.mailbox.callback(provider, q);
       return page(
         reply,
         200,
-        `<p class="r" style="--d:1.2s">Готово! ${PROVIDER_NAME[a.provider]} <b>${esc(a.address)}</b> подключён для уведомлений.</p>` +
-          `<p class="r" style="--d:1.35s">Можно закрыть эту вкладку и вернуться в megabrain.</p>`,
+        `<p class="r" style="--d:1.2s">${t('Готово! {provider} {address} подключён для уведомлений.', { provider: PROVIDER_NAME[a.provider], address: `<b>${esc(a.address)}</b>` })}</p>` +
+          `<p class="r" style="--d:1.35s">${t('Можно закрыть эту вкладку и вернуться в megabrain.')}</p>`,
+        [],
+        lang,
       );
     } catch (e) {
       if (!(e instanceof MailboxError)) throw e;
@@ -82,7 +89,7 @@ export class MailboxCallbackController {
           : e.code === 'no_refresh_token'
             ? 'Провайдер не разрешил отправку писем без вашего участия. Попробуйте подключить ещё раз и подтвердите все разрешения.'
             : 'Не получилось подключить почту. Вернитесь в megabrain и начните заново.';
-      return page(reply, 400, `<p class="e">${esc(text)}</p>`);
+      return page(reply, 400, `<p class="e">${esc(t(text))}</p>`, [], lang);
     }
   }
 }

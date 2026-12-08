@@ -5,6 +5,7 @@ import { Popover, Select } from "radix-ui";
 import { Command } from "cmdk";
 import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 /** Выпадающий выбор из коротких вариантов (политика согласования, уровень рассуждения). */
 export function Choice<T extends string>({
@@ -81,6 +82,7 @@ export function Combo({
   multiple?: boolean;
   disabled?: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const label = (v: string) => options.find((o) => o.value === v)?.label ?? v;
   const toggle = (v: string) => {
@@ -98,7 +100,7 @@ export function Combo({
             <span key={v} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-input pr-1.5 pl-3 text-xs" data-testid={`${testId}-chip`}>
               {label(v)}
               {disabled ? null : (
-                <button type="button" aria-label={`Убрать ${label(v)}`} onClick={() => toggle(v)} className="grid h-5 w-5 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
+                <button type="button" aria-label={t("Убрать {name}", { name: label(v) })} onClick={() => toggle(v)} className="grid h-5 w-5 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
                   <X className="h-3 w-3" />
                 </button>
               )}
@@ -119,9 +121,9 @@ export function Combo({
         <Popover.Portal>
           <Popover.Content align="start" sideOffset={6} className="anim-scale z-50 w-72 overflow-hidden rounded-2xl border border-input bg-popover shadow-2xl">
             <Command>
-              <Command.Input placeholder="Поиск" className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground" data-testid={`${testId}-search`} />
+              <Command.Input placeholder={t("Поиск")} className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground" data-testid={`${testId}-search`} />
               <Command.List className="max-h-64 overflow-y-auto p-1">
-                <Command.Empty className="px-3 py-4 text-center text-sm text-muted-foreground">Ничего не найдено</Command.Empty>
+                <Command.Empty className="px-3 py-4 text-center text-sm text-muted-foreground">{t("Ничего не найдено")}</Command.Empty>
                 {options.map((o) => (
                   <Command.Item
                     key={o.value}
@@ -157,6 +159,7 @@ export function Label({ children, hint }: { children: ReactNode; hint?: ReactNod
 }
 
 /** Пометка «следующий этап» у частей макета, которых нет в текущей спеке. */
-export function Later({ children = "следующий этап" }: { children?: ReactNode }) {
-  return <span className="inline-flex items-center rounded-full border border-dashed border-input px-2 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground">{children}</span>;
+export function Later({ children }: { children?: ReactNode }) {
+  const t = useT();
+  return <span className="inline-flex items-center rounded-full border border-dashed border-input px-2 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground">{children ?? t("следующий этап")}</span>;
 }

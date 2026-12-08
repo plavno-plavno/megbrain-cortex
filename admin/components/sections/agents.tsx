@@ -11,6 +11,7 @@ import { Confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { Area, Badge, Card, Field, List, Notice, Pills, Row } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
+import { useT } from "@/lib/i18n";
 
 interface AgentRow {
   id: string;
@@ -33,6 +34,7 @@ interface Violation {
 }
 
 export function AgentsSection({ can }: { can: Can }) {
+  const t = useT();
   const [open, setOpen] = useState<string | null>(null);
   const [upload, setUpload] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -47,41 +49,41 @@ export function AgentsSection({ can }: { can: Can }) {
   return (
     <Page
       testId="agents"
-      title="Агенты"
-      lead="Каталог агентов клиента и их версии."
+      title={t("Агенты")}
+      lead={t("Каталог агентов клиента и их версии.")}
       actions={
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => navigate("/agents/_mock")} data-testid="builder-mock-open">
-            <LayoutTemplate className="h-4 w-4" /> Макет конструктора
+            <LayoutTemplate className="h-4 w-4" /> {t("Макет конструктора")}
           </Button>
           {can("admin:agents:edit") ? (
             <Button onClick={() => setCreating(true)} data-testid="agent-create-open">
-              <Plus className="h-4 w-4" /> Создать агента
+              <Plus className="h-4 w-4" /> {t("Создать агента")}
             </Button>
           ) : null}
           {can("admin:agents:upload") ? (
             <Button variant="outline" onClick={() => setUpload(true)} data-testid="agent-upload-open">
-              <Upload className="h-4 w-4" /> Загрузить версию
+              <Upload className="h-4 w-4" /> {t("Загрузить версию")}
             </Button>
           ) : null}
         </div>
       }
     >
       <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
-        <Field label="Поиск по идентификатору или названию" value={q} onChange={(v) => (setQ(v), setP(1))} testId="agents-search" />
+        <Field label={t("Поиск по идентификатору или названию")} value={q} onChange={(v) => (setQ(v), setP(1))} testId="agents-search" />
         <Pills
           value={status}
           onChange={(v) => (setStatus(v), setP(1))}
           testId="agents-status"
           options={[
-            { value: "", label: "все" },
-            { value: "active", label: "работают" },
-            { value: "stopped", label: "остановлены" },
+            { value: "", label: t("все") },
+            { value: "active", label: t("работают") },
+            { value: "stopped", label: t("остановлены") },
           ]}
         />
       </div>
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
-      <List testId="agents-list" empty="Агентов пока нет.">
+      <List testId="agents-list" empty={t("Агентов пока нет.")}>
         {(list.page?.data ?? []).map((a) => (
           <Row key={a.id} testId="agent-row" onClick={() => setOpen(a.id)}>
             <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
@@ -90,11 +92,10 @@ export function AgentsSection({ can }: { can: Can }) {
             <div className="row-title min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{a.title ?? a.id}</p>
               <p className="truncate text-xs text-muted-foreground">
-                <span className="font-mono">{a.id}</span> · {a.owner} · версий {a.versions}
-                {a.currentVersion ? `, опубликована v${a.currentVersion}` : ", не опубликован"}
+                <span className="font-mono">{a.id}</span> · {a.owner} · {a.currentVersion ? t("версий {n}, опубликована v{v}", { n: a.versions, v: a.currentVersion }) : t("версий {n}, не опубликован", { n: a.versions })}
               </p>
             </div>
-            <Badge tone={a.status === "active" ? "ok" : "bad"}>{a.status === "active" ? "работает" : "остановлен"}</Badge>
+            <Badge tone={a.status === "active" ? "ok" : "bad"}>{a.status === "active" ? t("работает") : t("остановлен")}</Badge>
             <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
           </Row>
         ))}
@@ -105,6 +106,7 @@ export function AgentsSection({ can }: { can: Can }) {
 }
 
 function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Can; onBack: () => void; onChanged: () => Promise<void> }) {
+  const t = useT();
   const versions = useOne<Version[]>(`/admin/agents/${encodeURIComponent(agent.id)}/versions`);
   const [shown, setShown] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -115,9 +117,9 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
     try {
       const r = await api<{ currentVersion: number }>(`/agents/${id}/versions/${v}/publish`, { method: "POST", body: {} });
       await onChanged();
-      setMsg({ tone: "ok", text: `Опубликована версия ${r.currentVersion ?? v}.` });
+      setMsg({ tone: "ok", text: t("Опубликована версия {v}.", { v: r.currentVersion ?? v }) });
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Не опубликовано" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не опубликовано") });
     }
   };
   const resume = async () => {
@@ -125,41 +127,41 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
     try {
       const r = await api<{ status: string }>(`/agents/${id}/resume`, { method: "POST", body: {} });
       await onChanged();
-      setMsg({ tone: "ok", text: r.status === "active" ? "Агент снова работает." : `Состояние: ${r.status}` });
+      setMsg({ tone: "ok", text: r.status === "active" ? t("Агент снова работает.") : t("Состояние: {status}", { status: r.status }) });
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Не удалось включить" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось включить") });
     }
   };
   return (
     <Page
       testId="agent-card"
       title={agent.title ?? agent.id}
-      lead={`${agent.id} · владелец ${agent.owner}`}
+      lead={t("{id} · владелец {owner}", { id: agent.id, owner: agent.owner })}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={agent.status === "active" ? "ok" : "bad"} testId="agent-status">
-          {agent.status === "active" ? "работает" : "остановлен"}
+          {agent.status === "active" ? t("работает") : t("остановлен")}
         </Badge>
         <span className="text-xs text-muted-foreground" data-testid="agent-current">
-          {agent.currentVersion ? `опубликована v${agent.currentVersion}` : "не опубликован"}
+          {agent.currentVersion ? t("опубликована v{v}", { v: agent.currentVersion }) : t("не опубликован")}
         </span>
         <div className="flex-1" />
         <Button variant="outline" onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/edit`)} data-testid="agent-edit">
-          <PencilLine className="h-4 w-4" /> {can("admin:agents:edit") ? "Редактировать" : "Открыть в конструкторе"}
+          <PencilLine className="h-4 w-4" /> {can("admin:agents:edit") ? t("Редактировать") : t("Открыть в конструкторе")}
         </Button>
         {can("admin:agents:stop") && agent.status === "active" ? (
           <Button variant="destructive" onClick={() => setConfirm(true)} data-testid="agent-stop">
-            Остановить
+            {t("Остановить")}
           </Button>
         ) : null}
         {can("admin:agents:stop") && agent.status === "stopped" ? (
           <Button variant="outline" onClick={() => void resume()} data-testid="agent-resume">
-            Включить
+            {t("Включить")}
           </Button>
         ) : null}
       </div>
@@ -169,7 +171,7 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
           {msg.text}
         </Notice>
       ) : null}
-      <List testId="versions" empty="Версий нет.">
+      <List testId="versions" empty={t("Версий нет.")}>
         {(versions.data ?? []).map((v) => (
           <li key={v.version} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="version-row">
             <div className="flex items-center gap-3">
@@ -179,14 +181,14 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
                   {fmt(v.createdAt)} · {v.uploadedBy}
                 </span>
               </p>
-              <Badge tone="ok">прошла проверку</Badge>
-              {agent.currentVersion === v.version ? <Badge tone="ok">текущая</Badge> : null}
+              <Badge tone="ok">{t("прошла проверку")}</Badge>
+              {agent.currentVersion === v.version ? <Badge tone="ok">{t("текущая")}</Badge> : null}
               <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setShown(shown === v.version ? null : v.version)} data-testid="version-show">
-                {shown === v.version ? "Скрыть" : "Спецификация"}
+                {shown === v.version ? t("Скрыть") : t("Спецификация")}
               </Button>
               {can("admin:agents:publish") && agent.currentVersion !== v.version ? (
                 <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => void publish(v.version)} data-testid="version-publish">
-                  Опубликовать
+                  {t("Опубликовать")}
                 </Button>
               ) : null}
             </div>
@@ -200,15 +202,15 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
       </List>
       {confirm ? (
         <Confirm
-          title="Остановить агента?"
+          title={t("Остановить агента?")}
           object={`${agent.title ?? agent.id} (${agent.id})`}
-          consequences="Идущие запуски агента будут отменены, новые — запрещены. Версии и опубликованная версия не меняются; включить агента можно позже."
-          action="Остановить"
+          consequences={t("Идущие запуски агента будут отменены, новые — запрещены. Версии и опубликованная версия не меняются; включить агента можно позже.")}
+          action={t("Остановить")}
           onClose={() => setConfirm(false)}
           onConfirm={async (reason) => {
             const r = await api<{ status: string }>(`/agents/${id}/stop`, { method: "POST", body: { reason } });
             await onChanged();
-            setMsg({ tone: "ok", text: r.status === "stopped" ? "Агент остановлен." : `Состояние: ${r.status}` });
+            setMsg({ tone: "ok", text: r.status === "stopped" ? t("Агент остановлен.") : t("Состояние: {status}", { status: r.status }) });
           }}
         />
       ) : null}
@@ -218,6 +220,7 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
 
 /** Загрузка версии: проверка без сохранения, ошибки с полями; при ошибках загрузка недоступна. */
 function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [errors, setErrors] = useState<Violation[] | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -225,7 +228,7 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
     try {
       return JSON.parse(text);
     } catch {
-      setErrors([{ path: "", message: "Это не JSON" }]);
+      setErrors([{ path: "", message: t("Это не JSON") }]);
       return undefined;
     }
   };
@@ -237,7 +240,7 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
       const r = await api<{ valid: boolean; errors: Violation[] }>("/admin/agents/validate", { method: "POST", body: { spec } });
       setErrors(r.errors);
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Проверка не удалась" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Проверка не удалась") });
     }
   };
   const upload = async () => {
@@ -245,31 +248,31 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
     if (spec === undefined) return;
     try {
       const r = await api<{ agentId: string; version: number }>("/agents/versions", { method: "POST", body: { spec } });
-      setMsg({ tone: "ok", text: `Загружена версия ${r.version} агента ${r.agentId}.` });
+      setMsg({ tone: "ok", text: t("Загружена версия {v} агента {id}.", { v: r.version, id: r.agentId }) });
       setTimeout(() => onOpen(r.agentId), 600);
     } catch (e) {
       if (e instanceof ApiError && e.errors.length) setErrors(e.errors);
-      else setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Не загружено" });
+      else setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не загружено") });
     }
   };
   return (
     <Page
       testId="agent-upload"
-      title="Новая версия агента"
-      lead="Вставьте спецификацию (JSON). Номер версии cortex назначит сам."
+      title={t("Новая версия агента")}
+      lead={t("Вставьте спецификацию (JSON). Номер версии cortex назначит сам.")}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К каталогу
+          <ArrowLeft className="h-4 w-4" /> {t("К каталогу")}
         </Button>
       }
     >
       <Area value={text} onChange={(v) => (setText(v), setErrors(null))} testId="spec-input" rows={18} mono invalid={!!errors?.length} placeholder='{"id": "supplier-monitor", …}' />
       {errors && errors.length > 0 ? (
-        <Card title="Спецификация не прошла проверку" testId="spec-errors">
+        <Card title={t("Спецификация не прошла проверку")} testId="spec-errors">
           <ul className="space-y-1 text-sm">
             {errors.map((e, i) => (
               <li key={i} data-testid="spec-error">
-                <span className="font-mono text-xs text-destructive">{e.path || "(весь документ)"}</span> — {e.message}
+                <span className="font-mono text-xs text-destructive">{e.path || t("(весь документ)")}</span> — {e.message}
               </li>
             ))}
           </ul>
@@ -277,7 +280,7 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
       ) : null}
       {errors && errors.length === 0 ? (
         <Notice tone="ok" testId="spec-valid">
-          Спецификация корректна.
+          {t("Спецификация корректна.")}
         </Notice>
       ) : null}
       {msg ? (
@@ -287,10 +290,10 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
       ) : null}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => void check()} disabled={!text.trim()} data-testid="spec-check">
-          Проверить
+          {t("Проверить")}
         </Button>
         <Button onClick={() => void upload()} disabled={!text.trim() || !!errors?.length} data-testid="spec-upload">
-          Загрузить
+          {t("Загрузить")}
         </Button>
       </div>
     </Page>
@@ -299,16 +302,17 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
 
 /** Новый агент: название и идентификатор (предложен из названия); дальше — экран конструктора. */
 function CreateView({ onBack }: { onBack: () => void }) {
+  const t = useT();
   const [title, setTitle] = useState("");
   const [id, setId] = useState("");
   const [suggested, setSuggested] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const suggest = async (t: string) => {
-    setTitle(t);
-    if (!t.trim()) return setSuggested("");
+  const suggest = async (value: string) => {
+    setTitle(value);
+    if (!value.trim()) return setSuggested("");
     try {
-      const r = await api<{ id: string }>(`/admin/agents/builder/suggest-id?title=${encodeURIComponent(t)}`);
+      const r = await api<{ id: string }>(`/admin/agents/builder/suggest-id?title=${encodeURIComponent(value)}`);
       setSuggested(r.id);
     } catch {
       /* подсказка не обязательна */
@@ -321,7 +325,7 @@ function CreateView({ onBack }: { onBack: () => void }) {
       const r = await api<{ agent: { id: string } }>("/admin/agents", { method: "POST", body: { title: title.trim(), id: (id || suggested).trim() || undefined } });
       navigate(`/agents/${encodeURIComponent(r.agent.id)}/edit`);
     } catch (e) {
-      setError(e instanceof ApiError ? (e.code === "agent_exists" ? "Агент с таким идентификатором уже есть" : e.message) : "Не удалось создать агента");
+      setError(e instanceof ApiError ? (e.code === "agent_exists" ? t("Агент с таким идентификатором уже есть") : e.message) : t("Не удалось создать агента"));
     } finally {
       setBusy(false);
     }
@@ -329,18 +333,18 @@ function CreateView({ onBack }: { onBack: () => void }) {
   return (
     <Page
       testId="agent-create"
-      title="Новый агент"
-      lead="Название видят сотрудники. Идентификатор нужен агентам и журналам и после создания не меняется."
+      title={t("Новый агент")}
+      lead={t("Название видят сотрудники. Идентификатор нужен агентам и журналам и после создания не меняется.")}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
       <Card>
         <div className="grid gap-6 sm:grid-cols-2">
-          <Field label="Название" value={title} onChange={(v) => void suggest(v)} testId="create-title" autoFocus />
-          <Field label="Идентификатор" value={id} onChange={(v) => setId(v.toLowerCase())} testId="create-id" hint={suggested && !id ? `Будет ${suggested}` : "Латиница, цифры, «-», «.», «_»"} />
+          <Field label={t("Название")} value={title} onChange={(v) => void suggest(v)} testId="create-title" autoFocus />
+          <Field label={t("Идентификатор")} value={id} onChange={(v) => setId(v.toLowerCase())} testId="create-id" hint={suggested && !id ? t("Будет {id}", { id: suggested }) : t("Латиница, цифры, «-», «.», «_»")} />
         </div>
         {error ? (
           <div className="mt-4">
@@ -351,7 +355,7 @@ function CreateView({ onBack }: { onBack: () => void }) {
         ) : null}
         <div className="mt-6">
           <Button onClick={() => void create()} disabled={busy || !title.trim()} data-testid="create-submit">
-            Создать и открыть конструктор
+            {t("Создать и открыть конструктор")}
           </Button>
         </div>
       </Card>

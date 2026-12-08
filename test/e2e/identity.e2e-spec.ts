@@ -187,6 +187,35 @@ describe('группа 3: вход через OIDC, роли, обновлени
     expect(policy).not.toContain('*');
   });
 
+  it('язык формы входа: ui_locales, затем Accept-Language, иначе русский; RTL для арабского', async () => {
+    const { challenge } = pkce();
+    const url = authorizeUrl(t, { challenge, state: 's', local: true });
+    const html = async (extra: string, headers: Record<string, string> = {}) =>
+      (await fetch(url + extra, { headers })).text();
+    const en = await html('&ui_locales=fr%20en');
+    expect(en).toContain('<html lang="en" dir="ltr">');
+    expect(en).toContain('Sign in to your organization');
+    expect(en).toContain('name="lang" value="en"');
+    const ar = await html('', { 'accept-language': 'ar-EG,ar;q=0.9' });
+    expect(ar).toContain('<html lang="ar" dir="rtl">');
+    expect(ar).toContain('كلمة المرور');
+    const ru = await html('&ui_locales=xx', { 'accept-language': 'fr' });
+    expect(ru).toContain('<html lang="ru" dir="ltr">');
+    expect(ru).toContain('Вход в организацию');
+    // Неверный пароль — ошибка на языке формы.
+    const login = await fetch(`${t.url}/oauth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        request: 'x',
+        email: 'a@b.c',
+        password: 'p',
+        lang: 'de',
+      }),
+    });
+    expect(await login.text()).toContain('<html lang="de" dir="ltr">');
+  });
+
   describe('3.3 первый вход и роли по группам', () => {
     it('первый вход заводит пользователя с ролями по группам', async () => {
       const id = newIdentity(['authors', 'unknown-group']);

@@ -109,6 +109,14 @@ export class McpWizardService {
         /\b401\b|\b403\b|unauthori[sz]ed|forbidden|invalid_token/i.test(msg);
       throw new UnprocessableEntityException({
         code: needsAuth ? 'mcp_needs_auth' : 'mcp_unavailable',
+        // Текст для человека консоль строит сама по коду и параметрам; message — для журналов и старых клиентов.
+        params: needsAuth
+          ? { variant: token ? 'key_rejected' : 'login_required' }
+          : {
+              detail: msg
+                .replace(/^MCP server is unavailable:\s*/, '')
+                .slice(0, 400),
+            },
         message: needsAuth
           ? token
             ? 'Сервер отклонил ключ доступа. Проверьте ключ и его права.'

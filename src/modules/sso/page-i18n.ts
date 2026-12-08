@@ -1,0 +1,174 @@
+import {
+  DEFAULT_LANGUAGE,
+  isLanguage,
+  RTL_LANGUAGES,
+} from '@modules/profile/language';
+
+/**
+ * Тексты серверных страниц cortex (вход, возврат после подключения почты). Страницы без скриптов (CSP),
+ * поэтому язык выбирается при отдаче: `ui_locales` из запроса входа (OIDC), затем `Accept-Language`
+ * браузера, затем русский. Ключ — русский текст.
+ */
+const T: Record<string, Record<string, string>> = {
+  'megabrain — вход': {
+    en: 'megabrain — sign in',
+    de: 'megabrain — Anmeldung',
+    es: 'megabrain — iniciar sesión',
+    sv: 'megabrain — logga in',
+    fi: 'megabrain — kirjautuminen',
+    pl: 'megabrain — logowanie',
+    ar: 'megabrain — تسجيل الدخول',
+    ur: 'megabrain — سائن اِن',
+  },
+  'Сменить тему': {
+    en: 'Switch theme',
+    de: 'Design wechseln',
+    es: 'Cambiar tema',
+    sv: 'Byt tema',
+    fi: 'Vaihda teema',
+    pl: 'Zmień motyw',
+    ar: 'تبديل المظهر',
+    ur: 'تھیم تبدیل کریں',
+  },
+  'Вход в организацию': {
+    en: 'Sign in to your organization',
+    de: 'Bei Ihrer Organisation anmelden',
+    es: 'Iniciar sesión en su organización',
+    sv: 'Logga in i din organisation',
+    fi: 'Kirjaudu organisaatioosi',
+    pl: 'Logowanie do organizacji',
+    ar: 'تسجيل الدخول إلى مؤسستك',
+    ur: 'اپنی تنظیم میں سائن اِن کریں',
+  },
+  Пароль: {
+    en: 'Password',
+    de: 'Passwort',
+    es: 'Contraseña',
+    sv: 'Lösenord',
+    fi: 'Salasana',
+    pl: 'Hasło',
+    ar: 'كلمة المرور',
+    ur: 'پاس ورڈ',
+  },
+  Войти: {
+    en: 'Sign in',
+    de: 'Anmelden',
+    es: 'Iniciar sesión',
+    sv: 'Logga in',
+    fi: 'Kirjaudu',
+    pl: 'Zaloguj się',
+    ar: 'تسجيل الدخول',
+    ur: 'سائن اِن',
+  },
+  'Неверный e-mail или пароль': {
+    en: 'Incorrect e-mail or password',
+    de: 'E-Mail oder Passwort ist falsch',
+    es: 'Correo electrónico o contraseña incorrectos',
+    sv: 'Fel e-postadress eller lösenord',
+    fi: 'Virheellinen sähköposti tai salasana',
+    pl: 'Nieprawidłowy e-mail lub hasło',
+    ar: 'البريد الإلكتروني أو كلمة المرور غير صحيحة',
+    ur: 'ای میل یا پاس ورڈ غلط ہے',
+  },
+  'Запрос входа устарел или уже использован. Начните вход заново в приложении.':
+    {
+      en: 'The sign-in request has expired or was already used. Start signing in again from the app.',
+      de: 'Die Anmeldeanfrage ist abgelaufen oder wurde bereits verwendet. Starten Sie die Anmeldung in der App erneut.',
+      es: 'La solicitud de inicio de sesión ha caducado o ya se ha usado. Vuelva a iniciar sesión desde la aplicación.',
+      sv: 'Inloggningsbegäran har gått ut eller har redan använts. Börja logga in igen från appen.',
+      fi: 'Kirjautumispyyntö on vanhentunut tai jo käytetty. Aloita kirjautuminen uudelleen sovelluksesta.',
+      pl: 'Żądanie logowania wygasło lub zostało już użyte. Rozpocznij logowanie ponownie w aplikacji.',
+      ar: 'انتهت صلاحية طلب تسجيل الدخول أو تم استخدامه بالفعل. ابدأ تسجيل الدخول من جديد في التطبيق.',
+      ur: 'سائن اِن کی درخواست کی میعاد ختم ہو گئی ہے یا پہلے ہی استعمال ہو چکی ہے۔ ایپ میں دوبارہ سائن اِن شروع کریں۔',
+    },
+  'Не удалось начать вход. Начните заново в приложении.': {
+    en: 'Could not start signing in. Start again from the app.',
+    de: 'Die Anmeldung konnte nicht gestartet werden. Starten Sie sie in der App erneut.',
+    es: 'No se pudo iniciar sesión. Vuelva a empezar desde la aplicación.',
+    sv: 'Det gick inte att börja logga in. Börja om från appen.',
+    fi: 'Kirjautumista ei voitu aloittaa. Aloita uudelleen sovelluksesta.',
+    pl: 'Nie udało się rozpocząć logowania. Zacznij ponownie w aplikacji.',
+    ar: 'تعذّر بدء تسجيل الدخول. ابدأ من جديد في التطبيق.',
+    ur: 'سائن اِن شروع نہیں ہو سکا۔ ایپ میں دوبارہ شروع کریں۔',
+  },
+  'Готово! {provider} {address} подключён для уведомлений.': {
+    en: 'Done! {provider} {address} is connected for notifications.',
+    de: 'Fertig! {provider} {address} ist für Benachrichtigungen verbunden.',
+    es: '¡Listo! {provider} {address} está conectado para las notificaciones.',
+    sv: 'Klart! {provider} {address} är anslutet för aviseringar.',
+    fi: 'Valmis! {provider} {address} on yhdistetty ilmoituksia varten.',
+    pl: 'Gotowe! {provider} {address} jest połączone na potrzeby powiadomień.',
+    ar: 'تم! تم ربط {provider} {address} للإشعارات.',
+    ur: 'ہو گیا! {provider} {address} اطلاعات کے لیے منسلک ہو گیا ہے۔',
+  },
+  'Можно закрыть эту вкладку и вернуться в megabrain.': {
+    en: 'You can close this tab and return to megabrain.',
+    de: 'Sie können diesen Tab schließen und zu megabrain zurückkehren.',
+    es: 'Puede cerrar esta pestaña y volver a megabrain.',
+    sv: 'Du kan stänga den här fliken och gå tillbaka till megabrain.',
+    fi: 'Voit sulkea tämän välilehden ja palata megabrainiin.',
+    pl: 'Możesz zamknąć tę kartę i wrócić do megabrain.',
+    ar: 'يمكنك إغلاق علامة التبويب هذه والعودة إلى megabrain.',
+    ur: 'آپ یہ ٹیب بند کر کے megabrain پر واپس جا سکتے ہیں۔',
+  },
+  'Доступ не выдан — почта не подключена. Вернитесь в megabrain и попробуйте ещё раз.':
+    {
+      en: 'Access was not granted, so the mailbox is not connected. Return to megabrain and try again.',
+      de: 'Der Zugriff wurde nicht erteilt, das Postfach ist nicht verbunden. Kehren Sie zu megabrain zurück und versuchen Sie es erneut.',
+      es: 'No se concedió el acceso: el correo no está conectado. Vuelva a megabrain e inténtelo de nuevo.',
+      sv: 'Åtkomst gavs inte, så e-posten är inte ansluten. Gå tillbaka till megabrain och försök igen.',
+      fi: 'Käyttöoikeutta ei myönnetty, joten sähköpostia ei yhdistetty. Palaa megabrainiin ja yritä uudelleen.',
+      pl: 'Nie udzielono dostępu — poczta nie jest połączona. Wróć do megabrain i spróbuj ponownie.',
+      ar: 'لم يتم منح الوصول، لذا لم يتم ربط البريد. عُد إلى megabrain وحاول مرة أخرى.',
+      ur: 'رسائی نہیں دی گئی، اس لیے میل منسلک نہیں ہوئی۔ megabrain پر واپس جائیں اور دوبارہ کوشش کریں۔',
+    },
+  'Провайдер не разрешил отправку писем без вашего участия. Попробуйте подключить ещё раз и подтвердите все разрешения.':
+    {
+      en: 'The provider did not allow sending e-mail without your involvement. Try connecting again and approve all permissions.',
+      de: 'Der Anbieter hat das Senden von E-Mails ohne Ihre Mitwirkung nicht erlaubt. Verbinden Sie erneut und bestätigen Sie alle Berechtigungen.',
+      es: 'El proveedor no permitió enviar correos sin su intervención. Intente conectarlo de nuevo y acepte todos los permisos.',
+      sv: 'Leverantören tillät inte att e-post skickas utan din medverkan. Försök ansluta igen och godkänn alla behörigheter.',
+      fi: 'Palveluntarjoaja ei sallinut sähköpostin lähettämistä ilman sinua. Yritä yhdistää uudelleen ja hyväksy kaikki käyttöoikeudet.',
+      pl: 'Dostawca nie zezwolił na wysyłanie wiadomości bez Twojego udziału. Spróbuj połączyć ponownie i zatwierdź wszystkie uprawnienia.',
+      ar: 'لم يسمح المزوّد بإرسال الرسائل دون مشاركتك. حاول الربط مرة أخرى ووافق على جميع الأذونات.',
+      ur: 'فراہم کنندہ نے آپ کی شمولیت کے بغیر ای میل بھیجنے کی اجازت نہیں دی۔ دوبارہ منسلک کرنے کی کوشش کریں اور تمام اجازتیں منظور کریں۔',
+    },
+  'Не получилось подключить почту. Вернитесь в megabrain и начните заново.': {
+    en: 'Could not connect the mailbox. Return to megabrain and start again.',
+    de: 'Das Postfach konnte nicht verbunden werden. Kehren Sie zu megabrain zurück und beginnen Sie von vorn.',
+    es: 'No se pudo conectar el correo. Vuelva a megabrain y empiece de nuevo.',
+    sv: 'Det gick inte att ansluta e-posten. Gå tillbaka till megabrain och börja om.',
+    fi: 'Sähköpostia ei voitu yhdistää. Palaa megabrainiin ja aloita alusta.',
+    pl: 'Nie udało się połączyć poczty. Wróć do megabrain i zacznij od nowa.',
+    ar: 'تعذّر ربط البريد. عُد إلى megabrain وابدأ من جديد.',
+    ur: 'میل منسلک نہیں ہو سکی۔ megabrain پر واپس جائیں اور دوبارہ شروع کریں۔',
+  },
+};
+
+export type PageT = (text: string, vars?: Record<string, string>) => string;
+
+/** Язык страницы: первый поддерживаемый из `ui_locales` (через пробел), затем из `Accept-Language`. */
+export function pickLanguage(
+  uiLocales?: string,
+  acceptLanguage?: string,
+): string {
+  const fromList = (list: string[]) =>
+    list
+      .map((l) => l.trim().toLowerCase().split(/[-_;]/)[0])
+      .find((l) => isLanguage(l));
+  return (
+    (uiLocales && fromList(uiLocales.split(/\s+/))) ||
+    (acceptLanguage && fromList(acceptLanguage.split(','))) ||
+    DEFAULT_LANGUAGE
+  );
+}
+
+export function pageT(lang: string): PageT {
+  return (text, vars) => {
+    const s = T[text]?.[lang] ?? text;
+    return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m) : s;
+  };
+}
+
+export const pageDir = (lang: string) =>
+  (RTL_LANGUAGES as readonly string[]).includes(lang) ? 'rtl' : 'ltr';

@@ -15,6 +15,7 @@ import { useList } from "@/lib/use-list";
 import { ConnectionCard, CreateConnection } from "./tools";
 import { DatabaseWizard } from "@/components/database-wizard";
 import type { RoleRow } from "./roles";
+import { useT } from "@/lib/i18n";
 
 type Cell = "none" | "read" | "full" | "custom";
 interface Db {
@@ -35,6 +36,7 @@ interface Overview {
 }
 
 export function DatabasesSection({ can }: { can: Can }) {
+  const t = useT();
   const o = useOne<Overview>("/admin/databases");
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [openDb, setOpenDb] = useState<string | null>(null);
@@ -56,26 +58,36 @@ export function DatabasesSection({ can }: { can: Can }) {
         }}
       />
     );
-  if (openDb)
-    return <ConnectionCard id={openDb} can={can} roles={roleRows.page?.data ?? []} reloadRoles={roleRows.reload} onBack={() => (setOpenDb(null), void o.reload())} />;
-  if (!d) return <Page testId="databases" title="Базы данных" lead={o.error ?? "Загрузка…"}>{null}</Page>;
+  if (openDb) return <ConnectionCard id={openDb} can={can} roles={roleRows.page?.data ?? []} reloadRoles={roleRows.reload} onBack={() => (setOpenDb(null), void o.reload())} />;
+  if (!d)
+    return (
+      <Page testId="databases" title={t("Базы данных")} lead={o.error ?? t("Загрузка…")}>
+        {null}
+      </Page>
+    );
   return (
     <Page
       testId="databases"
-      title="Базы данных"
+      title={t("Базы данных")}
       actions={
         can("admin:connections:create") ? (
           <Button onClick={() => setCreating("wizard")} data-testid="database-create-open">
-            <Plus className="h-4 w-4" /> База данных
+            <Plus className="h-4 w-4" /> {t("База данных")}
           </Button>
         ) : null
       }
-      lead="Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Доступ ролей — в карточке роли: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование."
+      lead={t(
+        "Базы, подключённые через MCP Toolbox. Карточка базы — инструменты и классы риска. Доступ ролей — в карточке роли: «чтение» — все инструменты класса «чтение», «полный» — все инструменты базы; запись и необратимые действия всё равно идут через согласование.",
+      )}
     >
-      {msg ? <Notice tone={msg.tone} testId="databases-msg">{msg.text}</Notice> : null}
+      {msg ? (
+        <Notice tone={msg.tone} testId="databases-msg">
+          {msg.text}
+        </Notice>
+      ) : null}
 
       {d.databases.length === 0 ? (
-        <Notice testId="databases-empty">Баз пока нет. Добавьте подключение кнопкой «База данных».</Notice>
+        <Notice testId="databases-empty">{t("Баз пока нет. Добавьте подключение кнопкой «База данных».")}</Notice>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border bg-card" data-testid="databases-list">
           {d.databases.map((db, i) => (
@@ -93,21 +105,21 @@ export function DatabasesSection({ can }: { can: Can }) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <p className="truncate text-[15px] font-medium">{db.title}</p>
-                  {db.status === "closed" ? <Badge tone="bad">закрыта</Badge> : null}
+                  {db.status === "closed" ? <Badge tone="bad">{t("закрыта")}</Badge> : null}
                 </div>
                 <p className="truncate text-xs text-muted-foreground">
-                  {ENGINE_LABEL[db.engine] ?? db.engine} · mcp:{db.id} · {db.url}
+                  {ENGINE_LABEL[db.engine] ? t(ENGINE_LABEL[db.engine]) : db.engine} · mcp:{db.id} · {db.url}
                 </p>
               </div>
               <p className="hidden text-xs text-muted-foreground sm:block">
-                {db.tools.length} инстр. · {db.readTools} на чтение
-                {db.unclassified ? <span className="text-amber-300"> · {db.unclassified} без класса</span> : null}
+                {t("{n} инстр. · {read} на чтение", { n: db.tools.length, read: db.readTools })}
+                {db.unclassified ? <span className="text-amber-300"> · {t("{n} без класса", { n: db.unclassified })}</span> : null}
               </p>
               {can("admin:connections:delete") ? (
                 <button
                   type="button"
-                  title="Удалить подключение"
-                  aria-label={`Удалить ${db.title}`}
+                  title={t("Удалить подключение")}
+                  aria-label={t("Удалить {name}", { name: db.title })}
                   onClick={(e) => {
                     e.stopPropagation();
                     setRemoving(db);
@@ -124,26 +136,26 @@ export function DatabasesSection({ can }: { can: Can }) {
         </div>
       )}
 
-
       {removing ? (
         <Confirm
-          title="Удалить подключение к базе?"
-          object={`${removing.title} (mcp:${removing.id}, ${ENGINE_LABEL[removing.engine] ?? removing.engine})`}
-          consequences="Подключение, его инструменты и права всех ролей на них будут удалены; идущие запуски потеряют инструменты базы. Сама база и секрет в vault не затрагиваются. Подключение, которое использует опубликованный агент, удалить нельзя."
-          action="Удалить"
+          title={t("Удалить подключение к базе?")}
+          object={`${removing.title} (mcp:${removing.id}, ${ENGINE_LABEL[removing.engine] ? t(ENGINE_LABEL[removing.engine]) : removing.engine})`}
+          consequences={t(
+            "Подключение, его инструменты и права всех ролей на них будут удалены; идущие запуски потеряют инструменты базы. Сама база и секрет в vault не затрагиваются. Подключение, которое использует опубликованный агент, удалить нельзя.",
+          )}
+          action={t("Удалить")}
           onClose={() => setRemoving(null)}
           onConfirm={async (reason) => {
             const r = await api<{ revokedGrants: number }>(`/connections/${encodeURIComponent(removing.id)}`, { method: "DELETE", body: { reason } }).catch((e: unknown) => {
               if (e instanceof ApiError && e.code === "connection_in_use")
-                throw new ApiError(e.status, e.code, `Базу использует опубликованный агент (${e.message.replace(/^.*?:\s*/, "")}). Сначала уберите её из спеки агента или закройте подключение.`);
+                throw new ApiError(e.status, e.code, t("Базу использует опубликованный агент ({agent}). Сначала уберите её из спеки агента или закройте подключение.", { agent: e.message.replace(/^.*?:\s*/, "") }));
               throw e;
             });
             await o.reload();
-            setMsg({ tone: "ok", text: `Подключение ${removing.title} удалено; снято прав ролей: ${r.revokedGrants}.` });
+            setMsg({ tone: "ok", text: t("Подключение {name} удалено; снято прав ролей: {n}.", { name: removing.title, n: r.revokedGrants }) });
           }}
         />
       ) : null}
-
     </Page>
   );
 }

@@ -10,6 +10,7 @@ import { Confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
+import { useT } from "@/lib/i18n";
 import { DeviceRows, type DeviceView } from "./devices";
 
 interface RoleRef {
@@ -25,9 +26,7 @@ interface UserRow {
   status: "active" | "disabled";
   roles: RoleRef[];
 }
-type Provisioning =
-  | { state: "not_started" | "in_progress" | "done" | "unavailable"; workflowId: string }
-  | { state: "error"; step: string; message: string; workflowId: string };
+type Provisioning = { state: "not_started" | "in_progress" | "done" | "unavailable"; workflowId: string } | { state: "error"; step: string; message: string; workflowId: string };
 interface UserCard extends UserRow {
   devices: DeviceView[];
   provisioning: Provisioning;
@@ -43,6 +42,7 @@ const PROV: Record<Provisioning["state"], string> = {
 };
 
 export function UsersSection({ can }: { can: Can }) {
+  const t = useT();
   const [open, setOpen] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | "active" | "disabled">("");
@@ -52,23 +52,23 @@ export function UsersSection({ can }: { can: Can }) {
   const list = useList<UserRow>("/admin/users", { q, status, role, page: p, limit: 25 });
   if (open !== null) return <UserCardView id={open} can={can} roles={roles.page?.data ?? []} onBack={() => (setOpen(null), void list.reload())} />;
   return (
-    <Page testId="users" title="Пользователи" lead="Сотрудники клиента, их роли и состояние.">
+    <Page testId="users" title={t("Пользователи")} lead={t("Сотрудники клиента, их роли и состояние.")}>
       <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
-        <Field label="Поиск по имени или почте" value={q} onChange={(v) => (setQ(v), setP(1))} testId="users-search" />
+        <Field label={t("Поиск по имени или почте")} value={q} onChange={(v) => (setQ(v), setP(1))} testId="users-search" />
         <Pills
           value={status}
           onChange={(v) => (setStatus(v), setP(1))}
           testId="users-status"
           options={[
-            { value: "", label: "все" },
-            { value: "active", label: "активные" },
-            { value: "disabled", label: "отключённые" },
+            { value: "", label: t("все") },
+            { value: "active", label: t("активные") },
+            { value: "disabled", label: t("отключённые") },
           ]}
         />
       </div>
-      <Pills value={role} onChange={(v) => (setRole(v), setP(1))} testId="users-role" options={[{ value: "", label: "любая роль" }, ...(roles.page?.data ?? []).map((r) => ({ value: r.name, label: r.description ?? r.name }))]} />
+      <Pills value={role} onChange={(v) => (setRole(v), setP(1))} testId="users-role" options={[{ value: "", label: t("любая роль") }, ...(roles.page?.data ?? []).map((r) => ({ value: r.name, label: r.description ?? r.name }))]} />
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
-      <List testId="users-list" empty="Никого не нашлось.">
+      <List testId="users-list" empty={t("Никого не нашлось.")}>
         {(list.page?.data ?? []).map((u) => (
           <Row key={u.id} testId="user-row" onClick={can("admin:users:read-one") ? () => setOpen(u.id) : undefined}>
             <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
@@ -77,10 +77,10 @@ export function UsersSection({ can }: { can: Can }) {
             <div className="row-title min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{u.name ?? u.email}</p>
               <p className="truncate text-xs text-muted-foreground">
-                {u.email} · {u.roles.map((r) => r.name).join(", ") || "без ролей"}
+                {u.email} · {u.roles.map((r) => r.name).join(", ") || t("без ролей")}
               </p>
             </div>
-            <Badge tone={u.status === "active" ? "ok" : "bad"}>{STATUS[u.status]}</Badge>
+            <Badge tone={u.status === "active" ? "ok" : "bad"}>{t(STATUS[u.status])}</Badge>
             {can("admin:users:read-one") ? <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" /> : null}
           </Row>
         ))}
@@ -91,6 +91,7 @@ export function UsersSection({ can }: { can: Can }) {
 }
 
 function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles: RoleRef[]; onBack: () => void }) {
+  const t = useT();
   const { data: u, error, reload, setData } = useOne<UserCard>(`/admin/users/${id}`);
   const [confirm, setConfirm] = useState<"disable" | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -101,10 +102,15 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
       await reload();
       setMsg({ tone: "ok", text: ok(r as never) });
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Не удалось выполнить действие" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось выполнить действие") });
     }
   };
-  if (!u) return <Page testId="user-card" title="Пользователь" lead={error ?? "Загрузка…"}>{null}</Page>;
+  if (!u)
+    return (
+      <Page testId="user-card" title={t("Пользователь")} lead={error ?? t("Загрузка…")}>
+        {null}
+      </Page>
+    );
   const setRoles = async (roleId: number, on: boolean) => {
     const ids = on ? [...u.roles.map((r) => r.id), roleId] : u.roles.map((r) => r.id).filter((x) => x !== roleId);
     setMsg(null);
@@ -112,7 +118,7 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
       // Карточка показывает набор ролей из ответа сервера, а не ожидаемый.
       setData(await api<UserCard>(`/admin/users/${id}/roles`, { method: "PUT", body: { roleIds: ids } }));
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Роли не изменены" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Роли не изменены") });
     }
   };
   const p = u.provisioning;
@@ -123,23 +129,32 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
       lead={`${u.email} · ${u.ref}`}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> К списку
+          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
         </Button>
       }
     >
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={u.status === "active" ? "ok" : "bad"} testId="user-status">
-          {STATUS[u.status]}
+          {t(STATUS[u.status])}
         </Badge>
         <div className="flex-1" />
         {can("admin:users:disable") && u.status === "active" ? (
           <Button variant="destructive" onClick={() => setConfirm("disable")} data-testid="user-disable">
-            Отключить
+            {t("Отключить")}
           </Button>
         ) : null}
         {can("admin:users:disable") && u.status === "disabled" ? (
-          <Button variant="outline" data-testid="user-enable" onClick={() => void run(() => api(`/users/${id}/enable`, { method: "POST", body: {} }), (r: { status: string }) => `Пользователь ${r.status === "active" ? "включён" : r.status}.`)}>
-            Включить
+          <Button
+            variant="outline"
+            data-testid="user-enable"
+            onClick={() =>
+              void run(
+                () => api(`/users/${id}/enable`, { method: "POST", body: {} }),
+                (r: { status: string }) => (r.status === "active" ? t("Пользователь включён.") : t("Пользователь {status}.", { status: r.status })),
+              )
+            }
+          >
+            {t("Включить")}
           </Button>
         ) : null}
       </div>
@@ -149,7 +164,7 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
         </Notice>
       ) : null}
 
-      <Card title="Роли" testId="user-roles">
+      <Card title={t("Роли")} testId="user-roles">
         <ul className="space-y-1">
           {roles.map((r) => {
             const has = u.roles.some((x) => x.id === r.id);
@@ -166,43 +181,52 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
       </Card>
 
       <Card
-        title="Подготовка рабочего места"
+        title={t("Подготовка рабочего места")}
         testId="user-provisioning"
         actions={
           p.state === "error" && can("admin:users:provisioning") ? (
-            <Button variant="outline" data-testid="provisioning-retry" onClick={() => void run(() => api(`/users/${id}/provisioning`, { method: "POST", body: {} }), () => "Подготовка запущена заново.")}>
-              <RotateCcw className="h-4 w-4" /> Повторить
+            <Button
+              variant="outline"
+              data-testid="provisioning-retry"
+              onClick={() =>
+                void run(
+                  () => api(`/users/${id}/provisioning`, { method: "POST", body: {} }),
+                  () => t("Подготовка запущена заново."),
+                )
+              }
+            >
+              <RotateCcw className="h-4 w-4" /> {t("Повторить")}
             </Button>
           ) : null
         }
       >
         <p className="text-sm">
           <Badge tone={p.state === "done" ? "ok" : p.state === "error" ? "bad" : "muted"} testId="provisioning-state">
-            {PROV[p.state]}
+            {t(PROV[p.state])}
           </Badge>
         </p>
         {p.state === "error" ? (
           <p className="mt-2 text-sm text-destructive" data-testid="provisioning-reason">
-            Шаг «{p.step}»: {p.message}
+            {t("Шаг «{step}»: {message}", { step: p.step, message: p.message })}
           </p>
         ) : null}
       </Card>
 
-      <Card title="Устройства" testId="user-devices">
+      <Card title={t("Устройства")} testId="user-devices">
         <DeviceRows devices={u.devices} can={can} onChanged={reload} compact />
       </Card>
 
       {confirm === "disable" ? (
         <Confirm
-          title="Отключить пользователя?"
+          title={t("Отключить пользователя?")}
           object={`${u.name ?? u.email} (${u.email})`}
-          consequences="Вход станет невозможен: его сессии и все устройства будут отозваны, идущие запуски агентов остановлены. Включить можно позже, устройства придётся восстановить отдельно."
-          action="Отключить"
+          consequences={t("Вход станет невозможен: его сессии и все устройства будут отозваны, идущие запуски агентов остановлены. Включить можно позже, устройства придётся восстановить отдельно.")}
+          action={t("Отключить")}
           onClose={() => setConfirm(null)}
           onConfirm={async (reason) => {
             const r = await api<{ status: string; devicesRevoked: number }>(`/users/${id}/disable`, { method: "POST", body: { reason } });
             await reload();
-            setMsg({ tone: "ok", text: `Пользователь отключён, отозвано устройств: ${r.devicesRevoked}.` });
+            setMsg({ tone: "ok", text: t("Пользователь отключён, отозвано устройств: {n}.", { n: r.devicesRevoked }) });
           }}
         />
       ) : null}

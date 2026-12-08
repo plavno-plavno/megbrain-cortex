@@ -7,6 +7,7 @@ import {
   Query,
   Res,
   VERSION_NEUTRAL,
+  Headers,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
@@ -14,6 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Public } from '@utils/decorators/public-route.decorator';
 import { loginPageHtml } from './login-page';
+import { pageT, pickLanguage } from './page-i18n';
 import {
   AuthorizeParams,
   AuthorizeRequestError,
@@ -41,6 +43,7 @@ export function page(
   status: number,
   body: string,
   formTargets: readonly string[] = [],
+  lang = 'ru',
 ) {
   return reply
     .status(status)
@@ -48,19 +51,30 @@ export function page(
     .header('content-security-policy', csp(formTargets))
     .header('cache-control', 'no-store')
     .header('x-frame-options', 'DENY')
-    .send(loginPageHtml(body));
+    .send(loginPageHtml(body, lang));
 }
 
-function loginForm(id: string, error?: string) {
+function loginForm(id: string, lang: string, error?: string) {
+  const t = pageT(lang);
   return (
-    `<p class="r" style="--d:1.2s">Вход в организацию</p>` +
-    (error ? `<p class="e">${esc(error)}</p>` : '') +
+    `<p class="r" style="--d:1.2s">${t('Вход в организацию')}</p>` +
+    (error ? `<p class="e">${esc(t(error))}</p>` : '') +
     `<form class="r" style="--d:1.35s" method="post" action="/oauth/login">` +
     `<input type="hidden" name="request" value="${esc(id)}">` +
+    `<input type="hidden" name="lang" value="${esc(lang)}">` +
     `<div class="f"><input id="email" name="email" type="email" placeholder=" " autocomplete="username" required><label for="email">E-mail</label></div>` +
-    `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required><label for="password">Пароль</label></div>` +
-    `<button type="submit">Войти</button></form>`
+    `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required><label for="password">${t('Пароль')}</label></div>` +
+    `<button type="submit">${t('Войти')}</button></form>`
   );
+}
+
+/** Ошибка запроса входа: известный текст — переводом, техническая причина — подробностью. */
+function requestError(e: Error, lang: string) {
+  const t = pageT(lang);
+  const known = /[А-Яа-яЁё]/.test(e.message);
+  return known
+    ? `<p class="e">${esc(t(e.message))}</p>`
+    : `<p class="e">${esc(t('Не удалось начать вход. Начните заново в приложении.'))}</p><p>${esc(e.message)}</p>`;
 }
 
 /** Видео волны для надписи на странице входа. */
@@ -87,15 +101,17 @@ export class OAuthController {
   @Public()
   @Get('authorize')
   async authorize(
-    @Query() q: AuthorizeParams & { local?: string },
+    @Query() q: AuthorizeParams & { local?: string; ui_locales?: string },
     @Res() reply: FastifyReply,
+    @Headers('accept-language') acceptLanguage?: string,
   ) {
+    const lang = pickLanguage(q.ui_locales, acceptLanguage);
     let pending;
     try {
       pending = this.sso.validate(q);
     } catch (e) {
       if (e instanceof AuthorizeRequestError)
-        return page(reply, 400, `<p class="e">${esc(e.message)}</p>`);
+        return page(reply, 400, requestError(e, lang), [], lang);
       throw e;
     }
     // Локальная форма: без OIDC — для всех; с OIDC — только по явному `local=1`, и пускает лишь оператора.
@@ -103,8 +119,9 @@ export class OAuthController {
       return page(
         reply,
         200,
-        loginForm(await this.sso.startLocal(pending)),
+        loginForm(await this.sso.startLocal(pending), lang),
         this.sso.formActionSources(),
+        lang,
       );
     }
     try {
@@ -126,12 +143,14 @@ export class OAuthController {
   async callback(
     @Query() q: { code?: string; state?: string; error?: string },
     @Res() reply: FastifyReply,
+    @Headers('accept-language') acceptLanguage?: string,
   ) {
     try {
       return reply.redirect(await this.sso.callback(q), 302);
     } catch (e) {
+      const lang = pickLanguage(undefined, acceptLanguage);
       if (e instanceof AuthorizeRequestError)
-        return page(reply, 400, `<p class="e">${esc(e.message)}</p>`);
+        return page(reply, 400, requestError(e, lang), [], lang);
       throw e;
     }
   }
@@ -139,9 +158,12 @@ export class OAuthController {
   @Public()
   @Post('login')
   async login(
-    @Body() b: { request?: string; email?: string; password?: string },
+    @Body()
+    b: { request?: string; email?: string; password?: string; lang?: string },
     @Res() reply: FastifyReply,
+    @Headers('accept-language') acceptLanguage?: string,
   ) {
+    const lang = pickLanguage(b.lang, acceptLanguage);
     try {
       const url = await this.sso.localLogin(
         b.request ?? '',
@@ -152,12 +174,13 @@ export class OAuthController {
       return page(
         reply,
         401,
-        loginForm(b.request ?? '', 'Неверный e-mail или пароль'),
+        loginForm(b.request ?? '', lang, 'Неверный e-mail или пароль'),
         this.sso.formActionSources(),
+        lang,
       );
     } catch (e) {
       if (e instanceof AuthorizeRequestError)
-        return page(reply, 400, `<p class="e">${esc(e.message)}</p>`);
+        return page(reply, 400, requestError(e, lang), [], lang);
       throw e;
     }
   }

@@ -7,7 +7,7 @@ import { useOne } from "@/lib/use-list";
 import { cn } from "@/lib/utils";
 import { Page } from "@/components/page";
 import { List, Notice, Row } from "@/components/ui/fields";
-import { applyLanguage } from "@/lib/language";
+import { useI18n } from "@/lib/i18n";
 
 interface Settings {
   language: string;
@@ -30,6 +30,7 @@ export const LANGUAGE_NAMES: Record<string, { native: string; ru: string }> = {
 
 /** Настройки системы → язык: личная настройка текущего пользователя, права не нужны. */
 export function LanguageSection() {
+  const { t, setLanguage } = useI18n();
   const s = useOne<Settings>("/me/settings");
   const [saving, setSaving] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -40,16 +41,16 @@ export function LanguageSection() {
     try {
       const r = await api<Settings>("/me/settings", { method: "PUT", body: { language: lang } });
       s.setData(r);
-      applyLanguage(r.language);
-      setMsg({ tone: "ok", text: `Язык системы: ${LANGUAGE_NAMES[lang]?.native ?? lang}.` });
+      setLanguage(r.language);
+      setMsg({ tone: "ok", text: t("Язык системы: {name}.", { name: LANGUAGE_NAMES[lang]?.native ?? lang }) });
     } catch (e) {
-      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : "Не удалось сохранить язык" });
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось сохранить язык") });
     } finally {
       setSaving(null);
     }
   };
   return (
-    <Page testId="language" title="Язык" lead="Язык системы для вашей учётной записи: интерфейс, ответы ассистента и уведомления. Настройка личная и не влияет на других пользователей.">
+    <Page testId="language" title={t("Язык")} lead={t("Язык системы для вашей учётной записи: интерфейс, ответы ассистента и уведомления. Настройка личная и не влияет на других пользователей.")}>
       {msg ? (
         <Notice tone={msg.tone} testId="language-msg">
           {msg.text}
@@ -71,8 +72,8 @@ export function LanguageSection() {
                     <bdi lang={l}>{LANGUAGE_NAMES[l]?.native ?? l}</bdi>
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {LANGUAGE_NAMES[l]?.ru ?? l}
-                    {rtl ? " · письмо справа налево" : ""}
+                    {t(LANGUAGE_NAMES[l]?.ru ?? l)}
+                    {rtl ? ` · ${t("письмо справа налево")}` : ""}
                   </p>
                 </div>
                 <span className="text-xs text-muted-foreground uppercase">{l}</span>

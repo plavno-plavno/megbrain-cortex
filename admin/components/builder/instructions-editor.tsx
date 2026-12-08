@@ -5,10 +5,11 @@ import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { tags as t } from "@lezer/highlight";
+import { tags } from "@lezer/highlight";
 import { Decoration, EditorView, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { editorTheme } from "@/components/editor-theme";
 import { RISK_LABEL, type Risk } from "@/lib/builder/model";
+import { useI18n } from "@/lib/i18n";
 
 export interface MentionTool {
   name: string;
@@ -23,13 +24,13 @@ export const proseTheme = EditorView.theme({
 });
 export const proseHighlight = syntaxHighlighting(
   HighlightStyle.define([
-    { tag: t.heading1, fontWeight: "700", fontSize: "1.15em" },
-    { tag: [t.heading2, t.heading3, t.heading4], fontWeight: "650" },
-    { tag: t.processingInstruction, color: "#5c5c5c" },
-    { tag: t.strong, fontWeight: "700" },
-    { tag: t.emphasis, fontStyle: "italic" },
-    { tag: t.monospace, fontFamily: "var(--font-mono)", color: "#b9a6ff" },
-    { tag: t.list, color: "#8a8a8a" },
+    { tag: tags.heading1, fontWeight: "700", fontSize: "1.15em" },
+    { tag: [tags.heading2, tags.heading3, tags.heading4], fontWeight: "650" },
+    { tag: tags.processingInstruction, color: "#5c5c5c" },
+    { tag: tags.strong, fontWeight: "700" },
+    { tag: tags.emphasis, fontStyle: "italic" },
+    { tag: tags.monospace, fontFamily: "var(--font-mono)", color: "#b9a6ff" },
+    { tag: tags.list, color: "#8a8a8a" },
   ]),
 );
 
@@ -80,23 +81,13 @@ function useTokenCount(text: string): number | null {
   return count;
 }
 
-export function InstructionsEditor({
-  value,
-  onChange,
-  tools,
-  readOnly,
-  testId,
-  minHeight = "360px",
-}: {
-  value: string;
-  onChange?: (v: string) => void;
-  tools: MentionTool[];
-  readOnly?: boolean;
-  testId: string;
-  minHeight?: string;
-}) {
+export function InstructionsEditor({ value, onChange, tools, readOnly, testId, minHeight = "360px" }: { value: string; onChange?: (v: string) => void; tools: MentionTool[]; readOnly?: boolean; testId: string; minHeight?: string }) {
+  const { t, locale } = useI18n();
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
+  // Расширения создаются один раз; перевод для подсказок берётся из ref, чтобы следовать смене языка.
+  const tRef = useRef(t);
+  tRef.current = t;
   const tokens = useTokenCount(value);
   const extensions = useMemo(
     () => [
@@ -105,7 +96,7 @@ export function InstructionsEditor({
       proseTheme,
       proseHighlight,
       mentionTheme,
-      mentionHighlighter(() => new Set(toolsRef.current.filter((t) => t.connected).map((t) => t.name))),
+      mentionHighlighter(() => new Set(toolsRef.current.filter((x) => x.connected).map((x) => x.name))),
       autocompletion({
         override: [
           (ctx: CompletionContext) => {
@@ -114,12 +105,11 @@ export function InstructionsEditor({
             const from = word.from + word.text.indexOf("/") + 1;
             return {
               from,
-              options: toolsRef.current.map((t) => ({
-                label: t.name,
-                detail: `${t.risk ? RISK_LABEL[t.risk] : "без класса"}${t.connected ? "" : " · не подключён"}`,
-                section: t.group,
-                boost: t.connected ? 1 : 0,
-              })),
+              options: toolsRef.current.map((x) => {
+                const tr = tRef.current;
+                const risk = x.risk ? tr(RISK_LABEL[x.risk]) : tr("без класса");
+                return { label: x.name, detail: x.connected ? risk : tr("{risk} · не подключён", { risk }), section: x.group, boost: x.connected ? 1 : 0 };
+              }),
               validFor: /^[a-z0-9._-]*$/,
             };
           },
@@ -141,10 +131,21 @@ export function InstructionsEditor({
       />
       <div className="flex items-center gap-3 border-t border-border px-4 py-2 text-xs text-muted-foreground">
         <span>
-          Через <span className="font-mono text-foreground/80">/</span> — упоминание инструмента
+          {t("Через {slash} — упоминание инструмента")
+            .split("{slash}")
+            .flatMap((part, i) =>
+              i
+                ? [
+                    <span key={i} className="font-mono text-foreground/80">
+                      /
+                    </span>,
+                    part,
+                  ]
+                : [part],
+            )}
         </span>
         <span className="flex-1" />
-        <span data-testid={`${testId}-tokens`}>{tokens === null ? "…" : `≈ ${tokens.toLocaleString("ru-RU")} токенов`}</span>
+        <span data-testid={`${testId}-tokens`}>{tokens === null ? "…" : t("≈ {n} токенов", { n: tokens.toLocaleString(locale) })}</span>
       </div>
     </div>
   );

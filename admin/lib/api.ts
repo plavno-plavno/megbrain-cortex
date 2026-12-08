@@ -19,7 +19,11 @@ export interface Page<T> {
   limit: number;
 }
 
-const csrf = () => document.cookie.split("; ").find((c) => c.startsWith("mb_csrf="))?.slice(8) ?? "";
+const csrf = () =>
+  document.cookie
+    .split("; ")
+    .find((c) => c.startsWith("mb_csrf="))
+    ?.slice(8) ?? "";
 
 let onUnauthorized: () => void = () => undefined;
 /** Что делать, когда сессия кончилась или отозвана (возврат на экран входа). */
@@ -40,27 +44,110 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const json = (text ? JSON.parse(text) : null) as Record<string, unknown> | null;
   if (r.status === 401) {
     onUnauthorized();
-    throw new ApiError(401, "unauthenticated", "Сессия закончилась");
+    throw new ApiError(401, "unauthenticated", tr("Сессия закончилась"));
   }
   if (!r.ok) {
-    const code = String(json?.code ?? json?.error ?? r.status);
+    const code = String(json?.code ?? (typeof json?.error === "string" && /^[a-z_]+$/.test(json.error) ? json.error : r.status));
     const raw = json?.message;
-    const message = Array.isArray(raw) ? raw.join("; ") : typeof raw === "string" ? raw : ERRORS[code] ?? `Ошибка ${r.status}`;
-    throw new ApiError(r.status, code, ERRORS[code] ?? message, (json?.errors as ApiError["errors"]) ?? []);
+    const detail = Array.isArray(raw) ? raw.join("; ") : typeof raw === "string" ? raw : "";
+    const params = (json?.params ?? {}) as Record<string, string | number>;
+    const known = (params.variant && ERRORS[`${code}.${params.variant}`]) || ERRORS[code] || ERRORS[String(r.status)];
+    // Текст — из словаря консоли; техническая подробность сервера — только к ошибкам проверки ввода.
+    const message = known ? tr(known, { detail, ...params }) + (WITH_DETAIL.has(code) && detail && !known.includes("{detail}") ? ` (${detail})` : "") : tr("Ошибка {status}", { status: r.status }) + (detail ? ` (${detail})` : "");
+    throw new ApiError(r.status, code, message, (json?.errors as ApiError["errors"]) ?? []);
   }
   return json as T;
 }
 
+/**
+ * Тексты ошибок по коду сервера (сервер присылает код и параметры, текст для человека строит консоль).
+ * `код.вариант` — когда сервер уточняет вариант в `params.variant`. Подстановки — из `params`.
+ */
 const ERRORS: Record<string, string> = {
   forbidden: "Недостаточно прав для этого действия",
   "403": "Недостаточно прав для этого действия",
+  unauthorized: "Нужно войти заново",
+  session_revoked: "Сессия отозвана. Войдите заново",
+  user_disabled: "Учётная запись отключена",
   not_found: "Объект не найден",
+  "404": "Объект не найден",
   conflict: "Действие недоступно в текущем состоянии",
+  "409": "Действие недоступно в текущем состоянии",
+  "500": "Внутренняя ошибка сервера",
+  "502": "Сервер недоступен",
+  "503": "Сервер недоступен",
+  invalid_request: "Запрос не прошёл проверку",
+  "422": "Запрос не прошёл проверку",
+  "400": "Запрос не прошёл проверку",
+  invalid_sort: "Неверный порядок сортировки",
   invalid_permission: "Право должно иметь вид «ресурс:действие»",
-  invalid_spec: "Спецификация агента не прошла проверку",
-  mcp_unavailable: "Сервер подключения недоступен",
-  version_not_found: "Версия не найдена",
+  unknown_permission: "Неизвестное право консоли",
   unknown_role: "Роль не найдена",
+  self_lockout: "Нельзя снять у себя права администратора — вы потеряете доступ к консоли",
+  invalid_policy: "Политика роли заполнена неверно",
+  invalid_spec: "Спецификация агента не прошла проверку",
+  invalid_agent_id: "Идентификатор агента: латинские буквы, цифры и дефис",
+  invalid_owner: "Владелец должен быть активным пользователем",
+  agent_exists: "Агент с таким идентификатором уже есть",
+  agent_id_immutable: "Идентификатор агента не меняется после первой публикации",
+  agent_managed_by_ci: "Агента загружает CI — правка только в репозитории или после перевода в конструктор",
+  agent_managed_by_builder: "Агента ведут в конструкторе — загрузка из CI отключена",
+  agent_stopped: "Агент остановлен",
+  version_not_found: "Версия не найдена",
+  version_immutable: "Опубликованная версия не меняется",
+  no_current_version: "У агента нет действующей версии",
+  draft_not_found: "Черновик не найден",
+  draft_conflict: "Черновик изменил другой автор",
+  invalid_draft: "Черновик не прошёл проверку",
+  note_required: "Нужна заметка о том, что изменилось",
+  reason_required: "Нужно указать причину",
+  not_in_review: "Черновик не на проверке",
+  own_draft: "Свой черновик проверяет другой человек",
+  storage_disabled: "Хранилище версий не настроено",
+  storage_failed: "Не удалось записать в хранилище",
+  connection_exists: "Подключение с таким идентификатором уже есть",
+  connection_in_use: "Подключение используют опубликованные агенты",
+  invalid_connection: "Подключение заполнено неверно",
+  invalid_risk_class: "Неизвестный класс риска",
+  mcp_unavailable: "Сервер не ответил как MCP (streamable HTTP): {detail}",
+  "mcp_needs_auth.key_rejected": "Сервер отклонил ключ доступа. Проверьте ключ и его права.",
+  "mcp_needs_auth.login_required": "Серверу нужен вход: ключ доступа или вход каждого сотрудника (OAuth). Укажите ключ на шаге «Доступ»; вход сотрудников через OAuth появится с подключениями пользователей.",
+  mcp_needs_auth: "Серверу нужен вход",
+  toolbox_not_configured: "MCP Toolbox не настроен на стенде",
+  not_in_toolbox: "Подключения нет в настройках MCP Toolbox",
+  engine_not_supported: "Этот вид базы мастер пока не подключает",
+  invalid_database: "Параметры базы заполнены неверно",
+  unknown_database: "База не найдена",
+  unknown_source: "Источник не относится к этому подключению",
+  "database_unreachable.create": "MCP Toolbox не смог подключиться к базе: проверьте адрес, порт, имя базы, логин и пароль. Адрес должен быть доступен из контейнера toolbox.",
+  "database_unreachable.update": "MCP Toolbox не смог подключиться с новыми параметрами ({name}): проверьте адрес, порт, имя базы, логин и пароль. Подключение не изменено.",
+  database_unreachable: "MCP Toolbox не смог подключиться к базе",
+  password_from_env: "Пароль источника {name} задаётся переменной окружения стенда {env}; он меняется в infra/stand/.env.",
+  secret_store_disabled: "Хранилище секретов не настроено",
+  secret_ref_not_found: "По ссылке нет секрета",
+  llm_connection_exists: "Подключение LLM с таким идентификатором уже есть",
+  invalid_llm_connection: "Подключение LLM заполнено неверно",
+  invalid_language: "Язык не поддерживается",
+  invalid_phone: "Неверный номер телефона",
+  phone_requires_verification: "Номер нужно подтвердить",
+  too_soon: "Подождите перед следующей попыткой",
+  provisioning_disabled: "Подготовка пользователей отключена",
+  device_conflict: "Устройство привязано к другой учётной записи",
+  device_mismatch: "Устройство не совпадает с сессией",
+  device_revoked: "Доступ устройства отозван",
 };
+/** Коды, к тексту которых полезно приложить техническую подробность сервера. */
+const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permission", "connection_in_use", "invalid_connection", "invalid_database", "invalid_llm_connection", "invalid_spec", "400", "422"]);
 
-export const fmt = (d: string | Date | null | undefined) => (d ? new Date(d).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "—");
+/**
+ * Перевод и формат дат вне компонентов (сообщения об ошибках API, даты в списках): задаёт `I18nProvider`
+ * при смене языка. По умолчанию — русский.
+ */
+let tr: (text: string, vars?: Record<string, string | number>) => string = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m)) : s);
+let dateLocale = "ru-RU";
+export function setApiLocale(t: typeof tr, locale: string) {
+  tr = t;
+  dateLocale = locale;
+}
+
+export const fmt = (d: string | Date | null | undefined) => (d ? new Date(d).toLocaleString(dateLocale, { dateStyle: "short", timeStyle: "short" }) : "—");

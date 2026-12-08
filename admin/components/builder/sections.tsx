@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment, type ReactNode } from "react";
 import { Controller, useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { ArrowDown, ArrowUp, CalendarClock, Lock, Mail, Plus, Trash2 } from "lucide-react";
 import { Area, Badge, Card, Field, List, Pills, Row } from "@/components/ui/fields";
@@ -8,47 +9,59 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { POLICIES, POLICY_LABEL, RISK_LABEL, RISKS, shortName, type BuilderForm, type Policy, type Risk } from "@/lib/builder/model";
 import { fmt } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useT, type T } from "@/lib/i18n";
 import { Choice, Combo, Label, Later } from "./controls";
 import { InstructionsEditor, type MentionTool } from "./instructions-editor";
 import { useBuilder } from "./context";
 import type { SectionKey } from "@/lib/builder/diff";
 
-const POLICY_OPTIONS = POLICIES.map((p) => ({ value: p, label: POLICY_LABEL[p] }));
 const riskTone = (r: Risk | null) => (r === "read" ? "muted" : r === "write" ? "warn" : r ? "bad" : "bad") as "muted" | "warn" | "bad";
 
 export function RiskBadge({ risk }: { risk: Risk | null }) {
+  const t = useT();
   return (
     <Badge tone={riskTone(risk)} testId="tool-risk">
-      {risk ? RISK_LABEL[risk] : "без класса"}
+      {risk ? t(RISK_LABEL[risk]) : t("без класса")}
     </Badge>
   );
 }
 
 /** Ошибка у поля (концепт конструктора 4: ошибка показана у поля). */
-function err(e: { message?: string } | undefined) {
-  return e?.message ?? null;
+function useErr() {
+  const t = useT();
+  return (e: { message?: string } | undefined) => (e?.message ? t(e.message) : null);
+}
+
+/** Переведённая строка с `{ключ}`, где на месте ключей — элементы разметки. */
+function rich(text: string, nodes: Record<string, ReactNode>) {
+  return text.split(/(\{\w+\})/g).map((part, i) => {
+    const m = /^\{(\w+)\}$/.exec(part);
+    return m && m[1] in nodes ? <Fragment key={i}>{nodes[m[1]]}</Fragment> : part;
+  });
 }
 
 export function Basics() {
   const { control, formState } = useFormContext<BuilderForm>();
   const { readOnly, idLocked, mock } = useBuilder();
+  const t = useT();
+  const err = useErr();
   const e = formState.errors;
   return (
     <div className="space-y-6" data-testid="section-basics">
       <div className="grid gap-6 sm:grid-cols-2">
-        <Controller control={control} name="title" render={({ field }) => <Field label="Название" value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-title" invalid={err(e.title)} />} />
+        <Controller control={control} name="title" render={({ field }) => <Field label={t("Название")} value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-title" invalid={err(e.title)} />} />
         <div className="relative">
           <Controller
             control={control}
             name="id"
             render={({ field }) => (
               <Field
-                label="Идентификатор"
+                label={t("Идентификатор")}
                 value={field.value}
                 onChange={readOnly || idLocked ? () => {} : field.onChange}
                 testId="f-id"
                 invalid={err(e.id)}
-                hint={idLocked ? "Не меняется после первой публикации" : "Предложен из названия, латиницей"}
+                hint={idLocked ? t("Не меняется после первой публикации") : t("Предложен из названия, латиницей")}
               />
             )}
           />
@@ -56,22 +69,22 @@ export function Basics() {
         </div>
       </div>
       <div>
-        <Label hint="Видит сотрудник в каталоге агентов.">Описание</Label>
+        <Label hint={t("Видит сотрудник в каталоге агентов.")}>{t("Описание")}</Label>
         <Controller control={control} name="description" render={({ field }) => <Area value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-description" rows={3} />} />
       </div>
       <div className="grid gap-6 sm:grid-cols-2">
-        <Controller control={control} name="owner" render={({ field }) => <Field label="Ответственный владелец" value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-owner" invalid={err(e.owner)} />} />
+        <Controller control={control} name="owner" render={({ field }) => <Field label={t("Ответственный владелец")} value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-owner" invalid={err(e.owner)} />} />
         {mock ? (
           <div>
-            <Label hint={<Later />}>Видимость</Label>
+            <Label hint={<Later>{t("следующий этап")}</Later>}>{t("Видимость")}</Label>
             <Pills
               value={mock.visibility}
               onChange={() => {}}
               testId="f-visibility"
               options={[
-                { value: "personal", label: "личный" },
-                { value: "department", label: "подразделение" },
-                { value: "company", label: "компания" },
+                { value: "personal", label: t("личный") },
+                { value: "department", label: t("подразделение") },
+                { value: "company", label: t("компания") },
               ]}
             />
           </div>
@@ -84,40 +97,48 @@ export function Basics() {
 /** Запуск (концепт 5.2) — только в макете: триггеров в спеке пока нет. */
 export function Launch() {
   const { mock } = useBuilder();
+  const t = useT();
   if (!mock) return null;
   return (
     <div className="space-y-6" data-testid="section-launch">
       <div className="flex items-center gap-3">
-        <p className="flex-1 text-sm text-muted-foreground">Как агент начинает работу. У каждого запуска своя задача — первое сообщение агенту.</p>
-        <Later />
+        <p className="flex-1 text-sm text-muted-foreground">{t("Как агент начинает работу. У каждого запуска своя задача — первое сообщение агенту.")}</p>
+        <Later>{t("следующий этап")}</Later>
         <Button variant="outline" disabled>
-          <Plus className="h-4 w-4" /> Добавить
+          <Plus className="h-4 w-4" /> {t("Добавить")}
         </Button>
       </div>
       <List testId="triggers">
-        {mock.triggers.map((t, i) => (
+        {mock.triggers.map((tr, i) => (
           <li key={i} className="space-y-2 border-b border-border px-5 py-4 last:border-b-0" data-testid="trigger">
             <p className="flex items-center gap-2 text-sm font-medium">
-              {t.kind === "mail" ? <Mail className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
-              {t.kind === "mail" ? "По письму" : "По расписанию"}
+              {tr.kind === "mail" ? <Mail className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
+              {tr.kind === "mail" ? t("По письму") : t("По расписанию")}
             </p>
-            {t.kind === "mail" ? (
+            {tr.kind === "mail" ? (
               <p className="text-xs text-muted-foreground">
-                Ящик <span className="text-foreground">{t.mailbox}</span> · от <span className="font-mono text-foreground">{t.from}</span> · тема содержит «{t.subjectContains}» · вложения{" "}
-                {t.attachments.join(", ")}
+                {rich(t("Ящик {mailbox} · от {from} · тема содержит «{subject}» · вложения {attachments}"), {
+                  mailbox: <span className="text-foreground">{tr.mailbox}</span>,
+                  from: <span className="font-mono text-foreground">{tr.from}</span>,
+                  subject: tr.subjectContains,
+                  attachments: tr.attachments.join(", "),
+                })}
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                {t.human} ({t.timezone}) · <span className="font-mono">{t.cron}</span>
+                {tr.human} ({tr.timezone}) · <span className="font-mono">{tr.cron}</span>
               </p>
             )}
-            <p className="text-sm">«{t.task}»</p>
-            <p className="text-xs text-muted-foreground">{t.kind === "mail" ? "Одно письмо обрабатывается один раз." : "Один запуск на дату."}</p>
+            <p className="text-sm">«{tr.task}»</p>
+            <p className="text-xs text-muted-foreground">{tr.kind === "mail" ? t("Одно письмо обрабатывается один раз.") : t("Один запуск на дату.")}</p>
           </li>
         ))}
       </List>
       <p className="text-sm text-muted-foreground">
-        Работает от учётной записи <span className="font-mono text-foreground">{mock.runAs.account}</span> (служебная роль «{mock.runAs.role}»). Итоги и ошибки получает владелец.
+        {rich(t("Работает от учётной записи {account} (служебная роль «{role}»). Итоги и ошибки получает владелец."), {
+          account: <span className="font-mono text-foreground">{mock.runAs.account}</span>,
+          role: mock.runAs.role,
+        })}
       </p>
     </div>
   );
@@ -135,41 +156,51 @@ export function Instructions() {
   const { readOnly } = useBuilder();
   const mentionTools = useMentionTools();
   const skills = useFieldArray({ control, name: "skills" });
+  const t = useT();
+  const err = useErr();
   const e = formState.errors;
   return (
     <div className="space-y-6" data-testid="section-instructions">
       <div>
-        <Label hint="Правила безопасности пишутся в «Согласованиях»: инструкции модель может не выполнить, политику runtime выполнит всегда.">Инструкции</Label>
+        <Label hint={t("Правила безопасности пишутся в «Согласованиях»: инструкции модель может не выполнить, политику runtime выполнит всегда.")}>{t("Инструкции")}</Label>
         <Controller control={control} name="instructions" render={({ field }) => <InstructionsEditor value={field.value} onChange={field.onChange} readOnly={readOnly} tools={mentionTools} testId="f-instructions" />} />
-        {e.instructions ? <p className="mt-1 text-xs text-destructive">{e.instructions.message}</p> : null}
+        {e.instructions ? <p className="mt-1 text-xs text-destructive">{err(e.instructions)}</p> : null}
       </div>
       <div className="space-y-3">
         <div className="flex items-center">
           <div className="flex-1">
-            <Label hint="Отдельные документы, которые агент подгружает по необходимости.">Навыки</Label>
+            <Label hint={t("Отдельные документы, которые агент подгружает по необходимости.")}>{t("Навыки")}</Label>
           </div>
           {readOnly ? null : (
             <Button variant="outline" onClick={() => skills.append({ name: `skill-${skills.fields.length + 1}`, description: "", text: "" })} data-testid="skill-add">
-              <Plus className="h-4 w-4" /> Навык
+              <Plus className="h-4 w-4" /> {t("Навык")}
             </Button>
           )}
         </div>
         {skills.fields.map((s, i) => (
           <Card key={s.id} testId="skill">
             <div className="mb-3 grid gap-4 sm:grid-cols-[14rem_1fr_auto]">
-              <Controller control={control} name={`skills.${i}.name`} render={({ field }) => <Field label="Имя" value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="skill-name" invalid={err(e.skills?.[i]?.name)} />} />
+              <Controller
+                control={control}
+                name={`skills.${i}.name`}
+                render={({ field }) => <Field label={t("Имя")} value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="skill-name" invalid={err(e.skills?.[i]?.name)} />}
+              />
               <Controller
                 control={control}
                 name={`skills.${i}.description`}
-                render={({ field }) => <Field label="Когда нужен" value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="skill-description" invalid={err(e.skills?.[i]?.description)} />}
+                render={({ field }) => <Field label={t("Когда нужен")} value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="skill-description" invalid={err(e.skills?.[i]?.description)} />}
               />
               {readOnly ? null : (
-                <button type="button" onClick={() => skills.remove(i)} aria-label="Удалить навык" className="self-end p-2 text-muted-foreground hover:text-destructive">
+                <button type="button" onClick={() => skills.remove(i)} aria-label={t("Удалить навык")} className="self-end p-2 text-muted-foreground hover:text-destructive">
                   <Trash2 className="h-4 w-4" />
                 </button>
               )}
             </div>
-            <Controller control={control} name={`skills.${i}.text`} render={({ field }) => <InstructionsEditor value={field.value} onChange={field.onChange} readOnly={readOnly} tools={mentionTools} testId="skill-text" minHeight="160px" />} />
+            <Controller
+              control={control}
+              name={`skills.${i}.text`}
+              render={({ field }) => <InstructionsEditor value={field.value} onChange={field.onChange} readOnly={readOnly} tools={mentionTools} testId="skill-text" minHeight="160px" />}
+            />
           </Card>
         ))}
       </div>
@@ -180,10 +211,12 @@ export function Instructions() {
 export function Model() {
   const { control, formState } = useFormContext<BuilderForm>();
   const { models, readOnly } = useBuilder();
+  const t = useT();
+  const err = useErr();
   return (
     <div className="space-y-6" data-testid="section-model">
       <div>
-        <Label hint="Только модели, разрешённые вашей роли.">Модель</Label>
+        <Label hint={t("Только модели, разрешённые вашей роли.")}>{t("Модель")}</Label>
         <Controller
           control={control}
           name="model"
@@ -194,17 +227,17 @@ export function Model() {
                 const m = models.find((x) => `${x.provider}/${x.id}` === v);
                 if (m) field.onChange({ ...field.value, provider: m.provider, id: m.id });
               }}
-              options={models.map((m) => ({ value: `${m.provider}/${m.id}`, label: m.label, hint: m.hint }))}
-              placeholder="Выберите модель"
+              options={models.map((m) => ({ value: `${m.provider}/${m.id}`, label: m.label, hint: m.hint ? t(m.hint) : m.hint }))}
+              placeholder={t("Выберите модель")}
               testId="f-model"
               disabled={readOnly}
             />
           )}
         />
-        {formState.errors.model?.id ? <p className="mt-1 text-xs text-destructive">{formState.errors.model.id.message}</p> : null}
+        {formState.errors.model?.id ? <p className="mt-1 text-xs text-destructive">{err(formState.errors.model.id)}</p> : null}
       </div>
       <div>
-        <Label hint="Глубже — точнее и дороже.">Уровень рассуждения</Label>
+        <Label hint={t("Глубже — точнее и дороже.")}>{t("Уровень рассуждения")}</Label>
         <Controller
           control={control}
           name="model.reasoning"
@@ -214,11 +247,11 @@ export function Model() {
               onChange={(v) => !readOnly && field.onChange(v || undefined)}
               testId="f-reasoning"
               options={[
-                { value: "", label: "по умолчанию" },
-                { value: "none", label: "нет" },
-                { value: "low", label: "низкий" },
-                { value: "medium", label: "средний" },
-                { value: "high", label: "высокий" },
+                { value: "", label: t("по умолчанию") },
+                { value: "none", label: t("нет") },
+                { value: "low", label: t("низкий") },
+                { value: "medium", label: t("средний") },
+                { value: "high", label: t("высокий") },
               ]}
             />
           )}
@@ -231,9 +264,15 @@ export function Model() {
 export function Tools() {
   const { control, setValue } = useFormContext<BuilderForm>();
   const { catalog, readOnly, mock } = useBuilder();
+  const t = useT();
+  const policyOptions = POLICIES.map((p) => ({ value: p, label: t(POLICY_LABEL[p]) }));
   const tools = useWatch({ control, name: "tools" });
-  const toggle = (key: string, on: boolean) =>
-    setValue("tools", on ? [...tools, { key, approval: "never" }] : tools.filter((t) => t.key !== key), { shouldDirty: true, shouldValidate: true });
+  const toggle = (key: string, on: boolean) => setValue("tools", on ? [...tools, { key, approval: "never" }] : tools.filter((t) => t.key !== key), { shouldDirty: true, shouldValidate: true });
+  // Вся группа (подключение или встроенные) разом: включаются только инструменты с классом риска, политика новых — «без согласования».
+  const toggleGroup = (keys: string[], on: boolean) => {
+    const rest = tools.filter((x) => !keys.includes(x.key));
+    setValue("tools", on ? [...rest, ...keys.map((key) => tools.find((x) => x.key === key) ?? { key, approval: "never" as Policy })] : rest, { shouldDirty: true, shouldValidate: true });
+  };
   const setPolicy = (key: string, approval: Policy) =>
     setValue(
       "tools",
@@ -243,61 +282,73 @@ export function Tools() {
   return (
     <div className="space-y-6" data-testid="section-tools">
       <p className="text-sm text-muted-foreground">
-        Только одобренные подключения и встроенные инструменты. Класс риска задаёт администратор в карточке подключения. Новые инструменты подключения попадают в агента только новой версией.
+        {t("Только одобренные подключения и встроенные инструменты. Класс риска задаёт администратор в карточке подключения. Новые инструменты подключения попадают в агента только новой версией.")}
       </p>
-      {catalog.map((g) => (
-        <div key={g.ref} data-testid="tool-group">
-          <p className="mb-2 text-sm font-medium">
-            {g.title}
-            {g.subtitle ? <span className="text-muted-foreground"> · {g.subtitle}</span> : null}
-          </p>
-          <List>
-            {g.tools.map((t) => {
-              const sel = tools.find((x) => x.key === t.key);
-              const constraint = mock?.constraints.find((c) => c.tool === t.key);
-              return (
-                <Row key={t.key} testId="tool-row" className={cn(!sel && "opacity-70")}>
-                  <Checkbox checked={!!sel} onChange={(v) => !readOnly && t.risk && toggle(t.key, v)} disabled={readOnly || !t.risk} testId={`tool-${shortName(t.key)}`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono text-sm">{shortName(t.key)}</p>
-                    {t.note || constraint ? (
-                      <p className="truncate text-xs text-muted-foreground">
-                        {t.note}
-                        {t.note && constraint ? " · " : ""}
-                        {constraint ? `получатели: только ${constraint.values.join(", ")}` : ""}
-                      </p>
-                    ) : null}
-                  </div>
-                  <RiskBadge risk={t.risk} />
-                  {sel ? (
-                    <Choice value={sel.approval} options={POLICY_OPTIONS} onChange={(v) => setPolicy(t.key, v)} testId="tool-policy" disabled={readOnly} className="w-52 justify-between" />
-                  ) : (
-                    <span className="w-52" />
-                  )}
-                </Row>
-              );
-            })}
-          </List>
-        </div>
-      ))}
+      {catalog.map((g) => {
+        const usable = g.tools.filter((x) => x.risk).map((x) => x.key);
+        const on = usable.filter((k) => tools.some((x) => x.key === k)).length;
+        return (
+          <div key={g.ref} data-testid="tool-group">
+            <div className="mb-2 flex items-center gap-3 ps-5">
+              <Checkbox
+                checked={usable.length > 0 && on === usable.length}
+                indeterminate={on > 0 && on < usable.length}
+                onChange={(v) => !readOnly && toggleGroup(usable, v)}
+                disabled={readOnly || usable.length === 0}
+                testId={`tool-group-${g.ref}`}
+                label={t("Все инструменты: {group}", { group: g.title })}
+              />
+              <p className="text-sm font-medium">
+                {g.title}
+                {g.subtitle ? <span className="text-muted-foreground"> · {g.subtitle}</span> : null}
+              </p>
+              <span className="ms-auto text-xs text-muted-foreground">{t("{on} из {total}", { on, total: usable.length })}</span>
+            </div>
+            <List>
+              {g.tools.map((tool) => {
+                const sel = tools.find((x) => x.key === tool.key);
+                const constraint = mock?.constraints.find((c) => c.tool === tool.key);
+                return (
+                  <Row key={tool.key} testId="tool-row" className={cn(!sel && "opacity-70")}>
+                    <Checkbox checked={!!sel} onChange={(v) => !readOnly && tool.risk && toggle(tool.key, v)} disabled={readOnly || !tool.risk} testId={`tool-${shortName(tool.key)}`} />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-mono text-sm">{shortName(tool.key)}</p>
+                      {tool.note || constraint ? (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {tool.note}
+                          {tool.note && constraint ? " · " : ""}
+                          {constraint ? t("получатели: только {values}", { values: constraint.values.join(", ") }) : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                    <RiskBadge risk={tool.risk} />
+                    {sel ? <Choice value={sel.approval} options={policyOptions} onChange={(v) => setPolicy(tool.key, v)} testId="tool-policy" disabled={readOnly} className="w-52 justify-between" /> : <span className="w-52" />}
+                  </Row>
+                );
+              })}
+            </List>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 export function Approvals() {
   const { mock, riskOf } = useBuilder();
+  const t = useT();
   const tools = useWatch<BuilderForm, "tools">({ name: "tools" });
   const custom = tools.filter((t) => t.approval !== "never");
   return (
     <div className="space-y-6" data-testid="section-approvals">
       <div>
-        <Label hint="Политика инструмента задаётся в разделе «Инструменты». Здесь — сводка.">Согласования по инструментам</Label>
-        <List empty="Все инструменты выполняются без согласования.">
-          {custom.map((t) => (
-            <Row key={t.key}>
-              <span className="flex-1 font-mono text-sm">{shortName(t.key)}</span>
-              <RiskBadge risk={riskOf(t.key)} />
-              <span className="w-52 text-sm">{POLICY_LABEL[t.approval]}</span>
+        <Label hint={t("Политика инструмента задаётся в разделе «Инструменты». Здесь — сводка.")}>{t("Согласования по инструментам")}</Label>
+        <List empty={t("Все инструменты выполняются без согласования.")}>
+          {custom.map((tool) => (
+            <Row key={tool.key}>
+              <span className="flex-1 font-mono text-sm">{shortName(tool.key)}</span>
+              <RiskBadge risk={riskOf(tool.key)} />
+              <span className="w-52 text-sm">{t(POLICY_LABEL[tool.approval])}</span>
             </Row>
           ))}
         </List>
@@ -305,33 +356,31 @@ export function Approvals() {
       {mock ? (
         <>
           <div>
-            <Label hint={<Later />}>По классу риска</Label>
+            <Label hint={<Later>{t("следующий этап")}</Later>}>{t("По классу риска")}</Label>
             <List>
               {RISKS.map((r) => (
                 <Row key={r}>
-                  <span className="flex-1 text-sm">{RISK_LABEL[r]}</span>
-                  <span className="w-52 text-sm">{mock.approvals.byRisk[r] === "forbidden" ? "Запрещено" : POLICY_LABEL[mock.approvals.byRisk[r] as Policy]}</span>
+                  <span className="flex-1 text-sm">{t(RISK_LABEL[r])}</span>
+                  <span className="w-52 text-sm">{mock.approvals.byRisk[r] === "forbidden" ? t("Запрещено") : t(POLICY_LABEL[mock.approvals.byRisk[r] as Policy])}</span>
                 </Row>
               ))}
             </List>
             <p className="mt-2 text-xs text-amber-200" data-testid="approvals-warning">
-              «Внешнее» без согласования: получатели mail.send ограничены в «Инструментах». Проверяющий увидит это в отличиях.
+              {t("«Внешнее» без согласования: получатели mail.send ограничены в «Инструментах». Проверяющий увидит это в отличиях.")}
             </p>
           </div>
           <div>
-            <Label hint={<Later />}>Исключения</Label>
+            <Label hint={<Later>{t("следующий этап")}</Later>}>{t("Исключения")}</Label>
             <List>
               {mock.approvals.rules.map((r, i) => (
                 <Row key={i} testId="approval-rule">
                   <span className="font-mono text-sm">{shortName(r.tool)}</span>
-                  <span className="flex-1 text-sm text-muted-foreground">если {r.when}</span>
-                  <span className="text-sm">{"skip" in r.then ? r.then.skip : `${POLICY_LABEL[r.then.approval]} → ${r.then.approver.replace("role:", "роль ")}`}</span>
+                  <span className="flex-1 text-sm text-muted-foreground">{t("если {condition}", { condition: r.when })}</span>
+                  <span className="text-sm">{"skip" in r.then ? r.then.skip : approverLine(t, r.then.approval, r.then.approver)}</span>
                 </Row>
               ))}
             </List>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Срок ожидания: {mock.approvals.timeout}, затем — {mock.approvals.onTimeout}.
-            </p>
+            <p className="mt-2 text-sm text-muted-foreground">{t("Срок ожидания: {timeout}, затем — {action}.", { timeout: mock.approvals.timeout, action: mock.approvals.onTimeout })}</p>
           </div>
         </>
       ) : null}
@@ -342,22 +391,36 @@ export function Approvals() {
 export function Limits() {
   const { control, formState } = useFormContext<BuilderForm>();
   const { readOnly, mock } = useBuilder();
+  const t = useT();
+  const err = useErr();
   const e = formState.errors.limits;
   const num = (v: string) => (v.trim() === "" ? Number.NaN : Number(v.replace(/\s/g, "")));
   return (
     <div className="space-y-6" data-testid="section-limits">
-      <p className="text-sm text-muted-foreground">Значения не выше лимитов вашей роли. Запуск, дошедший до лимита, останавливается.</p>
+      <p className="text-sm text-muted-foreground">{t("Значения не выше лимитов вашей роли. Запуск, дошедший до лимита, останавливается.")}</p>
       <div className="grid gap-6 sm:grid-cols-3">
-        <Controller control={control} name="limits.maxSteps" render={({ field }) => <Field label="Шагов за запуск" value={Number.isNaN(field.value) ? "" : String(field.value)} onChange={(v) => !readOnly && field.onChange(num(v))} testId="f-max-steps" invalid={err(e?.maxSteps)} />} />
-        <Controller control={control} name="limits.maxTokens" render={({ field }) => <Field label="Токенов за запуск" value={Number.isNaN(field.value) ? "" : String(field.value)} onChange={(v) => !readOnly && field.onChange(num(v))} testId="f-max-tokens" invalid={err(e?.maxTokens)} />} />
-        <Controller control={control} name="limits.timeout" render={({ field }) => <Field label="Время запуска (30m, 2h)" value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-timeout" invalid={err(e?.timeout)} />} />
+        <Controller
+          control={control}
+          name="limits.maxSteps"
+          render={({ field }) => <Field label={t("Шагов за запуск")} value={Number.isNaN(field.value) ? "" : String(field.value)} onChange={(v) => !readOnly && field.onChange(num(v))} testId="f-max-steps" invalid={err(e?.maxSteps)} />}
+        />
+        <Controller
+          control={control}
+          name="limits.maxTokens"
+          render={({ field }) => <Field label={t("Токенов за запуск")} value={Number.isNaN(field.value) ? "" : String(field.value)} onChange={(v) => !readOnly && field.onChange(num(v))} testId="f-max-tokens" invalid={err(e?.maxTokens)} />}
+        />
+        <Controller
+          control={control}
+          name="limits.timeout"
+          render={({ field }) => <Field label={t("Время запуска (30m, 2h)")} value={field.value} onChange={readOnly ? () => {} : field.onChange} testId="f-timeout" invalid={err(e?.timeout)} />}
+        />
       </div>
       {mock ? (
         <div className="flex items-end gap-3">
           <div className="w-64">
-            <Field label="Действий записи и отправки" value={String(mock.maxWrites)} onChange={() => {}} testId="f-max-writes" />
+            <Field label={t("Действий записи и отправки")} value={String(mock.maxWrites)} onChange={() => {}} testId="f-max-writes" />
           </div>
-          <Later />
+          <Later>{t("следующий этап")}</Later>
         </div>
       ) : null}
     </div>
@@ -367,22 +430,23 @@ export function Limits() {
 export function Access() {
   const { control } = useFormContext<BuilderForm>();
   const { roles, readOnly, mock } = useBuilder();
+  const t = useT();
   const options = roles.map((r) => ({ value: r.id, label: r.label, hint: r.id }));
   return (
     <div className="space-y-6" data-testid="section-access">
       <div>
-        <Label hint="Видят агента в каталоге и запускают из чата.">Кто запускает</Label>
-        <Controller control={control} name="access.run" render={({ field }) => <Combo multiple value={field.value} onChange={field.onChange} options={options} placeholder="Добавить роль" testId="f-run-roles" disabled={readOnly} />} />
+        <Label hint={t("Видят агента в каталоге и запускают из чата.")}>{t("Кто запускает")}</Label>
+        <Controller control={control} name="access.run" render={({ field }) => <Combo multiple value={field.value} onChange={field.onChange} options={options} placeholder={t("Добавить роль")} testId="f-run-roles" disabled={readOnly} />} />
       </div>
       {mock ? (
         <>
           <div>
-            <Label hint={<Later>отдельные права — следующий этап</Later>}>Кто редактирует</Label>
-            <Combo multiple value={mock.access.edit} onChange={() => {}} options={options} placeholder="Добавить роль" testId="f-edit-roles" disabled />
+            <Label hint={<Later>{t("отдельные права — следующий этап")}</Later>}>{t("Кто редактирует")}</Label>
+            <Combo multiple value={mock.access.edit} onChange={() => {}} options={options} placeholder={t("Добавить роль")} testId="f-edit-roles" disabled />
           </div>
           <div>
-            <Label hint={<Later>отдельные права — следующий этап</Later>}>Кто публикует</Label>
-            <Combo multiple value={mock.access.publish} onChange={() => {}} options={options} placeholder="Добавить роль" testId="f-publish-roles" disabled />
+            <Label hint={<Later>{t("отдельные права — следующий этап")}</Later>}>{t("Кто публикует")}</Label>
+            <Combo multiple value={mock.access.publish} onChange={() => {}} options={options} placeholder={t("Добавить роль")} testId="f-publish-roles" disabled />
           </div>
         </>
       ) : null}
@@ -393,6 +457,8 @@ export function Access() {
 export function Starters() {
   const { control, formState } = useFormContext<BuilderForm>();
   const { readOnly } = useBuilder();
+  const t = useT();
+  const err = useErr();
   const starters = useWatch({ control, name: "starters" });
   const { setValue } = useFormContext<BuilderForm>();
   const set = (next: string[]) => setValue("starters", next, { shouldDirty: true, shouldValidate: true });
@@ -403,21 +469,21 @@ export function Starters() {
   };
   return (
     <div className="space-y-4" data-testid="section-starters">
-      <p className="text-sm text-muted-foreground">До шести коротких запросов, которые клиент показывает при выборе агента.</p>
+      <p className="text-sm text-muted-foreground">{t("До шести коротких запросов, которые клиент показывает при выборе агента.")}</p>
       {starters.map((s, i) => (
         <div key={i} className="flex items-end gap-2" data-testid="starter">
           <div className="flex-1">
-            <Field label={`Пример ${i + 1}`} value={s} onChange={(v) => !readOnly && set(starters.map((x, j) => (j === i ? v : x)))} testId="starter-text" invalid={err(formState.errors.starters?.[i])} />
+            <Field label={t("Пример {n}", { n: i + 1 })} value={s} onChange={(v) => !readOnly && set(starters.map((x, j) => (j === i ? v : x)))} testId="starter-text" invalid={err(formState.errors.starters?.[i])} />
           </div>
           {readOnly ? null : (
             <>
-              <button type="button" aria-label="Выше" disabled={i === 0} onClick={() => move(i, -1)} className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-30">
+              <button type="button" aria-label={t("Выше")} disabled={i === 0} onClick={() => move(i, -1)} className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-30">
                 <ArrowUp className="h-4 w-4" />
               </button>
-              <button type="button" aria-label="Ниже" disabled={i === starters.length - 1} onClick={() => move(i, 1)} className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-30">
+              <button type="button" aria-label={t("Ниже")} disabled={i === starters.length - 1} onClick={() => move(i, 1)} className="p-2 text-muted-foreground hover:text-foreground disabled:opacity-30">
                 <ArrowDown className="h-4 w-4" />
               </button>
-              <button type="button" aria-label="Удалить" onClick={() => set(starters.filter((_, j) => j !== i))} className="p-2 text-muted-foreground hover:text-destructive">
+              <button type="button" aria-label={t("Удалить")} onClick={() => set(starters.filter((_, j) => j !== i))} className="p-2 text-muted-foreground hover:text-destructive">
                 <Trash2 className="h-4 w-4" />
               </button>
             </>
@@ -426,7 +492,7 @@ export function Starters() {
       ))}
       {readOnly || starters.length >= 6 ? null : (
         <Button variant="outline" onClick={() => set([...starters, ""])} data-testid="starter-add">
-          <Plus className="h-4 w-4" /> Пример
+          <Plus className="h-4 w-4" /> {t("Пример")}
         </Button>
       )}
     </div>
@@ -435,12 +501,13 @@ export function Starters() {
 
 export function Journal() {
   const { mock } = useBuilder();
+  const t = useT();
   if (!mock) return null;
   return (
     <div className="space-y-4" data-testid="section-journal">
       <div className="flex items-center gap-3">
-        <p className="flex-1 text-sm text-muted-foreground">Запуски опубликованного агента: когда, чем запущен, версия, итог.</p>
-        <Later />
+        <p className="flex-1 text-sm text-muted-foreground">{t("Запуски опубликованного агента: когда, чем запущен, версия, итог.")}</p>
+        <Later>{t("следующий этап")}</Later>
       </div>
       <List testId="journal">
         {mock.journal.map((r, i) => (
@@ -457,7 +524,13 @@ export function Journal() {
   );
 }
 
-export const SECTION_VIEW: Record<SectionKey, () => React.ReactNode> = {
+/** Строка исключения: политика и кто согласует (`role:x` показывается как «роль x»). */
+function approverLine(t: T, approval: Policy, approver: string) {
+  const policy = t(POLICY_LABEL[approval]);
+  return approver.startsWith("role:") ? t("{policy} → роль {role}", { policy, role: approver.slice(5) }) : `${policy} → ${approver}`;
+}
+
+export const SECTION_VIEW: Record<SectionKey, () => ReactNode> = {
   basics: Basics,
   launch: Launch,
   instructions: Instructions,
