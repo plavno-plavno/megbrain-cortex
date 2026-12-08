@@ -54,7 +54,7 @@ export function DeviceRows({ devices, can, onChanged, compact }: { devices: Devi
         {devices.map((d) => {
           const st = deviceState(d);
           return (
-            <Row key={d.deviceId} testId="device-row" className={compact ? "px-0" : undefined}>
+            <Row key={d.deviceId} testId="device-row">
               {!compact ? (
                 <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
                   <Laptop className="h-4 w-4 text-muted-foreground" />
