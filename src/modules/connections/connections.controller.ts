@@ -25,6 +25,8 @@ const view = (c: Connection) => ({
   title: c.title,
   url: c.url,
   transport: c.transport,
+  kind: c.kind,
+  engine: c.engine,
   auth:
     c.authMode === 'service_account'
       ? { mode: c.authMode, secretRef: c.secretRef }

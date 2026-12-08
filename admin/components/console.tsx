@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Cable, LogOut, MonitorSmartphone, ShieldCheck, Users, Wrench } from "lucide-react";
+import { Bot, Cable, Database, LogOut, MonitorSmartphone, ShieldCheck, Users, Wrench } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { DevicesSection } from "./sections/devices";
 import { RolesSection } from "./sections/roles";
 import { AgentsSection } from "./sections/agents";
 import { ToolsSection } from "./sections/tools";
+import { DatabasesSection } from "./sections/databases";
 
 export interface Access {
   user: { id: string; email: string; name: string | null };
@@ -27,6 +28,7 @@ const SECTIONS = [
   { key: "devices", label: "Устройства", icon: MonitorSmartphone, need: ["admin:devices:read"] },
   { key: "roles", label: "Роли", icon: ShieldCheck, need: ["admin:roles:list"] },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
+  { key: "databases", label: "Базы данных", icon: Database, need: ["admin:connections:read"] },
   { key: "connections", label: "MCP подключения", icon: Cable, need: ["admin:connections:read"] },
   { key: "tools", label: "Инструменты", icon: Wrench, need: ["admin:tools:read"] },
 ] as const;
@@ -123,6 +125,7 @@ export function Console({ error }: { error?: string }) {
         {current.key === "devices" && <DevicesSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && <AgentsSection can={can} />}
+        {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
       </main>

@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import type { RoleRow } from "./roles";
+import { DbIcon, ENGINE_LABEL } from "@/components/db-icon";
+import { cn } from "@/lib/utils";
 
 type Risk = "read" | "write" | "external" | "irreversible";
 const RISK: { value: Risk; label: string }[] = [
@@ -302,13 +304,13 @@ function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: string; c
 
 /** Регистрация подключения: для сервисной учётной записи — только ссылка на секрет в vault. */
 function CreateConnection({ onBack }: { onBack: () => void }) {
-  const [f, setF] = useState({ id: "", title: "", url: "", mode: "none" as "none" | "service_account" | "user_account", secretRef: "" });
+  const [f, setF] = useState({ id: "", title: "", url: "", mode: "none" as "none" | "service_account" | "user_account", secretRef: "", kind: "mcp" as "mcp" | "database", engine: "postgres" });
   const [msg, setMsg] = useState<Msg>(null);
   const save = async () => {
     setMsg(null);
     const auth = f.mode === "service_account" ? { mode: f.mode, secretRef: f.secretRef.trim() } : { mode: f.mode };
     try {
-      await api("/connections", { method: "POST", body: { id: f.id.trim(), title: f.title.trim() || undefined, url: f.url.trim(), transport: "streamable-http", auth } });
+      await api("/connections", { method: "POST", body: { id: f.id.trim(), title: f.title.trim() || undefined, url: f.url.trim(), transport: "streamable-http", kind: f.kind, ...(f.kind === "database" ? { engine: f.engine } : {}), auth } });
       onBack();
     } catch (e) {
       setMsg({ tone: "bad", text: errText(e, "Подключение не создано") });
@@ -329,6 +331,41 @@ function CreateConnection({ onBack }: { onBack: () => void }) {
         <Field label="Идентификатор (латиница, например erp)" value={f.id} onChange={(id) => setF({ ...f, id })} testId="conn-id" />
         <Field label="Название" value={f.title} onChange={(title) => setF({ ...f, title })} testId="conn-title" />
         <Field label="Адрес сервера (https://…)" value={f.url} onChange={(url) => setF({ ...f, url })} testId="conn-url" />
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-muted-foreground">Вид</p>
+          <Pills
+            value={f.kind}
+            testId="conn-kind"
+            options={[
+              { value: "mcp", label: "MCP-сервер" },
+              { value: "database", label: "база данных (MCP Toolbox)" },
+            ]}
+            onChange={(kind) => kind && setF({ ...f, kind })}
+          />
+        </div>
+        {f.kind === "database" ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-muted-foreground">Движок</p>
+            <div className="flex flex-wrap items-center gap-2" data-testid="conn-engine">
+              {Object.entries(ENGINE_LABEL).map(([engine, label]) => (
+                <button
+                  key={engine}
+                  type="button"
+                  aria-pressed={f.engine === engine}
+                  data-value={engine}
+                  onClick={() => setF({ ...f, engine })}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs transition-colors duration-500",
+                    f.engine === engine ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground",
+                  )}
+                >
+                  <DbIcon engine={engine} className="h-6 w-6 rounded-full" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <Pills
           value={f.mode}
           onChange={(mode) => mode && setF({ ...f, mode })}

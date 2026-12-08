@@ -1,3 +1,4 @@
+import { DatabasesController } from './databases.controller';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@modules/auth/auth.module';
 import { AuthzModule } from '@modules/authz/authz.module';
@@ -16,6 +17,6 @@ import { ConsoleController, MyAccessController } from './console.controller';
     ProvisioningModule,
     UsersModule,
   ],
-  controllers: [MyAccessController, ConsoleController],
+  controllers: [MyAccessController, ConsoleController, DatabasesController],
 })
 export class ConsoleModule {}

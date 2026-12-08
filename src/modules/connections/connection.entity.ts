@@ -11,6 +11,24 @@ import {
 import type { RiskClass } from '@megabrain/contracts/cortex';
 
 export type ConnectionAuthMode = 'none' | 'service_account' | 'user_account';
+/** Вид подключения: обычный MCP-сервер или база данных за MCP Toolbox (раздел «Базы данных» консоли). */
+export const CONNECTION_KINDS = ['mcp', 'database'] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
+/** Движок базы — для иконки и подписи в консоли. */
+export const DB_ENGINES = [
+  'postgres',
+  'mysql',
+  'mariadb',
+  'mssql',
+  'oracle',
+  'sqlite',
+  'clickhouse',
+  'bigquery',
+  'snowflake',
+  'mongodb',
+  'other',
+] as const;
+export type DbEngine = (typeof DB_ENGINES)[number];
 export type ConnectionStatus = 'open' | 'closed';
 
 /**
@@ -31,6 +49,12 @@ export class Connection {
 
   @Column({ type: 'varchar', length: 30 })
   transport: 'streamable-http';
+
+  @Column({ type: 'varchar', length: 20, default: 'mcp' })
+  kind: ConnectionKind;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  engine: DbEngine | null;
 
   @Column({ type: 'varchar', length: 30 })
   authMode: ConnectionAuthMode;

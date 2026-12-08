@@ -352,6 +352,8 @@ export class ConsoleController {
         title: c.title,
         url: c.url,
         transport: c.transport,
+        kind: c.kind,
+        engine: c.engine,
         auth:
           c.authMode === 'service_account'
             ? { mode: c.authMode, secretRef: c.secretRef }
@@ -365,7 +367,10 @@ export class ConsoleController {
     });
     return paginate(rows, q, {
       search: (r) => [r.id, r.title, r.url],
-      filters: { status: (r, v) => r.status === v },
+      filters: {
+        status: (r, v) => r.status === v,
+        kind: (r, v) => r.kind === v,
+      },
       sortable: { id: (r) => r.id, title: (r) => r.title },
       defaultSort: 'id',
     });

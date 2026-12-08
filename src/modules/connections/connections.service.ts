@@ -15,7 +15,12 @@ import { AuditService } from '@modules/audit/audit.service';
 import { hasGrant } from '@modules/authz/permission';
 import { VaultKv } from '@modules/mailbox/vault-kv';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
-import { Connection, ConnectionTool } from './connection.entity';
+import {
+  CONNECTION_KINDS,
+  Connection,
+  ConnectionTool,
+  DB_ENGINES,
+} from './connection.entity';
 
 /** Право на инструмент подключения: `connection:use:{подключение}:{инструмент}` (identity-access, «Формат прав»). */
 export const connectionUsePermission = (connection: string, tool: string) =>
@@ -37,6 +42,8 @@ export const CreateConnection = z
     title: z.string().max(200).optional(),
     url: z.url().refine((u) => /^https?:\/\//.test(u), 'http(s) only'),
     transport: z.literal('streamable-http'),
+    kind: z.enum(CONNECTION_KINDS).optional(),
+    engine: z.enum(DB_ENGINES).optional(),
     auth: z.discriminatedUnion('mode', [
       z.object({ mode: z.literal('none') }).strict(),
       z
@@ -94,6 +101,8 @@ export class ConnectionsService {
           title: c.title ?? c.id,
           url: c.url,
           transport: c.transport,
+          kind: c.kind ?? 'mcp',
+          engine: c.kind === 'database' ? (c.engine ?? 'other') : null,
           authMode: c.auth.mode,
           secretRef,
           status: 'open',
@@ -104,7 +113,13 @@ export class ConnectionsService {
         action: 'connection.created',
         subjectType: 'connection',
         subjectId: c.id,
-        details: { url: c.url, mode: c.auth.mode, secretRef },
+        details: {
+          url: c.url,
+          mode: c.auth.mode,
+          secretRef,
+          kind: c.kind ?? 'mcp',
+          engine: c.engine ?? null,
+        },
       });
       return saved;
     });
