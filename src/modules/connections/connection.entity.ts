@@ -14,18 +14,46 @@ export type ConnectionAuthMode = 'none' | 'service_account' | 'user_account';
 /** Вид подключения: обычный MCP-сервер или база данных за MCP Toolbox (раздел «Базы данных» консоли). */
 export const CONNECTION_KINDS = ['mcp', 'database'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
-/** Движок базы — для иконки и подписи в консоли. */
+/**
+ * Движок базы — для иконки и подписи в консоли. Список — источники баз данных MCP Toolbox
+ * (googleapis/mcp-toolbox, internal/sources) плюс MariaDB; `other` — всё остальное.
+ */
 export const DB_ENGINES = [
   'postgres',
+  'alloydb',
+  'cloudsql-pg',
   'mysql',
+  'cloudsql-mysql',
   'mariadb',
   'mssql',
+  'cloudsql-mssql',
   'oracle',
   'sqlite',
+  'cockroachdb',
+  'yugabytedb',
+  'tidb',
+  'oceanbase',
+  'singlestore',
+  'firebird',
   'clickhouse',
   'bigquery',
   'snowflake',
+  'trino',
+  'spanner',
+  'bigtable',
+  'firestore',
   'mongodb',
+  'couchbase',
+  'cassandra',
+  'scylladb',
+  'redis',
+  'valkey',
+  'elasticsearch',
+  'neo4j',
+  'dgraph',
+  'falkordb',
+  'arcadedb',
+  'mindsdb',
   'other',
 ] as const;
 export type DbEngine = (typeof DB_ENGINES)[number];

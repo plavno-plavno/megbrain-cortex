@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import type { RoleRow } from "./roles";
-import { DbIcon, ENGINE_LABEL } from "@/components/db-icon";
+import { DbIcon, ENGINE_GROUPS, ENGINES } from "@/components/db-icon";
 import { cn } from "@/lib/utils";
 
 type Risk = "read" | "write" | "external" | "irreversible";
@@ -347,22 +347,31 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
         {f.kind === "database" ? (
           <div className="flex flex-col gap-2">
             <p className="text-xs text-muted-foreground">Движок</p>
-            <div className="flex flex-wrap items-center gap-2" data-testid="conn-engine">
-              {Object.entries(ENGINE_LABEL).map(([engine, label]) => (
-                <button
-                  key={engine}
-                  type="button"
-                  aria-pressed={f.engine === engine}
-                  data-value={engine}
-                  onClick={() => setF({ ...f, engine })}
-                  className={cn(
-                    "flex items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-xs transition-colors duration-500",
-                    f.engine === engine ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground",
-                  )}
-                >
-                  <DbIcon engine={engine} className="h-6 w-6 rounded-full" />
-                  {label}
-                </button>
+            <div className="flex flex-col gap-4" data-testid="conn-engine">
+              {ENGINE_GROUPS.map((g) => (
+                <div key={g} className="flex flex-col gap-2">
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground/70">{g}</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                    {Object.entries(ENGINES)
+                      .filter(([, e]) => e.group === g)
+                      .map(([engine, e]) => (
+                        <button
+                          key={engine}
+                          type="button"
+                          aria-pressed={f.engine === engine}
+                          data-value={engine}
+                          onClick={() => setF({ ...f, engine })}
+                          className={cn(
+                            "flex items-center gap-3 rounded-xl border px-2.5 py-2 text-left text-sm transition-colors duration-500",
+                            f.engine === engine ? "border-white bg-white/10 text-foreground" : "border-input text-foreground/70 hover:border-white/50 hover:text-foreground",
+                          )}
+                        >
+                          <DbIcon engine={engine} className="h-8 w-8 rounded-lg" />
+                          <span className="truncate">{e.label}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
               ))}
             </div>
           </div>
