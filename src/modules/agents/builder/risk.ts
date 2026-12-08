@@ -1,0 +1,122 @@
+import {
+  durationToMs,
+  specTools,
+  type AgentSpec,
+  type ApprovalPolicy,
+} from '@megabrain/contracts';
+import type { RiskClass } from '@megabrain/contracts/cortex';
+
+/**
+ * «Стало опаснее» (design agent-builder, решение 4): чистая функция над двумя спеками и доступом к запуску.
+ * `model_changed` — только для сведения, риск не повышает.
+ */
+export type RiskCode =
+  | 'tool_added'
+  | 'approval_weakened'
+  | 'limit_raised'
+  | 'access_widened'
+  | 'model_changed';
+
+export interface RiskChange {
+  code: RiskCode;
+  /** Повышает ли риск: `false` только у `model_changed`. */
+  raises: boolean;
+  path: string;
+  tool?: string;
+  from?: unknown;
+  to?: unknown;
+}
+
+/** Строгость политик: ослаблением считается переход к менее строгой. */
+const STRICTNESS: Record<ApprovalPolicy, number> = {
+  never: 0,
+  steered: 1,
+  auto: 1,
+  once: 2,
+  always: 3,
+};
+export const approvalWeakened = (from: ApprovalPolicy, to: ApprovalPolicy) =>
+  STRICTNESS[to] < STRICTNESS[from];
+
+export interface Side {
+  spec: AgentSpec;
+  /** Роли, которым разрешён запуск агента. */
+  run: readonly string[];
+}
+
+export function riskDelta(
+  prev: Side | null,
+  next: Side,
+  classOf: (toolKey: string) => RiskClass | null,
+): RiskChange[] {
+  const out: RiskChange[] = [];
+  const before = new Map(
+    (prev ? specTools(prev.spec) : []).map((t) => [t.key, t.approval]),
+  );
+  for (const t of specTools(next.spec)) {
+    const was = before.get(t.key);
+    if (was === undefined) {
+      const cls = classOf(t.key);
+      if (cls !== 'read')
+        out.push({
+          code: 'tool_added',
+          raises: true,
+          path: 'tools',
+          tool: t.key,
+          to: cls,
+        });
+    } else if (approvalWeakened(was, t.approval)) {
+      out.push({
+        code: 'approval_weakened',
+        raises: true,
+        path: 'tools',
+        tool: t.key,
+        from: was,
+        to: t.approval,
+      });
+    }
+  }
+  if (!prev) return out;
+  const p = prev.spec.limits;
+  const n = next.spec.limits;
+  for (const k of ['maxSteps', 'maxTokens'] as const)
+    if (n[k] > p[k])
+      out.push({
+        code: 'limit_raised',
+        raises: true,
+        path: `limits.${k}`,
+        from: p[k],
+        to: n[k],
+      });
+  if (durationToMs(n.timeout) > durationToMs(p.timeout))
+    out.push({
+      code: 'limit_raised',
+      raises: true,
+      path: 'limits.timeout',
+      from: p.timeout,
+      to: n.timeout,
+    });
+  const added = next.run.filter((r) => !prev.run.includes(r));
+  if (added.length)
+    out.push({
+      code: 'access_widened',
+      raises: true,
+      path: 'access.run',
+      to: added,
+    });
+  if (
+    prev.spec.model.provider !== next.spec.model.provider ||
+    prev.spec.model.id !== next.spec.model.id
+  )
+    out.push({
+      code: 'model_changed',
+      raises: false,
+      path: 'model',
+      from: `${prev.spec.model.provider}/${prev.spec.model.id}`,
+      to: `${next.spec.model.provider}/${next.spec.model.id}`,
+    });
+  return out;
+}
+
+export const raisesRisk = (changes: readonly RiskChange[]) =>
+  changes.some((c) => c.raises);

@@ -1,0 +1,168 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  Request,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Permission } from '@utils/decorators/permission.decorator';
+import { User } from '@usersModule/entities/user.entity';
+import { BuilderService, type DraftInput } from './builder.service';
+
+const READ = {
+  name: 'admin:agents:read',
+  description: 'View agents catalog',
+  resource: 'admin',
+};
+const EDIT = {
+  name: 'admin:agents:edit',
+  description: 'Create agents and edit drafts in the builder',
+  resource: 'admin',
+};
+const PUBLISH = {
+  name: 'admin:agents:publish',
+  description: 'Publish agent versions',
+  resource: 'admin',
+};
+
+/** Конструктор агентов (change agent-builder): черновики, проверка, отличия, публикация, откат. */
+@ApiBearerAuth()
+@ApiTags('Agent builder')
+@Controller({ path: 'admin/agents', version: '1' })
+export class BuilderController {
+  constructor(private readonly builder: BuilderService) {}
+
+  @Get('builder/catalog')
+  @Permission(READ)
+  catalog(@Request() req: { user: User }) {
+    return this.builder.catalog(req.user.id);
+  }
+
+  @Get('builder/suggest-id')
+  @Permission(EDIT)
+  suggestId(@Query('title') title = '') {
+    return this.builder.suggestId(title);
+  }
+
+  @Post()
+  @Permission(EDIT)
+  create(
+    @Body() b: { title: string; id?: string; owner?: string },
+    @Request() req: { user: User },
+  ) {
+    return this.builder.create(b ?? { title: '' }, req.user.id);
+  }
+
+  @Get(':agentId/draft')
+  @Permission(READ)
+  async draft(@Param('agentId') agentId: string) {
+    const d = await this.builder.getDraft(agentId);
+    if (!d)
+      throw new NotFoundException({
+        code: 'draft_not_found',
+        message: 'no draft',
+      });
+    return d;
+  }
+
+  /** Получить черновик или создать его из действующей версии; второй черновик не создаётся. */
+  @Post(':agentId/draft')
+  @HttpCode(200)
+  @Permission(EDIT)
+  open(@Param('agentId') agentId: string, @Request() req: { user: User }) {
+    return this.builder.openDraft(agentId, req.user.id);
+  }
+
+  @Put(':agentId/draft')
+  @Permission(EDIT)
+  save(
+    @Param('agentId') agentId: string,
+    @Body() b: DraftInput,
+    @Request() req: { user: User },
+  ) {
+    return this.builder.saveDraft(agentId, b, req.user.id);
+  }
+
+  @Post(':agentId/draft/validate')
+  @HttpCode(200)
+  @Permission(EDIT)
+  validate(@Param('agentId') agentId: string) {
+    return this.builder.validateDraft(agentId);
+  }
+
+  @Get(':agentId/draft/diff')
+  @Permission(READ)
+  diff(@Param('agentId') agentId: string) {
+    return this.builder.draftDiff(agentId);
+  }
+
+  @Get(':agentId/draft/spec')
+  @Permission(READ)
+  @Header('content-type', 'application/json; charset=utf-8')
+  spec(@Param('agentId') agentId: string): Promise<string> {
+    return this.builder.draftSpecText(agentId);
+  }
+
+  @Get(':agentId/versions/:version/diff')
+  @Permission(READ)
+  versionDiff(
+    @Param('agentId') agentId: string,
+    @Param('version', ParseIntPipe) version: number,
+  ) {
+    return this.builder.versionDiff(agentId, version);
+  }
+
+  @Post(':agentId/draft/publish')
+  @HttpCode(200)
+  @Permission(PUBLISH)
+  publish(
+    @Param('agentId') agentId: string,
+    @Body() b: { note?: string; revision?: number },
+    @Request() req: { user: User },
+  ) {
+    return this.builder.publish(agentId, b ?? {}, req.user.id);
+  }
+
+  @Post(':agentId/draft/reject')
+  @HttpCode(200)
+  @Permission(PUBLISH)
+  reject(
+    @Param('agentId') agentId: string,
+    @Body() b: { reason?: string },
+    @Request() req: { user: User },
+  ) {
+    return this.builder.reject(agentId, b?.reason ?? '', req.user.id);
+  }
+
+  @Post(':agentId/rollback')
+  @HttpCode(200)
+  @Permission(PUBLISH)
+  rollback(
+    @Param('agentId') agentId: string,
+    @Body() b: { version?: number; reason?: string },
+    @Request() req: { user: User },
+  ) {
+    return this.builder.rollback(
+      agentId,
+      Number(b?.version),
+      b?.reason ?? '',
+      req.user.id,
+    );
+  }
+
+  /** «Перевести в конструктор» агента из CI. */
+  @Post(':agentId/adopt')
+  @HttpCode(200)
+  @Permission(EDIT)
+  adopt(@Param('agentId') agentId: string, @Request() req: { user: User }) {
+    return this.builder.adopt(agentId, req.user.id);
+  }
+}

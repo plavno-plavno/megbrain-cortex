@@ -36,6 +36,10 @@ class EnvironmentVariablesValidator {
   @IsOptional()
   @IsString()
   CORTEX_TOOLBOX_CONFIG_DIR: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_S3_ENDPOINT: string;
 }
 
 const int = (v: string | undefined, d: number) =>
@@ -71,6 +75,20 @@ export default registerAs<CortexConfig>('cortex', () => {
         ? {
             url: process.env.CORTEX_TOOLBOX_URL.replace(/\/+$/, ''),
             configDir: process.env.CORTEX_TOOLBOX_CONFIG_DIR,
+          }
+        : null,
+    s3:
+      process.env.CORTEX_S3_ENDPOINT &&
+      process.env.CORTEX_S3_BUCKET &&
+      process.env.CORTEX_S3_ACCESS_KEY &&
+      process.env.CORTEX_S3_SECRET_KEY
+        ? {
+            endpoint: process.env.CORTEX_S3_ENDPOINT,
+            bucket: process.env.CORTEX_S3_BUCKET,
+            accessKeyId: process.env.CORTEX_S3_ACCESS_KEY,
+            secretAccessKey: process.env.CORTEX_S3_SECRET_KEY,
+            prefix: process.env.CORTEX_S3_PREFIX ?? 'platform/',
+            region: process.env.CORTEX_S3_REGION || 'us-east-1',
           }
         : null,
     temporal: process.env.CORTEX_TEMPORAL_ADDRESS

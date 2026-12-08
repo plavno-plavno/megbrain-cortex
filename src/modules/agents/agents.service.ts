@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -232,6 +233,12 @@ export class AgentsService {
       ]);
       const agents = m.getRepository(Agent);
       let agent = await agents.findOneBy({ id: spec.id });
+      // Агента ведёт конструктор: загрузка из CI затёрла бы его версии (agent-builder, design 6).
+      if (agent?.source === 'builder')
+        throw new ConflictException({
+          code: 'agent_managed_by_builder',
+          message: 'agent is edited in the builder: CI uploads are rejected',
+        });
       if (!agent) {
         agent = await agents.save(
           agents.create({

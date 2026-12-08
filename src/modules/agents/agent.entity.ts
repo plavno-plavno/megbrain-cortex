@@ -6,10 +6,13 @@ import {
   PrimaryColumn,
   PrimaryGeneratedColumn,
   Unique,
+  UpdateDateColumn,
 } from 'typeorm';
 import { User } from '@usersModule/entities/user.entity';
 
 export type AgentStatus = 'active' | 'stopped';
+/** Откуда приходят версии: из CI или из конструктора в консоли (design agent-builder, решение 6). */
+export type AgentSource = 'ci' | 'builder';
 
 /** Агент клиента (agent-catalog, «Агент и его версии»). */
 @Entity({ name: 'agent' })
@@ -30,6 +33,9 @@ export class Agent {
 
   @Column({ type: 'varchar', length: 10, default: 'active' })
   status: AgentStatus;
+
+  @Column({ type: 'varchar', length: 10, default: 'ci' })
+  source: AgentSource;
 
   /** Указатель «текущая»: опубликованная версия; `null` — ещё не публиковался. */
   @Column({ type: 'int', nullable: true })
@@ -62,4 +68,68 @@ export class AgentVersion {
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
+}
+
+export type DraftState = 'draft' | 'review';
+
+/** Тексты черновика: инструкции и навыки по имени. В S3 пишутся только при публикации. */
+export interface DraftTexts {
+  instructions: string;
+  skills: Record<string, string>;
+}
+
+/** То, чего нет в спеке core: название, описание, примеры запросов, роли запуска. */
+export interface DraftMeta {
+  title: string;
+  description: string;
+  starters: string[];
+  run: string[];
+}
+
+/**
+ * Черновик агента в конструкторе (agent-builder, «Черновик агента»): не больше одного у агента,
+ * runtime его не видит. `revision` растёт при каждом сохранении — оптимистическая блокировка.
+ */
+@Entity({ name: 'agent_draft' })
+export class AgentDraft {
+  @PrimaryColumn({ type: 'varchar', length: 100 })
+  agentId: string;
+
+  /** Спека без номера версии и ссылок на тексты: их назначает публикация. */
+  @Column({ type: 'jsonb' })
+  spec: Record<string, unknown>;
+
+  @Column({ type: 'jsonb' })
+  texts: DraftTexts;
+
+  @Column({ type: 'jsonb' })
+  meta: DraftMeta;
+
+  @Column({ type: 'varchar', length: 10, default: 'draft' })
+  state: DraftState;
+
+  @Column({ type: 'int', default: 1 })
+  revision: number;
+
+  /** От какой версии начат; `null` — у агента ещё нет версий. */
+  @Column({ type: 'int', nullable: true })
+  baseVersion: number | null;
+
+  /** Кто отправил на проверку (`user:42`). */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  submittedBy: string | null;
+
+  /** Заметка об изменении, данная при отправке на проверку. */
+  @Column({ type: 'text', nullable: true })
+  note: string | null;
+
+  /** Причина отклонения проверяющим. */
+  @Column({ type: 'text', nullable: true })
+  reviewNote: string | null;
+
+  @Column({ type: 'varchar', length: 200 })
+  updatedBy: string;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt: Date;
 }

@@ -35,7 +35,12 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
   {
     name: 'agent-author',
     description: 'Автор агентов',
-    admin: ['admin:agents:read', 'admin:agents:upload', 'admin:agents:publish'],
+    admin: [
+      'admin:agents:read',
+      'admin:agents:upload',
+      'admin:agents:edit',
+      'admin:agents:publish',
+    ],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {

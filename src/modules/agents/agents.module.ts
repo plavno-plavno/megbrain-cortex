@@ -4,7 +4,17 @@ import { AuthModule } from '@modules/auth/auth.module';
 import { AuthzModule } from '@modules/authz/authz.module';
 import { ConnectionsModule } from '@modules/connections/connections.module';
 import { ToolsModule } from '@modules/tools/tools.module';
-import { Agent, AgentVersion } from './agent.entity';
+import { ConfigService } from '@nestjs/config';
+import { AllConfigType } from '@config/config.type';
+import { PolicyModule } from '@modules/policy/policy.module';
+import { Agent, AgentDraft, AgentVersion } from './agent.entity';
+import { BuilderController } from './builder/builder.controller';
+import { BuilderService } from './builder/builder.service';
+import {
+  BLOB_STORE,
+  DisabledBlobStore,
+  S3BlobStore,
+} from './builder/blob-store';
 import { AgentsService } from './agents.service';
 import {
   AgentsAdminController,
@@ -14,7 +24,8 @@ import {
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Agent, AgentVersion]),
+    TypeOrmModule.forFeature([Agent, AgentVersion, AgentDraft]),
+    PolicyModule,
     AuthModule,
     AuthzModule,
     ToolsModule,
@@ -24,8 +35,21 @@ import {
     CiAgentsController,
     InternalAgentsController,
     AgentsAdminController,
+    BuilderController,
   ],
-  providers: [AgentsService],
+  providers: [
+    AgentsService,
+    BuilderService,
+    {
+      // Хранилище текстов агентов: S3 из CORTEX_S3_*, без настроек — публикация из конструктора выключена.
+      provide: BLOB_STORE,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AllConfigType>) => {
+        const s3 = config.getOrThrow('cortex', { infer: true }).s3;
+        return s3 ? new S3BlobStore(s3) : new DisabledBlobStore();
+      },
+    },
+  ],
   exports: [AgentsService],
 })
 export class AgentsModule {}

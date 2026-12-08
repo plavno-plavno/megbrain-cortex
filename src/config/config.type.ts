@@ -195,6 +195,19 @@ export type CortexConfig = {
    * конфигурации, которую toolbox читает с горячей перезагрузкой. `null` — мастер выключен.
    */
   toolbox: { url: string; configDir: string } | null;
+  /**
+   * Хранилище объектов платформы (S3; на стенде — SeaweedFS): сюда конструктор агентов пишет тексты
+   * инструкций и навыков по ссылкам `blob://` версии. Ключ = префикс + путь ссылки, как читает core.
+   * `null` — публикация из конструктора выключена.
+   */
+  s3: {
+    endpoint: string;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+    prefix: string;
+    region: string;
+  } | null;
 };
 
 export interface GrafanaConfig {
