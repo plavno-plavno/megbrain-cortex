@@ -44,9 +44,10 @@ export class Session extends EntityHelper {
   @Column({ type: 'timestamptz', nullable: true })
   lastSeenAt?: Date | null;
 
-  @CreateDateColumn()
+  // timestamptz: без пояса значение из базы (UTC) читалось как местное время процесса.
+  @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
-  @DeleteDateColumn()
+  @DeleteDateColumn({ type: 'timestamptz' })
   deletedAt: Date;
 }

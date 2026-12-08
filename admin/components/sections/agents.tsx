@@ -33,19 +33,27 @@ interface Violation {
   message: string;
 }
 
-export function AgentsSection({ can }: { can: Can }) {
+/** Список агентов; `openId` — карточка агента по адресу /agents/{id} (прямая ссылка, «назад» браузера). */
+export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
   const t = useT();
-  const [open, setOpen] = useState<string | null>(null);
+  const open = openId ?? null;
+  const setOpen = (id: string | null) => navigate(id ? `/agents/${encodeURIComponent(id)}` : "/agents");
   const [upload, setUpload] = useState(false);
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | "active" | "stopped">("");
   const [p, setP] = useState(1);
   const list = useList<AgentRow>("/admin/agents", { q, status, page: p, limit: 25 });
+  // Агента может не быть на первой странице списка: карточку по ссылке ищем отдельным запросом.
+  const direct = useOne<PageOf<AgentRow>>(open ? `/admin/agents?q=${encodeURIComponent(open)}&limit=25` : null);
   if (creating) return <CreateView onBack={() => setCreating(false)} />;
   if (upload) return <UploadView onBack={() => (setUpload(false), void list.reload())} onOpen={(id) => (setUpload(false), setOpen(id), void list.reload())} />;
-  const agent = list.page?.data.find((a) => a.id === open);
-  if (agent) return <AgentCard agent={agent} can={can} onBack={() => setOpen(null)} onChanged={list.reload} />;
+  const agent = list.page?.data.find((a) => a.id === open) ?? direct.data?.data.find((a) => a.id === open);
+  const reload = async () => {
+    await list.reload();
+    await direct.reload();
+  };
+  if (agent) return <AgentCard agent={agent} can={can} onBack={() => setOpen(null)} onChanged={reload} />;
   return (
     <Page
       testId="agents"

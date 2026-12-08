@@ -487,6 +487,10 @@ describe('группа 11: консоль администратора', () => {
       await page.getByTestId('nav-agents').click();
       await page.getByTestId('agents-search').fill(id);
       await page.getByTestId('agent-row').filter({ hasText: id }).click();
+      // Карточка агента — по адресу: прямая ссылка и обновление страницы открывают её же.
+      expect(page.url()).toMatch(new RegExp(`/agents/${id}$`));
+      await page.reload();
+      await page.getByTestId('agent-card').waitFor();
       await page.getByTestId('agent-stop').click();
       await page.getByTestId('confirm-ok').click();
       await page
