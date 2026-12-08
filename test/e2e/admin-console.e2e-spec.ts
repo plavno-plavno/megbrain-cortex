@@ -519,6 +519,60 @@ describe('группа 11: консоль администратора', () => {
   });
 
   describe('11.9 инструменты и подключения', () => {
+    it('мастер MCP вручную: адрес → ключ и название → проверка; ключ в vault, подключение открывается', async () => {
+      const id = unique('m')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '')
+        .slice(0, 30);
+      const { page } = await admin();
+      await page.getByTestId('nav-connections').click();
+      await page.getByTestId('connection-create-open').click();
+      await page
+        .locator('[data-testid="mcp-path"] [data-value="manual"]')
+        .click();
+      await page.getByTestId('mcp-url').fill(mcp.url);
+      await page.getByTestId('wizard-next').click();
+      await page.getByTestId('mcp-title').fill('Трекер задач');
+      await page.getByTestId('mcp-id').fill(id);
+      await page.getByTestId('mcp-token').fill('secret-key-77');
+      await page.getByTestId('wizard-next').click();
+      expect(await page.getByTestId('mcp-summary').textContent()).not.toContain(
+        'secret-key-77',
+      );
+      await page.getByTestId('wizard-submit').click();
+      await page.getByTestId('mcp-ok').waitFor();
+      expect(vault.data.get(`megabrain/connections/${id}`)).toEqual({
+        token: 'secret-key-77',
+      });
+      await page.getByTestId('wizard-done').click();
+      await page.getByTestId('connection-card').waitFor();
+    });
+
+    it('мастер MCP: каталог пуст — предлагает загрузить из реестра; без каталога путь «вручную» доступен', async () => {
+      await ds().query(`DELETE FROM mcp_catalog_entry`);
+      const { page } = await admin();
+      await page.getByTestId('nav-connections').click();
+      await page.getByTestId('connection-create-open').click();
+      await page
+        .locator('[data-testid="mcp-path"] [data-value="catalog"]')
+        .click();
+      await page.getByTestId('catalog-empty').waitFor();
+      await ds().query(
+        `INSERT INTO mcp_catalog_entry (name, title, description, url, headers) VALUES ('com.example/crm', 'Example CRM', 'Customers and deals', $1, '[{"name":"Authorization","isRequired":true,"isSecret":true}]')`,
+        [mcp.url],
+      );
+      await page.getByTestId('catalog-search').fill('deals');
+      await page
+        .locator('[data-testid="catalog-entry"][data-name="com.example/crm"]')
+        .click();
+      expect(await page.getByTestId('mcp-title').inputValue()).toBe(
+        'Example CRM',
+      );
+      expect(await page.getByTestId('wizard-next').isDisabled()).toBe(true);
+      await page.getByTestId('mcp-token').fill('k');
+      expect(await page.getByTestId('wizard-next').isDisabled()).toBe(false);
+    });
+
     it('мастер базы: движок → подключение → название и доступ → проверка; без toolbox — понятная ошибка, подключения нет', async () => {
       const { page } = await admin();
       await page.getByTestId('nav-databases').click();

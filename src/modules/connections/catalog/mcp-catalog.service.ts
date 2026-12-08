@@ -1,0 +1,199 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { AuditService } from '@modules/audit/audit.service';
+import { CatalogHeader, McpCatalogEntry } from './mcp-catalog.entity';
+
+export const REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
+
+interface RegistryServer {
+  server: {
+    name: string;
+    title?: string;
+    description?: string;
+    version?: string;
+    websiteUrl?: string;
+    remotes?: { type: string; url: string; headers?: CatalogHeader[] }[];
+  };
+  _meta?: Record<
+    string,
+    { status?: string; publishedAt?: string; isLatest?: boolean } | undefined
+  >;
+}
+
+/** Запись реестра → запись каталога; только удалённые серверы со streamable HTTP и без шаблонов в адресе. */
+export function fromRegistry(
+  s: RegistryServer,
+): Omit<McpCatalogEntry, 'id' | 'updatedAt'> | null {
+  const remote = s.server.remotes?.find(
+    (r) => r.type === 'streamable-http' && /^https:\/\/[^{}\s]+$/.test(r.url),
+  );
+  if (!remote) return null;
+  const meta = s._meta?.['io.modelcontextprotocol.registry/official'];
+  if (meta?.status && meta.status !== 'active') return null;
+  return {
+    name: s.server.name.slice(0, 300),
+    title: (s.server.title || s.server.name).slice(0, 300),
+    description: (s.server.description ?? '').slice(0, 2000),
+    url: remote.url.slice(0, 1000),
+    websiteUrl: s.server.websiteUrl?.slice(0, 1000) ?? null,
+    headers: (remote.headers ?? []).slice(0, 10).map((h) => ({
+      name: String(h.name).slice(0, 100),
+      description: h.description?.slice(0, 500),
+      isRequired: !!h.isRequired,
+      isSecret: !!h.isSecret,
+    })),
+    version: s.server.version?.slice(0, 100) ?? null,
+    source: 'registry',
+    publishedAt: meta?.publishedAt ? new Date(meta.publishedAt) : null,
+  };
+}
+
+/** Каталог MCP-серверов: поиск для мастера и загрузка из официального реестра MCP. */
+@Injectable()
+export class McpCatalogService {
+  private readonly log = new Logger(McpCatalogService.name);
+  private running: Promise<void> | null = null;
+  private progress = { loaded: 0, error: null as string | null };
+
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly audit: AuditService,
+  ) {}
+
+  async search(q: string, limit: number, offset: number) {
+    const repo = this.ds.getRepository(McpCatalogEntry);
+    const qb = repo.createQueryBuilder('e');
+    const words = q
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 5);
+    // Имя без `io.github.`: иначе «github» находит половину реестра.
+    const name = `lower(regexp_replace(e.name, '^io\.github\.', ''))`;
+    const hostOf = `('.' || lower(substring(e.url from '^https?://([^/:]+)')) || '.')`;
+    const esc = (w: string) => w.replace(/[%_\\]/g, '\\$&');
+    words.forEach((w, i) =>
+      qb.andWhere(
+        `(lower(e.title) LIKE :w${i} OR ${name} LIKE :w${i} OR lower(e.description) LIKE :w${i} OR ${hostOf} LIKE :h${i})`,
+        { [`w${i}`]: `%${esc(w)}%`, [`h${i}`]: `%.${esc(w)}.%` },
+      ),
+    );
+    if (words.length) {
+      const w = esc(words[0]);
+      // Сначала сервер самого сервиса (его домен или имя `com.<сервис>/…`), затем совпадение в названии.
+      qb.orderBy(
+        `CASE
+          WHEN lower(e.name) LIKE :own1 OR lower(e.name) LIKE :own2 OR ${hostOf} LIKE :own3 THEN 0
+          WHEN lower(e.title) = :exact OR lower(e.title) LIKE :prefix THEN 1
+          WHEN lower(e.title) LIKE :w0 THEN 2
+          WHEN ${name} LIKE :w0 THEN 3
+          ELSE 4 END`,
+      )
+        .addOrderBy('length(e.title)')
+        .addOrderBy('e.title')
+        .setParameters({
+          own1: `com.${w}/%`,
+          own2: `io.github.${w}/%`,
+          own3: `%.${w}.com.%`,
+          exact: words[0],
+          prefix: `${w} %`,
+        });
+    } else qb.orderBy('e.publishedAt', 'DESC', 'NULLS LAST');
+    const [data, total] = await qb.skip(offset).take(limit).getManyAndCount();
+    return { data, total };
+  }
+
+  async status() {
+    const [row] = await this.ds.query<{ n: number; at: Date | null }[]>(
+      `SELECT count(*)::int AS n, max("updatedAt") AS at FROM mcp_catalog_entry`,
+    );
+    return {
+      entries: row.n,
+      updatedAt: row.at,
+      refreshing: !!this.running,
+      loaded: this.progress.loaded,
+      error: this.progress.error,
+      source: REGISTRY_URL,
+    };
+  }
+
+  /** Загрузка в фоне; повторный вызов во время загрузки ничего не начинает. */
+  refresh(actor: string, fetchImpl: typeof fetch = fetch) {
+    if (!this.running) {
+      this.progress = { loaded: 0, error: null };
+      this.running = this.load(actor, fetchImpl)
+        .catch((e: unknown) => {
+          this.progress.error = e instanceof Error ? e.message : String(e);
+          this.log.warn(`registry import failed: ${this.progress.error}`);
+        })
+        .finally(() => {
+          this.running = null;
+        });
+    }
+    return this.running;
+  }
+
+  private async load(actor: string, fetchImpl: typeof fetch) {
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const u = new URL('/v0/servers', REGISTRY_URL);
+      u.searchParams.set('limit', '100');
+      u.searchParams.set('version', 'latest');
+      if (cursor) u.searchParams.set('cursor', cursor);
+      // Реестр иногда рвёт соединение посреди загрузки: страница повторяется до 4 раз.
+      let j!: { servers: RegistryServer[]; metadata?: { nextCursor?: string } };
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const r = await fetchImpl(u, { signal: AbortSignal.timeout(30_000) });
+          if (!r.ok) throw new Error(`registry responded ${r.status}`);
+          j = (await r.json()) as typeof j;
+          break;
+        } catch (e) {
+          if (attempt >= 4) throw e;
+          await new Promise((res) => setTimeout(res, 1000 * attempt));
+        }
+      }
+      const rows = j.servers
+        .map(fromRegistry)
+        .filter((x): x is NonNullable<typeof x> => !!x);
+      // Одно имя может прийти дважды на странице — последняя версия побеждает.
+      const byName = new Map(rows.map((x) => [x.name, x]));
+      if (byName.size)
+        await this.ds
+          .createQueryBuilder()
+          .insert()
+          .into(McpCatalogEntry)
+          .values([...byName.values()])
+          .orUpdate(
+            [
+              'title',
+              'description',
+              'url',
+              'websiteUrl',
+              'headers',
+              'version',
+              'source',
+              'publishedAt',
+              'updatedAt',
+            ],
+            ['name'],
+          )
+          .execute();
+      this.progress.loaded += byName.size;
+      cursor = j.metadata?.nextCursor;
+      pages++;
+    } while (cursor && pages < 2000);
+    await this.ds.transaction((m) =>
+      this.audit.record(m, {
+        actor,
+        action: 'mcp_catalog.refreshed',
+        subjectType: 'mcp_catalog',
+        subjectId: 'registry',
+        details: { loaded: this.progress.loaded, pages },
+      }),
+    );
+  }
+}

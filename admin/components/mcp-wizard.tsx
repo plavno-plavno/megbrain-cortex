@@ -1,0 +1,403 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Check, KeyRound, Loader2, PencilLine, RefreshCw, Search } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { Page } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Card, Field, Notice } from "@/components/ui/fields";
+
+interface Header {
+  name: string;
+  description?: string;
+  isRequired?: boolean;
+  isSecret?: boolean;
+}
+interface Entry {
+  id: number;
+  name: string;
+  title: string;
+  description: string;
+  url: string;
+  websiteUrl: string | null;
+  headers: Header[];
+  version: string | null;
+}
+interface Status {
+  entries: number;
+  updatedAt: string | null;
+  refreshing: boolean;
+  loaded: number;
+  error: string | null;
+  source: string;
+}
+
+const STEPS = ["Источник", "Сервер", "Доступ и название", "Проверка"] as const;
+const ID = /^[a-z0-9][a-z0-9_-]{1,63}$/;
+const idFrom = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^(www|mcp|api)\./, "")
+    .split(/[./]/)[0]
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+const host = (u: string) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return u;
+  }
+};
+/** Сервер самого сервиса: имя реестра `com.notion/…`, а адрес — на домене notion. */
+const vendorOf = (e: Entry) => {
+  const m = /^(?:com|io|ai|dev|app|so|co|net|org)\.([a-z0-9-]+)\//.exec(e.name);
+  if (!m || m[1] === "github") return null;
+  return host(e.url).split(".").includes(m[1]) ? m[1] : null;
+};
+const titleOf = (e: Entry) => {
+  if (e.title !== e.name) return e.title;
+  const v = vendorOf(e) ?? e.name.split("/").pop() ?? e.name;
+  return v.charAt(0).toUpperCase() + v.slice(1);
+};
+const fmt = (d: string | null) => (d ? new Date(d).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "—");
+
+/** Мастер MCP-подключения: из каталога (официальный реестр MCP) или вручную → ключ и название → проверка. */
+export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id: string) => void }) {
+  const [step, setStep] = useState(0);
+  const [path, setPath] = useState<"catalog" | "manual" | null>(null);
+  const [entry, setEntry] = useState<Entry | null>(null);
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [title, setTitle] = useState("");
+  const [id, setId] = useState("");
+  const [idTouched, setIdTouched] = useState(false);
+  const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "ok"; tools: string[] } | { kind: "bad"; text: string; auth?: boolean }>({ kind: "idle" });
+
+  const target = path === "catalog" ? entry?.url ?? "" : url.trim();
+  const urlOk = /^https?:\/\/\S+$/.test(target);
+  const authHeader = entry?.headers.find((h) => /^authorization$/i.test(h.name));
+  const otherHeaders = entry?.headers.filter((h) => !/^authorization$/i.test(h.name) && h.isRequired) ?? [];
+  const canNext = [path !== null, urlOk, title.trim() !== "" && ID.test(id) && !(authHeader?.isRequired && !token.trim())][step - 0] ?? false;
+
+  const choose = (e: Entry) => {
+    setEntry(e);
+    setTitle(titleOf(e));
+    if (!idTouched) setId(idFrom(e.websiteUrl || e.url) || idFrom(e.name.split("/").pop() ?? ""));
+    setState({ kind: "idle" });
+    setStep(2);
+  };
+
+  const submit = async () => {
+    setState({ kind: "busy" });
+    try {
+      const r = await api<{ tools: string[] }>("/connections/mcp", {
+        method: "POST",
+        body: { id, title: title.trim(), url: target, ...(token.trim() ? { token: token.trim() } : {}), ...(entry && path === "catalog" ? { catalogName: entry.name } : {}) },
+      });
+      setState({ kind: "ok", tools: r.tools });
+    } catch (e) {
+      if (e instanceof ApiError)
+        setState({
+          kind: "bad",
+          auth: e.code === "mcp_needs_auth",
+          text: e.code === "connection_exists" ? `Подключение «${id}» уже есть — смените идентификатор на шаге «Доступ и название».` : e.message,
+        });
+      else setState({ kind: "bad", text: "Подключение не создано" });
+    }
+  };
+
+  return (
+    <Page
+      testId="mcp-wizard"
+      title="Новое MCP-подключение"
+      lead="MCP-сервер даёт помощнику инструменты внешнего сервиса. Ключ доступа уходит в vault, в cortex хранится только ссылка на него."
+      actions={
+        <Button variant="ghost" onClick={onBack} data-testid="back">
+          <ArrowLeft className="h-4 w-4" /> К списку
+        </Button>
+      }
+    >
+      <ol className="flex flex-wrap items-center gap-x-2 gap-y-3 text-sm" data-testid="wizard-steps" data-step={step}>
+        {STEPS.map((s, i) => (
+          <li key={s} className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={i >= step || state.kind === "busy" || state.kind === "ok"}
+              onClick={() => (setState({ kind: "idle" }), setStep(i))}
+              className={cn("flex items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors duration-500", i === step ? "text-foreground" : i < step ? "text-foreground/70 hover:text-foreground" : "text-muted-foreground/60")}
+            >
+              <span className={cn("grid h-6 w-6 place-items-center rounded-full border text-xs", i === step ? "border-white bg-white text-black" : i < step ? "border-white/40" : "border-input")}>{i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
+              {s}
+            </button>
+            {i < STEPS.length - 1 ? <span className="h-px w-6 bg-border" /> : null}
+          </li>
+        ))}
+      </ol>
+
+      {step === 0 ? (
+        <div className="grid gap-3 sm:grid-cols-2" data-testid="mcp-path">
+          {(
+            [
+              { value: "catalog", icon: BookOpen, title: "Из каталога", text: "Готовые удалённые MCP-серверы из официального реестра MCP: найдите сервис по названию — адрес подставится сам." },
+              { value: "manual", icon: PencilLine, title: "Вручную", text: "Свой или внутренний MCP-сервер: укажите адрес (streamable HTTP) и, если нужен, ключ доступа." },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              data-value={o.value}
+              onClick={() => (setPath(o.value), setEntry(null), setStep(1))}
+              className={cn("flex items-start gap-4 rounded-2xl border bg-card px-5 py-5 text-left transition-colors duration-500 hover:border-white/50", path === o.value ? "border-white" : "border-border")}
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent">
+                <o.icon className="h-5 w-5" />
+              </span>
+              <span>
+                <span className="block text-[15px] font-medium">{o.title}</span>
+                <span className="mt-1 block text-sm text-muted-foreground">{o.text}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {step === 1 && path === "catalog" ? <Catalog selected={entry} onPick={choose} /> : null}
+
+      {step === 1 && path === "manual" ? (
+        <Card>
+          <div className="flex flex-col gap-4">
+            <Field label="Адрес MCP-сервера" value={url} autoFocus onChange={setUrl} testId="mcp-url" hint="Streamable HTTP, например https://mcp.example.com/mcp или http://intranet:8080/mcp." invalid={url !== "" && !urlOk ? "Нужен адрес http(s)://…" : null} />
+          </div>
+        </Card>
+      ) : null}
+
+      {step === 2 ? (
+        <Card>
+          <div className="flex flex-col gap-5">
+            {entry && path === "catalog" ? (
+              <div className="flex items-start gap-3">
+                <Mono text={titleOf(entry)} />
+                <div className="min-w-0">
+                  <p className="text-[15px] font-medium">{titleOf(entry)}</p>
+                  <p className="truncate text-xs text-muted-foreground">{entry.url}</p>
+                </div>
+              </div>
+            ) : null}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Название"
+                value={title}
+                onChange={(v) => {
+                  setTitle(v);
+                  if (!idTouched) setId(idFrom(v.replace(/\s+/g, "-")) || id);
+                }}
+                testId="mcp-title"
+              />
+              <Field
+                label="Идентификатор"
+                value={id}
+                onChange={(v) => (setIdTouched(true), setId(v.toLowerCase()))}
+                testId="mcp-id"
+                invalid={id !== "" && !ID.test(id) ? "Латиница, цифры, - и _; 2–64 символа" : null}
+                hint={id ? `Подключение mcp:${id}` : undefined}
+              />
+              <div className="sm:col-span-2">
+                <Field
+                  label={authHeader ? `Ключ доступа${authHeader.isRequired ? "" : " (необязательно)"}` : "Ключ доступа (если сервер его требует)"}
+                  type="password"
+                  value={token}
+                  onChange={setToken}
+                  testId="mcp-token"
+                  hint={authHeader?.description ? `${authHeader.description} Хранится в vault.` : "Передаётся заголовком Authorization: Bearer …; хранится в vault, в cortex и журнале его нет."}
+                />
+              </div>
+            </div>
+            {otherHeaders.length ? (
+              <Notice tone="bad">
+                Сервер требует заголовки {otherHeaders.map((h) => h.name).join(", ")} — их подключения cortex пока не передают. Подключение может не пройти проверку.
+              </Notice>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
+      {step === 3 ? (
+        <Card>
+          <div className="flex flex-col gap-4" data-testid="mcp-summary">
+            <dl className="grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">Название</dt>
+              <dd>{title}</dd>
+              <dt className="text-muted-foreground">Подключение</dt>
+              <dd className="font-mono text-xs leading-5">mcp:{id}</dd>
+              <dt className="text-muted-foreground">Адрес</dt>
+              <dd className="truncate">{target}</dd>
+              <dt className="text-muted-foreground">Ключ доступа</dt>
+              <dd>{token.trim() ? "задан, будет в vault" : "без ключа"}</dd>
+              {entry && path === "catalog" ? (
+                <>
+                  <dt className="text-muted-foreground">Из каталога</dt>
+                  <dd className="truncate font-mono text-xs leading-5">{entry.name}</dd>
+                </>
+              ) : null}
+            </dl>
+            {state.kind === "busy" ? (
+              <Notice testId="mcp-busy">
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Подключаемся к серверу и получаем список инструментов…
+                </span>
+              </Notice>
+            ) : null}
+            {state.kind === "bad" ? (
+              <Notice tone="bad" testId="mcp-error">
+                {state.text}
+              </Notice>
+            ) : null}
+            {state.kind === "ok" ? (
+              <Notice tone="ok" testId="mcp-ok">
+                Подключено, инструментов: {state.tools.length}{state.tools.length ? ` (${state.tools.slice(0, 8).join(", ")}${state.tools.length > 8 ? "…" : ""})` : ""}. Дальше — классы риска в карточке подключения: без класса инструмент агентам недоступен.
+              </Notice>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
+      {step > 0 ? (
+        <div className="flex items-center justify-between">
+          {state.kind === "ok" ? (
+            <span />
+          ) : (
+            <Button variant="ghost" disabled={state.kind === "busy"} onClick={() => (setState({ kind: "idle" }), setStep(state.kind === "bad" && state.auth ? 2 : step - 1))} data-testid="wizard-prev">
+              {state.kind === "bad" && state.auth ? (
+                <>
+                  <KeyRound className="h-4 w-4" /> Указать ключ
+                </>
+              ) : (
+                <>
+                  <ArrowLeft className="h-4 w-4" /> Назад
+                </>
+              )}
+            </Button>
+          )}
+          {step === 1 && path === "catalog" ? (
+            <span />
+          ) : step < 3 ? (
+            <Button disabled={!canNext} onClick={() => setStep(step + 1)} data-testid="wizard-next">
+              Далее <ArrowRight className="h-4 w-4" />
+            </Button>
+          ) : state.kind === "ok" ? (
+            <Button onClick={() => onDone(id)} data-testid="wizard-done">
+              Открыть подключение
+            </Button>
+          ) : (
+            <Button disabled={state.kind === "busy"} onClick={() => void submit()} data-testid="wizard-submit">
+              {state.kind === "bad" ? "Повторить проверку" : "Подключить и проверить"}
+            </Button>
+          )}
+        </div>
+      ) : null}
+    </Page>
+  );
+}
+
+function Mono({ text }: { text: string }) {
+  const letter = (text.trim()[0] ?? "?").toUpperCase();
+  let h = 0;
+  for (const c of text) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return (
+    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 text-sm font-semibold text-white" style={{ background: `hsl(${h} 45% 32%)` }} aria-hidden>
+      {letter}
+    </span>
+  );
+}
+
+/** Каталог: поиск по названию, описанию и адресу; загрузка из официального реестра MCP. */
+function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Entry) => void }) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<{ data: Entry[]; total: number; status: Status } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const h = setTimeout(
+      () =>
+        void api<{ data: Entry[]; total: number; status: Status }>(`/connections/catalog?limit=30&q=${encodeURIComponent(q)}`)
+          .then((r) => (setRes(r), setError(null)))
+          .catch((e) => setError(e instanceof ApiError ? e.message : "Каталог не загрузился")),
+      q ? 250 : 0,
+    );
+    return () => clearTimeout(h);
+  }, [q, tick]);
+
+  const refreshing = res?.status.refreshing;
+  useEffect(() => {
+    if (!refreshing) return;
+    const h = setInterval(() => setTick((x) => x + 1), 2000);
+    return () => clearInterval(h);
+  }, [refreshing]);
+
+  const refresh = async () => {
+    await api("/connections/catalog/refresh", { method: "POST", body: {} }).catch(() => undefined);
+    setTick((x) => x + 1);
+  };
+
+  const st = res?.status;
+  return (
+    <div className="flex flex-col gap-4" data-testid="mcp-catalog">
+      <div className="flex items-center gap-3">
+        <label className="flex flex-1 items-center gap-3 border-b border-input py-2 text-sm transition-colors duration-500 focus-within:border-white/60">
+          <Search className="h-4 w-4 text-muted-foreground" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти сервис: jira, github, notion, stripe…" className="w-full bg-transparent outline-none placeholder:text-muted-foreground" autoFocus data-testid="catalog-search" />
+        </label>
+        <Button variant="outline" disabled={!!refreshing} onClick={() => void refresh()} data-testid="catalog-refresh">
+          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} {st?.entries ? "Обновить" : "Загрузить каталог"}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground" data-testid="catalog-status">
+        {refreshing ? `Загрузка из реестра MCP… записей: ${st?.loaded ?? 0}` : st ? `Серверов в каталоге: ${st.entries.toLocaleString("ru-RU")} · обновлён ${fmt(st.updatedAt)} · источник — официальный реестр MCP` : "…"}
+        {st?.error ? <span className="text-destructive"> · ошибка загрузки: {st.error}</span> : null}
+      </p>
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+      {st && st.entries === 0 && !refreshing ? <Notice testId="catalog-empty">Каталог пуст. Нажмите «Загрузить каталог» — cortex загрузит удалённые MCP-серверы из официального реестра (несколько минут).</Notice> : null}
+      {res && res.data.length ? (
+        <div className="overflow-hidden rounded-2xl border border-border bg-card" data-testid="catalog-list">
+          {res.data.map((e, i) => (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => onPick(e)}
+              className={cn("flex w-full items-start gap-4 px-5 py-4 text-left transition-colors duration-500 hover:bg-white/[0.03]", i < res.data.length - 1 && "border-b border-border", selected?.id === e.id && "bg-white/[0.05]")}
+              data-testid="catalog-entry"
+              data-name={e.name}
+            >
+              <Mono text={titleOf(e)} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-[15px] font-medium">{titleOf(e)}</span>
+                  {vendorOf(e) ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 px-2 py-0.5 text-[10px] text-emerald-300" data-testid="catalog-official">
+                      <BadgeCheck className="h-3 w-3" /> официальный
+                    </span>
+                  ) : null}
+                  {e.headers.some((h) => /^authorization$/i.test(h.name)) ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input px-2 py-0.5 text-[10px] text-muted-foreground">
+                      <KeyRound className="h-3 w-3" /> ключ
+                    </span>
+                  ) : null}
+                </span>
+                <span className="line-clamp-2 text-sm text-muted-foreground">{e.description || e.name}</span>
+                <span className="mt-0.5 block truncate text-xs text-muted-foreground/70">{host(e.url)}</span>
+              </span>
+              <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+          ))}
+        </div>
+      ) : res && st && st.entries > 0 ? (
+        <Notice>Ничего не найдено. Попробуйте другое слово или подключите сервер вручную.</Notice>
+      ) : null}
+      {res && res.total > res.data.length ? <p className="text-xs text-muted-foreground">Показаны первые {res.data.length} из {res.total.toLocaleString("ru-RU")} — уточните поиск.</p> : null}
+    </div>
+  );
+}

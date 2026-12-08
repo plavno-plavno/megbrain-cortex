@@ -12,6 +12,7 @@ import type { Can } from "@/components/console";
 import type { RoleRow } from "./roles";
 import { DbIcon, ENGINE_GROUPS, ENGINES } from "@/components/db-icon";
 import { DatabaseParams } from "@/components/database-params";
+import { McpWizard } from "@/components/mcp-wizard";
 import { cn } from "@/lib/utils";
 
 type Risk = "read" | "write" | "external" | "irreversible";
@@ -94,7 +95,17 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
   const [msg, setMsg] = useState<Msg>(null);
   const [roleOf, setRoleOf] = useState<string | null>(null);
 
-  if (creating) return <CreateConnection onBack={() => (setCreating(false), void conns.reload())} />;
+  if (creating)
+    return (
+      <McpWizard
+        onBack={() => (setCreating(false), void conns.reload())}
+        onDone={(id) => {
+          setCreating(false);
+          void conns.reload();
+          setOpen(id);
+        }}
+      />
+    );
   if (open) return <ConnectionCard id={open} can={can} roles={roles.page?.data ?? []} reloadRoles={roles.reload} onBack={() => (setOpen(null), void conns.reload())} />;
 
   const setBuiltinRisk = async (t: BuiltinTool, riskClass: Risk) => {
@@ -378,18 +389,6 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
         <Field label="Идентификатор (латиница, например erp)" value={f.id} onChange={(id) => setF({ ...f, id })} testId="conn-id" />
         <Field label="Название" value={f.title} onChange={(title) => setF({ ...f, title })} testId="conn-title" />
         <Field label="Адрес сервера (https://…)" value={f.url} onChange={(url) => setF({ ...f, url })} testId="conn-url" />
-        <div className="flex flex-col gap-2">
-          <p className="text-xs text-muted-foreground">Вид</p>
-          <Pills
-            value={f.kind}
-            testId="conn-kind"
-            options={[
-              { value: "mcp", label: "MCP-сервер" },
-              { value: "database", label: "база данных (MCP Toolbox)" },
-            ]}
-            onChange={(kind) => kind && setF({ ...f, kind })}
-          />
-        </div>
         {f.kind === "database" ? (
           <div className="flex flex-col gap-2">
             <p className="text-xs text-muted-foreground">Движок</p>

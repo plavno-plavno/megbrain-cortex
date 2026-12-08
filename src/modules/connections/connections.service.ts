@@ -237,8 +237,10 @@ export class ConnectionsService {
       secret = await this.serviceSecret(c);
       listed = await this.fetchTools(c.url, secret);
     } catch (e) {
+      // У ошибок транспорта MCP код HTTP — в `code`, в тексте его нет (401/403 — серверу нужен вход).
+      const code = (e as { code?: unknown }).code;
       let message =
-        `MCP server is unavailable: ${e instanceof Error ? e.message : String(e)}`.slice(
+        `MCP server is unavailable: ${e instanceof Error ? e.message.trim() : String(e)}${typeof code === 'number' ? ` (HTTP ${code})` : ''}`.slice(
           0,
           500,
         );

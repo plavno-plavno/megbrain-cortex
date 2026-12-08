@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Request,
   VERSION_NEUTRAL,
 } from '@nestjs/common';
@@ -20,6 +21,8 @@ import { InternalError } from '@modules/technical-accounts/internal-error';
 import { Connection } from './connection.entity';
 import { ConnectionsService, CreateConnection } from './connections.service';
 import { DatabaseWizardService } from './database-wizard.service';
+import { McpWizardService } from './mcp-wizard.service';
+import { McpCatalogService } from './catalog/mcp-catalog.service';
 import { TOOLBOX_ENGINES } from './toolbox-engines';
 
 /** Вид записи для админ-API: ссылка на секрет есть, значения нет и быть не может — его нет в базе. */
@@ -48,7 +51,52 @@ export class ConnectionsAdminController {
   constructor(
     private readonly connections: ConnectionsService,
     private readonly wizard: DatabaseWizardService,
+    private readonly mcpWizard: McpWizardService,
+    private readonly catalog: McpCatalogService,
   ) {}
+
+  /** Каталог MCP-серверов (официальный реестр MCP): поиск. */
+  @Get('catalog')
+  @Permission({
+    name: 'admin:connections:read',
+    description: 'View MCP connections and their tools',
+    resource: 'admin',
+  })
+  async catalogSearch(
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    const lim = Math.min(Math.max(parseInt(limit ?? '30', 10) || 30, 1), 100);
+    const off = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
+    const r = await this.catalog.search((q ?? '').slice(0, 200), lim, off);
+    return { ...r, status: await this.catalog.status() };
+  }
+
+  /** Загрузить каталог из реестра MCP заново (в фоне; ход — в `status`). */
+  @Post('catalog/refresh')
+  @HttpCode(202)
+  @Permission({
+    name: 'admin:connections:create',
+    description: 'Create MCP connections',
+    resource: 'admin',
+  })
+  async catalogRefresh(@Request() req: { user: User }) {
+    void this.catalog.refresh(userRef(req.user.id));
+    return this.catalog.status();
+  }
+
+  /** Мастер MCP-подключения (из каталога или вручную): ключ — в vault, проверка инструментов. */
+  @Post('mcp')
+  @HttpCode(201)
+  @Permission({
+    name: 'admin:connections:create',
+    description: 'Create MCP connections',
+    resource: 'admin',
+  })
+  createMcp(@Body() body: unknown, @Request() req: { user: User }) {
+    return this.mcpWizard.create(body, userRef(req.user.id));
+  }
 
   /** Движки, которые умеет мастер подключения базы, и их поля. */
   @Get('databases/engines')
