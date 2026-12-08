@@ -519,6 +519,43 @@ describe('группа 11: консоль администратора', () => {
   });
 
   describe('11.9 инструменты и подключения', () => {
+    it('мастер базы: движок → подключение → название и доступ → проверка; без toolbox — понятная ошибка, подключения нет', async () => {
+      const { page } = await admin();
+      await page.getByTestId('nav-databases').click();
+      await page.getByTestId('database-create-open').click();
+      await page
+        .locator('[data-testid="wizard-engine"][data-value="postgres"]')
+        .click();
+      expect(await page.getByTestId('wizard-port').inputValue()).toBe('5432');
+      expect(await page.getByTestId('wizard-next').isDisabled()).toBe(true);
+      await page.getByTestId('wizard-host').fill('db.local');
+      await page.getByTestId('wizard-database').fill('erp');
+      await page.getByTestId('wizard-user').fill('reader');
+      await page.getByTestId('wizard-password').fill('pw');
+      await page.getByTestId('wizard-next').click();
+      await page.getByTestId('wizard-title').fill('Склад Москва');
+      expect(await page.getByTestId('wizard-id').inputValue()).toBe(
+        'sklad_moskva',
+      );
+      await page
+        .locator('[data-testid="wizard-access"] [data-value="full"]')
+        .click();
+      await page.getByTestId('wizard-next').click();
+      await expect(
+        page.getByTestId('wizard-summary').textContent(),
+      ).resolves.toContain('чтение и запись');
+      expect(
+        await page.getByTestId('wizard-summary').textContent(),
+      ).not.toContain('pw');
+      await page.getByTestId('wizard-submit').click();
+      await expect(
+        page.getByTestId('wizard-error').textContent(),
+      ).resolves.toContain('MCP Toolbox не настроен');
+      expect(
+        await ds().query(`SELECT 1 FROM connection WHERE id = 'sklad_moskva'`),
+      ).toHaveLength(0);
+    });
+
     let conn: string;
     beforeAll(async () => {
       conn = slug('erp');

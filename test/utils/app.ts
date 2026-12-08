@@ -24,6 +24,12 @@ export async function startApp(
   env: Record<string, string | undefined> = {},
   port = 0,
 ): Promise<TestApp> {
+  // MCP Toolbox из .env разработчика тестам не достаётся: мастер базы писал бы в настоящую папку toolbox.
+  env = {
+    CORTEX_TOOLBOX_URL: undefined,
+    CORTEX_TOOLBOX_CONFIG_DIR: undefined,
+    ...env,
+  };
   // Настройки читаются при сборке модулей: окружение подменяется только на время сборки.
   const saved = Object.fromEntries(
     Object.keys(env).map((k) => [k, process.env[k]]),

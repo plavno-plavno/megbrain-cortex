@@ -326,7 +326,7 @@ export class ConnectionsService {
     return value;
   }
 
-  private async fetchTools(url: string, secret?: string) {
+  async fetchTools(url: string, secret?: string) {
     const client = new Client({ name: 'megabrain-cortex', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(url), {
       requestInit: {

@@ -19,6 +19,8 @@ import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { Connection } from './connection.entity';
 import { ConnectionsService, CreateConnection } from './connections.service';
+import { DatabaseWizardService } from './database-wizard.service';
+import { TOOLBOX_ENGINES } from './toolbox-engines';
 
 /** Вид записи для админ-API: ссылка на секрет есть, значения нет и быть не может — его нет в базе. */
 const view = (c: Connection) => ({
@@ -43,7 +45,40 @@ const view = (c: Connection) => ({
 @ApiTags('Connections')
 @Controller({ path: 'connections', version: '1' })
 export class ConnectionsAdminController {
-  constructor(private readonly connections: ConnectionsService) {}
+  constructor(
+    private readonly connections: ConnectionsService,
+    private readonly wizard: DatabaseWizardService,
+  ) {}
+
+  /** Движки, которые умеет мастер подключения базы, и их поля. */
+  @Get('databases/engines')
+  @Permission({
+    name: 'admin:connections:create',
+    description: 'Create MCP connections',
+    resource: 'admin',
+  })
+  engines() {
+    return {
+      engines: Object.fromEntries(
+        Object.entries(TOOLBOX_ENGINES).map(([k, e]) => [
+          k,
+          { fields: e.fields, required: e.required, port: e.port ?? null },
+        ]),
+      ),
+    };
+  }
+
+  /** Мастер подключения базы через MCP Toolbox: пароль — в vault, ответ без него. */
+  @Post('databases')
+  @HttpCode(201)
+  @Permission({
+    name: 'admin:connections:create',
+    description: 'Create MCP connections',
+    resource: 'admin',
+  })
+  createDatabase(@Body() body: unknown, @Request() req: { user: User }) {
+    return this.wizard.create(body, userRef(req.user.id));
+  }
 
   @Post()
   @Permission({
@@ -102,7 +137,7 @@ export class ConnectionsAdminController {
     description: 'Delete MCP connections and database connections',
     resource: 'admin',
   })
-  remove(
+  async remove(
     @Param('id') id: string,
     @Body() body: { reason?: unknown },
     @Request() req: { user: User },
@@ -111,7 +146,10 @@ export class ConnectionsAdminController {
       typeof body?.reason === 'string' && body.reason.trim()
         ? body.reason.trim().slice(0, 500)
         : null;
-    return this.connections.remove(id, userRef(req.user.id), reason);
+    const r = await this.connections.remove(id, userRef(req.user.id), reason);
+    // Подключение из мастера: убрать его файл из toolbox и пароль из vault.
+    await this.wizard.cleanup(id);
+    return r;
   }
 
   @Put(':id/tools/:tool/risk-class')

@@ -4,6 +4,7 @@ import { AuthModule } from '@modules/auth/auth.module';
 import { MailboxModule } from '@modules/mailbox/mailbox.module';
 import { Connection, ConnectionTool } from './connection.entity';
 import { ConnectionsService } from './connections.service';
+import { DatabaseWizardService } from './database-wizard.service';
 import {
   ConnectionsAdminController,
   InternalConnectionsController,
@@ -16,7 +17,7 @@ import {
     MailboxModule,
   ],
   controllers: [ConnectionsAdminController, InternalConnectionsController],
-  providers: [ConnectionsService],
-  exports: [ConnectionsService],
+  providers: [ConnectionsService, DatabaseWizardService],
+  exports: [ConnectionsService, DatabaseWizardService],
 })
 export class ConnectionsModule {}

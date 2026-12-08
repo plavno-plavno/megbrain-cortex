@@ -190,6 +190,11 @@ export type CortexConfig = {
    * (по умолчанию — клиент установки) и очередь workflow подготовки. `null` — подготовка не запускается.
    */
   temporal: { address: string; namespace: string; taskQueue: string } | null;
+  /**
+   * MCP Toolbox для баз данных, которые подключает мастер: адрес (наборы — `{url}/mcp/{id}`) и папка
+   * конфигурации, которую toolbox читает с горячей перезагрузкой. `null` — мастер выключен.
+   */
+  toolbox: { url: string; configDir: string } | null;
 };
 
 export interface GrafanaConfig {

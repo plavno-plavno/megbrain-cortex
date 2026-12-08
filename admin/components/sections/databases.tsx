@@ -13,6 +13,7 @@ import type { Can } from "@/components/console";
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useList } from "@/lib/use-list";
 import { ConnectionCard, CreateConnection } from "./tools";
+import { DatabaseWizard } from "@/components/database-wizard";
 import type { RoleRow } from "./roles";
 
 type Cell = "none" | "read" | "full" | "custom";
@@ -38,11 +39,23 @@ export function DatabasesSection({ can }: { can: Can }) {
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [openDb, setOpenDb] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Db | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<false | "wizard" | "manual">(false);
   const roleRows = useList<RoleRow>("/admin/roles", { limit: 200 });
   const d = o.data;
 
-  if (creating) return <CreateConnection kind="database" onBack={() => (setCreating(false), void o.reload())} />;
+  if (creating === "manual") return <CreateConnection kind="database" onBack={() => (setCreating(false), void o.reload())} />;
+  if (creating === "wizard")
+    return (
+      <DatabaseWizard
+        onBack={() => (setCreating(false), void o.reload())}
+        onManual={() => setCreating("manual")}
+        onDone={(id) => {
+          setCreating(false);
+          void o.reload();
+          setOpenDb(id);
+        }}
+      />
+    );
   if (openDb)
     return <ConnectionCard id={openDb} can={can} roles={roleRows.page?.data ?? []} reloadRoles={roleRows.reload} onBack={() => (setOpenDb(null), void o.reload())} />;
   if (!d) return <Page testId="databases" title="Базы данных" lead={o.error ?? "Загрузка…"}>{null}</Page>;
@@ -52,7 +65,7 @@ export function DatabasesSection({ can }: { can: Can }) {
       title="Базы данных"
       actions={
         can("admin:connections:create") ? (
-          <Button onClick={() => setCreating(true)} data-testid="database-create-open">
+          <Button onClick={() => setCreating("wizard")} data-testid="database-create-open">
             <Plus className="h-4 w-4" /> База данных
           </Button>
         ) : null

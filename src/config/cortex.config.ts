@@ -28,6 +28,14 @@ class EnvironmentVariablesValidator {
   @IsString()
   @IsNotEmpty()
   CORTEX_KEY_ENCRYPTION_KEY: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_TOOLBOX_URL: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_TOOLBOX_CONFIG_DIR: string;
 }
 
 const int = (v: string | undefined, d: number) =>
@@ -58,6 +66,13 @@ export default registerAs<CortexConfig>('cortex', () => {
       8192,
     ),
     keyEncryptionKey: process.env.CORTEX_KEY_ENCRYPTION_KEY as string,
+    toolbox:
+      process.env.CORTEX_TOOLBOX_URL && process.env.CORTEX_TOOLBOX_CONFIG_DIR
+        ? {
+            url: process.env.CORTEX_TOOLBOX_URL.replace(/\/+$/, ''),
+            configDir: process.env.CORTEX_TOOLBOX_CONFIG_DIR,
+          }
+        : null,
     temporal: process.env.CORTEX_TEMPORAL_ADDRESS
       ? {
           address: process.env.CORTEX_TEMPORAL_ADDRESS,
