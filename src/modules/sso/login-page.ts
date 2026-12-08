@@ -37,7 +37,7 @@ const CSS =
   `@media (prefers-color-scheme:dark){:root:has(#t:checked){--bg:#fff;--fg:#111;--muted:#6b6b6b;--line:#d6d6d6;--card:#f6f6f6;` +
   `--ink:#000;--knock:#fff;--blend:screen;--base:linear-gradient(90deg,#3b25a8,#5a2db8 50%,#33239a);--err:#c62828;color-scheme:light}}` +
   `*{box-sizing:border-box}html,body{margin:0;min-height:100%}` +
-  `body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Ubuntu,sans-serif;display:grid;place-items:center;min-height:100vh;` +
+  `body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;display:grid;place-items:center;min-height:100vh;` +
   `transition:background-color .6s var(--ease),color .6s var(--ease)}` +
   `main{width:min(92vw,420px);display:flex;flex-direction:column;align-items:center;text-align:center}` +
   // Надпись: видео под слоем с буквами; слой — фон темы и буквы контрастного цвета в режиме смешения.
@@ -52,13 +52,17 @@ const CSS =
   `.r{animation:rise .7s var(--ease) var(--d,0s) both}` +
   `p{margin:4px 0 28px;color:var(--muted);font-size:14px}` +
   `form{width:100%}` +
-  // Поля: подпись всплывает, подчёркивание растёт слева направо.
-  `.f{position:relative;display:block;margin:0 0 18px;padding-top:14px;border-bottom:1px solid var(--line);text-align:left}` +
+  // Поля — как underline-field клиента: подпись 14px над значением 18px, пустое поле — подпись на месте значения,
+  // подчёркивание растёт слева направо. Метка идёт после input (селектор соседа), column-reverse ставит её сверху.
+  `.f{position:relative;display:flex;flex-direction:column-reverse;margin:0 0 20px;padding-top:8px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}` +
   `.f::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--fg);transform:scaleX(0);transform-origin:left;transition:transform .6s var(--ease)}` +
   `.f:focus-within::after{transform:scaleX(1)}` +
-  `.f input{width:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:15px;padding:8px 0}` +
-  `.f label{position:absolute;left:0;top:22px;color:var(--muted);font-size:15px;pointer-events:none;transition:transform .3s var(--ease),font-size .3s var(--ease),color .4s var(--ease)}` +
-  `.f input:focus+label,.f input:not(:placeholder-shown)+label{transform:translateY(-20px);font-size:12px}` +
+  `.f input{display:block;width:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:18px;line-height:28px;letter-spacing:.025em;padding:8px 0}` +
+  `.f label{display:block;color:var(--muted);font-size:14px;line-height:20px;pointer-events:none;transform:translateY(1.9rem);` +
+  `transition:transform .3s var(--ease),font-size .3s var(--ease),color .4s var(--ease)}` +
+  `.f input:focus+label,.f input:not(:placeholder-shown)+label,.f input:autofill+label{transform:none;font-size:12px;color:#8a8a8a}` +
+  // Автозаполнение браузера не красит поле своим фоном.
+  `.f input:-webkit-autofill{-webkit-text-fill-color:var(--fg);caret-color:var(--fg);box-shadow:0 0 0 1000px var(--bg) inset;transition:background-color 9999s}` +
   // Кнопка: заливка фиолетовым кругом из центра.
   `button{position:relative;isolation:isolate;overflow:hidden;width:100%;height:48px;margin-top:14px;border-radius:999px;border:1px solid var(--fg);` +
   `background:var(--fg);color:var(--bg);font:inherit;font-size:15px;font-weight:500;cursor:pointer;transition:color .5s var(--ease),border-color .5s var(--ease)}` +

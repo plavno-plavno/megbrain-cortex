@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Cable, LogOut, MonitorSmartphone, ShieldCheck, Users } from "lucide-react";
+import { Bot, Cable, LogOut, MonitorSmartphone, ShieldCheck, Users, Wrench } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,8 @@ const SECTIONS = [
   { key: "devices", label: "Устройства", icon: MonitorSmartphone, need: ["admin:devices:read"] },
   { key: "roles", label: "Роли", icon: ShieldCheck, need: ["admin:roles:list"] },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
-  { key: "tools", label: "Подключения", icon: Cable, need: ["admin:tools:read", "admin:connections:read"] },
+  { key: "connections", label: "Подключения", icon: Cable, need: ["admin:connections:read"] },
+  { key: "tools", label: "Инструменты", icon: Wrench, need: ["admin:tools:read"] },
 ] as const;
 type Key = (typeof SECTIONS)[number]["key"];
 
@@ -122,7 +123,8 @@ export function Console({ error }: { error?: string }) {
         {current.key === "devices" && <DevicesSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && <AgentsSection can={can} />}
-        {current.key === "tools" && <ToolsSection can={can} />}
+        {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
+        {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
       </main>
     </div>
   );

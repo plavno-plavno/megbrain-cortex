@@ -213,7 +213,7 @@ describe('группа 11: консоль администратора', () => {
   it('11.3 офицер безопасности: отключение, отзыв, остановка, закрытие — без загрузки версий', async () => {
     const { page } = await officer();
     await page.getByTestId('nav').waitFor();
-    for (const k of ['users', 'devices', 'agents', 'tools'])
+    for (const k of ['users', 'devices', 'agents', 'connections', 'tools'])
       expect(await page.getByTestId(`nav-${k}`).count()).toBe(1);
     await page.getByTestId('nav-agents').click();
     await page.getByTestId('agents').waitFor();
@@ -459,7 +459,7 @@ describe('группа 11: консоль администратора', () => {
       await svc.setRiskClass(conn, 'stock.get', 'read', 'test');
     });
     const openConn = async (page: Page) => {
-      await page.getByTestId('nav-tools').click();
+      await page.getByTestId('nav-connections').click();
       await page
         .getByTestId('connection-row')
         .filter({ hasText: `mcp:${conn}` })

@@ -725,3 +725,16 @@ html.lenis body {
     cursor: not-allowed;
   }
 }
+
+/* Автозаполнение браузера не красит поле своим фоном. */
+.underline-field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--foreground);
+  caret-color: var(--foreground);
+  box-shadow: 0 0 0 1000px var(--background) inset;
+  transition: background-color 9999s;
+}
+.underline-field:has(input:autofill) .float-label {
+  transform: translateY(0);
+  font-size: 0.75rem;
+  color: #8a8a8a;
+}

@@ -77,8 +77,9 @@ function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: Role
   );
 }
 
-export function ToolsSection({ can }: { can: Can }) {
-  const [tab, setTab] = useState<"connections" | "builtin">(can("admin:connections:read") ? "connections" : "builtin");
+/** Раздел «Подключения» (MCP) или «Инструменты» (встроенные) — два пункта меню. */
+export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "builtin" }) {
+  const tab = kind;
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const roles = useList<RoleRow>("/admin/roles", { limit: 200 });
@@ -101,9 +102,13 @@ export function ToolsSection({ can }: { can: Can }) {
   };
   return (
     <Page
-      testId="tools"
-      title="Инструменты и подключения"
-      lead="Встроенные инструменты и MCP-подключения. Агентам доступен инструмент с классом риска и правом роли."
+      testId={tab === "connections" ? "connections" : "tools"}
+      title={tab === "connections" ? "Подключения" : "Инструменты"}
+      lead={
+        tab === "connections"
+          ? "MCP-подключения к внешним системам. Инструмент подключения доступен агентам, когда у него есть класс риска и право роли."
+          : "Встроенные инструменты runtime. Инструмент доступен агентам, когда у него есть класс риска и право роли."
+      }
       actions={
         tab === "connections" && can("admin:connections:create") ? (
           <Button onClick={() => setCreating(true)} data-testid="connection-create-open">
@@ -112,15 +117,6 @@ export function ToolsSection({ can }: { can: Can }) {
         ) : null
       }
     >
-      <Pills
-        value={tab}
-        onChange={(v) => v && setTab(v)}
-        testId="tools-tab"
-        options={[
-          ...(can("admin:connections:read") ? [{ value: "connections" as const, label: "Подключения" }] : []),
-          ...(can("admin:tools:read") ? [{ value: "builtin" as const, label: "Встроенные инструменты" }] : []),
-        ]}
-      />
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
       {tab === "connections" ? (
         <List testId="connections-list" empty="Подключений пока нет.">
