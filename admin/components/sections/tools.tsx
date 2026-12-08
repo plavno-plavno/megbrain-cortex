@@ -77,7 +77,7 @@ function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: Role
   );
 }
 
-/** Раздел «Подключения» (MCP) или «Инструменты» (встроенные) — два пункта меню. */
+/** Раздел «MCP подключения» или «Инструменты» (встроенные) — два пункта меню. */
 export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "builtin" }) {
   const tab = kind;
   const [open, setOpen] = useState<string | null>(null);
@@ -103,7 +103,7 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
   return (
     <Page
       testId={tab === "connections" ? "connections" : "tools"}
-      title={tab === "connections" ? "Подключения" : "Инструменты"}
+      title={tab === "connections" ? "MCP подключения" : "Инструменты"}
       lead={
         tab === "connections"
           ? "MCP-подключения к внешним системам. Инструмент подключения доступен агентам, когда у него есть класс риска и право роли."

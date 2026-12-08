@@ -27,7 +27,7 @@ const SECTIONS = [
   { key: "devices", label: "Устройства", icon: MonitorSmartphone, need: ["admin:devices:read"] },
   { key: "roles", label: "Роли", icon: ShieldCheck, need: ["admin:roles:list"] },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
-  { key: "connections", label: "Подключения", icon: Cable, need: ["admin:connections:read"] },
+  { key: "connections", label: "MCP подключения", icon: Cable, need: ["admin:connections:read"] },
   { key: "tools", label: "Инструменты", icon: Wrench, need: ["admin:tools:read"] },
 ] as const;
 type Key = (typeof SECTIONS)[number]["key"];
