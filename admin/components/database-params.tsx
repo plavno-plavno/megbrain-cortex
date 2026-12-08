@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
 import { useOne } from "@/lib/use-list";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ const ORDER: Key[] = ["host", "port", "database", "user", "connectionString", "c
 export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: boolean; onSaved: () => Promise<void> | void }) {
   const info = useOne<Info>(`/connections/${encodeURIComponent(id)}/database`);
   const [form, setForm] = useState<Record<string, Record<string, string>>>({});
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "ok" | "bad"; text: string }>({ kind: "idle" });
 
   const reset = (d: Info | null) => {
@@ -88,9 +90,25 @@ export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: 
     }
   };
 
+  const summary = d.sources
+    .map((s) => {
+      const v = s.values;
+      const where = isSqlite(s) ? String(v.database ?? "") : v.connectionString ? String(v.connectionString) : `${v.host ?? ""}${v.port ? `:${v.port}` : ""}${v.database ? `/${v.database}` : ""}`;
+      return v.user ? `${where} · ${v.user}` : where;
+    })
+    .join("; ");
+
   return (
-    <Card title="Параметры подключения" testId="database-params">
-      <div className="flex flex-col gap-6">
+    <section className="rounded-2xl border border-border bg-card px-5 py-4" data-testid="database-params" data-open={open}>
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 text-left" aria-expanded={open} data-testid="database-params-toggle">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">Параметры подключения</span>
+          {open ? null : <span className="block truncate text-xs text-muted-foreground" data-testid="database-params-summary">{summary}</span>}
+        </span>
+        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform duration-500", open && "rotate-180")} />
+      </button>
+      {open ? (
+      <div className="mt-4 flex flex-col gap-6">
         {d.sources.map((s) => (
           <div key={s.name} className="flex flex-col gap-4" data-testid="database-source" data-source={s.name}>
             {d.sources.length > 1 ? (
@@ -155,6 +173,7 @@ export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: 
           Конфигурация: toolbox/conf.d/{d.file}. Новые параметры сначала проверяются — если toolbox не подключится к базе, ничего не меняется.
         </p>
       </div>
-    </Card>
+      ) : null}
+    </section>
   );
 }
