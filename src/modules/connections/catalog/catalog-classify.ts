@@ -312,5 +312,12 @@ export function isOfficial(name: string, url: string): boolean {
   // Только основной домен (notion.com), а не поддомен чужого сайта (notion.insightfulmcp.com).
   const labels = hostLabels(url);
   const site = labels.length >= 2 ? labels[labels.length - 2] : '';
-  return site === vendor || (vendor.length >= 5 && site.startsWith(vendor));
+  // Аккаунт часто называют с приставкой или хвостом: getsentry → sentry.dev, linear-app → linear.app.
+  const core = vendor
+    .replace(/^(?:get|use|try|go)(?=[a-z]{4})/, '')
+    .replace(/-?(?:hq|app|inc|labs|ai|io|dev|official)$/, '');
+  return [vendor, core].some(
+    (v) =>
+      v.length >= 3 && (site === v || (v.length >= 5 && site.startsWith(v))),
+  );
 }

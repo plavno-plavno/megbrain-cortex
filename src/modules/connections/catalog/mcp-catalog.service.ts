@@ -63,6 +63,25 @@ export function fromRegistry(
 }
 
 /** Каталог MCP-серверов: поиск для мастера и загрузка из официального реестра MCP. */
+/** Продукты, официальный сервер которых публикует другая компания (Jira → Atlassian). */
+const VENDOR_ALIASES: Record<string, string[]> = {
+  jira: ['atlassian'],
+  confluence: ['atlassian'],
+  trello: ['atlassian'],
+  bitbucket: ['atlassian'],
+  gmail: ['google'],
+  drive: ['google'],
+  sheets: ['google'],
+  calendar: ['google'],
+  outlook: ['microsoft'],
+  teams: ['microsoft'],
+  sharepoint: ['microsoft'],
+  onedrive: ['microsoft'],
+  copilot: ['github', 'microsoft'],
+  instagram: ['facebook', 'meta'],
+  whatsapp: ['facebook', 'meta'],
+};
+
 @Injectable()
 export class McpCatalogService {
   private readonly log = new Logger(McpCatalogService.name);
@@ -111,13 +130,29 @@ export class McpCatalogService {
     if (filter.category)
       qb.andWhere('e.category = :category', { category: filter.category });
     if (words.length) {
-      const w = esc(words[0]);
-      // Сначала сервер самого сервиса (его домен или имя `com.<сервис>/…`), затем совпадение в названии.
-      // Официальные — всегда в начале выдачи, дальше — по близости совпадения.
-      qb.orderBy('e.official', 'DESC')
+      // Порядок: официальный сервер искомого сервиса (Jira → Atlassian) → прочие официальные →
+      // остальные; внутри — по близости совпадения в названии.
+      const vendors = [words[0], ...(VENDOR_ALIASES[words[0]] ?? [])].map(esc);
+      const own = vendors
+        .map(
+          (_, i) =>
+            `lower(e.name) LIKE :own${i}a OR lower(e.name) LIKE :own${i}b OR ${hostOf} ~ :own${i}c`,
+        )
+        .join(' OR ');
+      const params: Record<string, string> = {
+        exact: words[0],
+        prefix: `${esc(words[0])} %`,
+      };
+      vendors.forEach((v, i) => {
+        params[`own${i}a`] = `%.${v}/%`;
+        params[`own${i}b`] = `io.github.${v}/%`;
+        // Основной домен сервиса (mcp.stripe.com), а не поддомен чужого (stripe.usefulapi.io).
+        params[`own${i}c`] = `\\.${v.replace(/[^a-z0-9-]/g, '')}\\.[a-z]+\\.$`;
+      });
+      qb.orderBy(`CASE WHEN e.official AND (${own}) THEN 0 ELSE 1 END`)
+        .addOrderBy('e.official', 'DESC')
         .addOrderBy(
           `CASE
-          WHEN lower(e.name) LIKE :own1 OR lower(e.name) LIKE :own2 OR ${hostOf} LIKE :own3 THEN 0
           WHEN lower(e.title) = :exact OR lower(e.title) LIKE :prefix THEN 1
           WHEN lower(e.title) LIKE :w0 THEN 2
           WHEN ${name} LIKE :w0 THEN 3
@@ -125,13 +160,7 @@ export class McpCatalogService {
         )
         .addOrderBy('length(e.title)')
         .addOrderBy('e.title')
-        .setParameters({
-          own1: `com.${w}/%`,
-          own2: `io.github.${w}/%`,
-          own3: `%.${w}.com.%`,
-          exact: words[0],
-          prefix: `${w} %`,
-        });
+        .setParameters(params);
     } else
       qb.orderBy('e.official', 'DESC').addOrderBy(
         'e.publishedAt',
