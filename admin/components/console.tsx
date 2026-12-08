@@ -19,6 +19,7 @@ import { DatabasesSection } from "./sections/databases";
 
 // Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
 const BuilderMock = dynamic(() => import("./builder/mock").then((m) => m.BuilderMock), { ssr: false });
+const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });
 // Настройки системы используют выпадающие списки конструктора — тоже грузятся по требованию.
 const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
 const LanguageSection = dynamic(() => import("./sections/language").then((m) => m.LanguageSection), { ssr: false });
@@ -265,6 +266,7 @@ export function Console({ error }: { error?: string }) {
       </aside>
       <main className="min-w-0 flex-1" key={`${current.key}/${sub ?? ""}`}>
         {current.key === "agents" && sub === "_mock" ? <BuilderMock /> : null}
+        {current.key === "agents" && sub?.endsWith("/edit") ? <BuilderEditor agentId={sub.slice(0, -5)} me={access.user.id} canEdit={can("admin:agents:edit")} canPublish={can("admin:agents:publish")} /> : null}
         {current.key === "users" && <UsersSection can={can} />}
         {current.key === "devices" && <DevicesSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}

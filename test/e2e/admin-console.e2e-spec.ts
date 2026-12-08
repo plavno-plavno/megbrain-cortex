@@ -9,6 +9,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { RoleEntity } from '../../src/modules/role/entities/role.entity';
 import { AgentsService } from '../../src/modules/agents/agents.service';
 import { ConnectionsService } from '../../src/modules/connections/connections.service';
+import { BuilderService } from '../../src/modules/agents/builder/builder.service';
+import { MemoryBlobStore } from '../../src/modules/agents/builder/blob-store';
 import { createUser, login, startApp, TestApp, unique } from '../utils/app';
 import { startTestVault, TestVault } from '../utils/test-vault';
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
@@ -765,6 +767,135 @@ describe('группа 11: консоль администратора', () => {
     await expect(page.getByTestId('user-status').textContent()).resolves.toBe(
       'активен',
     );
+  });
+
+  describe('agent-builder: экран конструктора', () => {
+    beforeAll(() => {
+      // Тексты версий — в памяти вместо S3.
+      (
+        t.app.get(BuilderService) as unknown as { blobs: MemoryBlobStore }
+      ).blobs = new MemoryBlobStore();
+    });
+    const publishNow = async (page: Page, note: string) => {
+      await page.getByTestId('publish-open').click();
+      await page.getByTestId('publish-dialog').locator('textarea').fill(note);
+      await page.getByTestId('publish-ok').click();
+    };
+    const saved = (page: Page) =>
+      page.locator('[data-testid="saved-at"][data-state="saved"]').waitFor();
+
+    it('создание, автосохранение, проверка, v1, правка, отличия, v2 и откат на v1', async () => {
+      const { page } = await admin();
+      const id = slug('bld');
+      await page.getByTestId('nav-agents').click();
+      await page.getByTestId('agent-create-open').click();
+      await page.getByTestId('create-title').fill('Сверка платежей');
+      await page.getByTestId('create-id').fill(id);
+      await page.getByTestId('create-submit').click();
+      await page.getByTestId('builder').waitFor();
+      expect(page.url()).toMatch(new RegExp(`/agents/${id}/edit$`));
+      await expect(
+        page.getByTestId('draft-state').textContent(),
+      ).resolves.toContain('ещё не опубликован');
+      // Пустые инструкции — ошибка в разделе, публиковать нельзя.
+      await page.getByTestId('bs-instructions').waitFor();
+      await page
+        .locator('[data-testid="bs-instructions"][data-state="error"]')
+        .waitFor();
+      expect(await page.getByTestId('publish-open').isDisabled()).toBe(true);
+
+      await page.getByTestId('bs-instructions').click();
+      await page
+        .locator('[data-testid="section-instructions"] .cm-content')
+        .first()
+        .click();
+      await page.keyboard.type('Сверяй платежи банка со счетами.');
+      await saved(page);
+      await page
+        .locator('[data-testid="bs-instructions"][data-state="ok"]')
+        .waitFor();
+      await page.getByTestId('check-ok').waitFor();
+      await publishNow(page, 'первая версия');
+      await page
+        .getByTestId('draft-state')
+        .filter({ hasText: 'действует v1' })
+        .waitFor();
+
+      await page.getByTestId('bs-basics').click();
+      await page.getByTestId('f-description').fill('Описание v2');
+      await saved(page);
+      await page.getByTestId('bt-diff').click();
+      await expect(page.getByTestId('diff').textContent()).resolves.toContain(
+        'Описание v2',
+      );
+      await publishNow(page, 'описание');
+      await page
+        .getByTestId('draft-state')
+        .filter({ hasText: 'действует v2' })
+        .waitFor();
+      expect(await page.getByTestId('version-row').count()).toBe(2);
+
+      await page.getByTestId('version-rollback').click();
+      await page
+        .getByTestId('confirm')
+        .locator('textarea, input')
+        .first()
+        .fill('проверка отката');
+      await page.getByTestId('confirm-ok').click();
+      await page
+        .getByTestId('draft-state')
+        .filter({ hasText: 'действует v1' })
+        .waitFor();
+      const [a] = await ds().query(
+        `SELECT "currentVersion", source FROM agent WHERE id = $1`,
+        [id],
+      );
+      expect(a).toEqual({ currentVersion: 1, source: 'builder' });
+    });
+
+    it('агент из CI: только просмотр, «Перевести в конструктор» открывает экран правки', async () => {
+      const { u, page } = await admin();
+      const id = await publishedAgent(u.user.id);
+      await page.getByTestId('nav-agents').click();
+      await page.getByTestId('agents-search').fill(id);
+      await page.getByTestId('agent-row').filter({ hasText: id }).click();
+      await page.getByTestId('agent-edit').click();
+      await page.getByTestId('ci-notice').waitFor();
+      await page.getByTestId('builder-adopt').click();
+      await page.getByTestId('builder').waitFor();
+      await expect(
+        page.getByTestId('draft-state').textContent(),
+      ).resolves.toContain('действует v1');
+    });
+
+    it('две вкладки правят один черновик: вторая видит конфликт и загружает чужую правку', async () => {
+      const { page: a } = await admin();
+      const id = slug('bld');
+      await a.getByTestId('nav-agents').click();
+      await a.getByTestId('agent-create-open').click();
+      await a.getByTestId('create-title').fill('Два автора');
+      await a.getByTestId('create-id').fill(id);
+      await a.getByTestId('create-submit').click();
+      await a.getByTestId('builder').waitFor();
+      const b = await a.context().newPage();
+      await b.goto(`${adminUrl}/agents/${id}/edit`);
+      await b.getByTestId('builder').waitFor();
+      await a.getByTestId('f-description').fill('правка A');
+      await saved(a);
+      await b.getByTestId('f-description').fill('правка B');
+      await b.getByTestId('save-conflict').waitFor();
+      await b.getByTestId('save-reload').click();
+      // Экран перезагружается с черновиком из cortex: в поле — правка первой вкладки.
+      await b.waitForFunction(
+        () =>
+          (
+            document.querySelector(
+              '[data-testid="f-description"]',
+            ) as HTMLTextAreaElement | null
+          )?.value === 'правка A',
+      );
+      expect(await b.getByTestId('save-conflict').count()).toBe(0);
+    });
   });
 
   describe('настройки системы: язык', () => {

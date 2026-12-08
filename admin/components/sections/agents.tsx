@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Bot, ChevronRight, LayoutTemplate, Upload } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight, LayoutTemplate, PencilLine, Plus, Upload } from "lucide-react";
 import { navigate } from "@/lib/nav";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
@@ -35,10 +35,12 @@ interface Violation {
 export function AgentsSection({ can }: { can: Can }) {
   const [open, setOpen] = useState<string | null>(null);
   const [upload, setUpload] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | "active" | "stopped">("");
   const [p, setP] = useState(1);
   const list = useList<AgentRow>("/admin/agents", { q, status, page: p, limit: 25 });
+  if (creating) return <CreateView onBack={() => setCreating(false)} />;
   if (upload) return <UploadView onBack={() => (setUpload(false), void list.reload())} onOpen={(id) => (setUpload(false), setOpen(id), void list.reload())} />;
   const agent = list.page?.data.find((a) => a.id === open);
   if (agent) return <AgentCard agent={agent} can={can} onBack={() => setOpen(null)} onChanged={list.reload} />;
@@ -52,8 +54,13 @@ export function AgentsSection({ can }: { can: Can }) {
           <Button variant="outline" onClick={() => navigate("/agents/_mock")} data-testid="builder-mock-open">
             <LayoutTemplate className="h-4 w-4" /> Макет конструктора
           </Button>
+          {can("admin:agents:edit") ? (
+            <Button onClick={() => setCreating(true)} data-testid="agent-create-open">
+              <Plus className="h-4 w-4" /> Создать агента
+            </Button>
+          ) : null}
           {can("admin:agents:upload") ? (
-            <Button onClick={() => setUpload(true)} data-testid="agent-upload-open">
+            <Button variant="outline" onClick={() => setUpload(true)} data-testid="agent-upload-open">
               <Upload className="h-4 w-4" /> Загрузить версию
             </Button>
           ) : null}
@@ -142,6 +149,9 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
           {agent.currentVersion ? `опубликована v${agent.currentVersion}` : "не опубликован"}
         </span>
         <div className="flex-1" />
+        <Button variant="outline" onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/edit`)} data-testid="agent-edit">
+          <PencilLine className="h-4 w-4" /> {can("admin:agents:edit") ? "Редактировать" : "Открыть в конструкторе"}
+        </Button>
         {can("admin:agents:stop") && agent.status === "active" ? (
           <Button variant="destructive" onClick={() => setConfirm(true)} data-testid="agent-stop">
             Остановить
@@ -265,8 +275,16 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
           </ul>
         </Card>
       ) : null}
-      {errors && errors.length === 0 ? <Notice tone="ok" testId="spec-valid">Спецификация корректна.</Notice> : null}
-      {msg ? <Notice tone={msg.tone} testId="upload-msg">{msg.text}</Notice> : null}
+      {errors && errors.length === 0 ? (
+        <Notice tone="ok" testId="spec-valid">
+          Спецификация корректна.
+        </Notice>
+      ) : null}
+      {msg ? (
+        <Notice tone={msg.tone} testId="upload-msg">
+          {msg.text}
+        </Notice>
+      ) : null}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => void check()} disabled={!text.trim()} data-testid="spec-check">
           Проверить
@@ -275,6 +293,68 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
           Загрузить
         </Button>
       </div>
+    </Page>
+  );
+}
+
+/** Новый агент: название и идентификатор (предложен из названия); дальше — экран конструктора. */
+function CreateView({ onBack }: { onBack: () => void }) {
+  const [title, setTitle] = useState("");
+  const [id, setId] = useState("");
+  const [suggested, setSuggested] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const suggest = async (t: string) => {
+    setTitle(t);
+    if (!t.trim()) return setSuggested("");
+    try {
+      const r = await api<{ id: string }>(`/admin/agents/builder/suggest-id?title=${encodeURIComponent(t)}`);
+      setSuggested(r.id);
+    } catch {
+      /* подсказка не обязательна */
+    }
+  };
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ agent: { id: string } }>("/admin/agents", { method: "POST", body: { title: title.trim(), id: (id || suggested).trim() || undefined } });
+      navigate(`/agents/${encodeURIComponent(r.agent.id)}/edit`);
+    } catch (e) {
+      setError(e instanceof ApiError ? (e.code === "agent_exists" ? "Агент с таким идентификатором уже есть" : e.message) : "Не удалось создать агента");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Page
+      testId="agent-create"
+      title="Новый агент"
+      lead="Название видят сотрудники. Идентификатор нужен агентам и журналам и после создания не меняется."
+      actions={
+        <Button variant="ghost" onClick={onBack} data-testid="back">
+          <ArrowLeft className="h-4 w-4" /> К списку
+        </Button>
+      }
+    >
+      <Card>
+        <div className="grid gap-6 sm:grid-cols-2">
+          <Field label="Название" value={title} onChange={(v) => void suggest(v)} testId="create-title" autoFocus />
+          <Field label="Идентификатор" value={id} onChange={(v) => setId(v.toLowerCase())} testId="create-id" hint={suggested && !id ? `Будет ${suggested}` : "Латиница, цифры, «-», «.», «_»"} />
+        </div>
+        {error ? (
+          <div className="mt-4">
+            <Notice tone="bad" testId="create-error">
+              {error}
+            </Notice>
+          </div>
+        ) : null}
+        <div className="mt-6">
+          <Button onClick={() => void create()} disabled={busy || !title.trim()} data-testid="create-submit">
+            Создать и открыть конструктор
+          </Button>
+        </div>
+      </Card>
     </Page>
   );
 }

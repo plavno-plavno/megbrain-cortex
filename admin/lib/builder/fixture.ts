@@ -8,7 +8,8 @@ import type { BuilderForm, Policy, Risk } from "./model";
 export interface CatalogTool {
   /** Полный ключ инструмента, как в форме. */
   key: string;
-  risk: Risk;
+  /** Класс риска; без класса инструмент виден, но не выбирается. */
+  risk: Risk | null;
   note?: string;
 }
 export interface CatalogGroup {
