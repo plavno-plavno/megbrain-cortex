@@ -10,7 +10,7 @@ import { DbIcon, ENGINE_LABEL } from "@/components/db-icon";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Notice, Pills } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useList } from "@/lib/use-list";
 import { ConnectionCard, CreateConnection } from "./tools";
 import type { RoleRow } from "./roles";
@@ -98,6 +98,7 @@ export function DatabasesSection({ can }: { can: Can }) {
   const [bulkMode, setBulkMode] = useState<Mode>("read");
   const [confirm, setConfirm] = useState(false);
   const [openDb, setOpenDb] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Db | null>(null);
   const [creating, setCreating] = useState(false);
   const roleRows = useList<RoleRow>("/admin/roles", { limit: 200 });
   const d = o.data;
@@ -146,31 +147,49 @@ export function DatabasesSection({ can }: { can: Can }) {
       {d.databases.length === 0 ? (
         <Notice testId="databases-empty">Баз пока нет. Добавьте подключение вида «база данных» в разделе «MCP подключения».</Notice>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="databases-list">
-          {d.databases.map((db) => (
-            <button
-              type="button"
+        <div className="overflow-hidden rounded-2xl border border-border bg-card" data-testid="databases-list">
+          {d.databases.map((db, i) => (
+            <div
               key={db.id}
+              role="button"
+              tabIndex={0}
               onClick={() => setOpenDb(db.id)}
-              className="flex items-start gap-4 rounded-2xl border border-border bg-card px-5 py-5 text-left transition-colors duration-500 hover:border-white/30"
-              data-testid="database-card"
+              onKeyDown={(e) => e.key === "Enter" && setOpenDb(db.id)}
+              className={cn("group flex cursor-pointer items-center gap-4 px-5 py-4 transition-colors duration-500 hover:bg-white/[0.03]", i < d.databases.length - 1 && "border-b border-border")}
+              data-testid="database-row"
               data-db={db.id}
             >
-              <DbIcon engine={db.engine} className="h-12 w-12" />
+              <DbIcon engine={db.engine} className="h-10 w-10" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <p className="truncate text-[15px] font-medium">{db.title}</p>
                   {db.status === "closed" ? <Badge tone="bad">закрыта</Badge> : null}
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {ENGINE_LABEL[db.engine] ?? db.engine} · mcp:{db.id}
-                </p>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {db.tools.length} инстр. · {db.readTools} на чтение
-                  {db.unclassified ? <span className="text-amber-300"> · {db.unclassified} без класса риска</span> : null}
+                <p className="truncate text-xs text-muted-foreground">
+                  {ENGINE_LABEL[db.engine] ?? db.engine} · mcp:{db.id} · {db.url}
                 </p>
               </div>
-            </button>
+              <p className="hidden text-xs text-muted-foreground sm:block">
+                {db.tools.length} инстр. · {db.readTools} на чтение
+                {db.unclassified ? <span className="text-amber-300"> · {db.unclassified} без класса</span> : null}
+              </p>
+              {can("admin:connections:delete") ? (
+                <button
+                  type="button"
+                  title="Удалить подключение"
+                  aria-label={`Удалить ${db.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRemoving(db);
+                  }}
+                  className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground opacity-60 transition-[opacity,color,background-color] duration-500 hover:bg-red-500/10 hover:text-red-300 group-hover:opacity-100"
+                  data-testid="database-delete"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              ) : null}
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </div>
           ))}
         </div>
       )}
@@ -237,6 +256,25 @@ export function DatabasesSection({ can }: { can: Can }) {
             </div>
           </div>
         </Card>
+      ) : null}
+
+      {removing ? (
+        <Confirm
+          title="Удалить подключение к базе?"
+          object={`${removing.title} (mcp:${removing.id}, ${ENGINE_LABEL[removing.engine] ?? removing.engine})`}
+          consequences="Подключение, его инструменты и права всех ролей на них будут удалены; идущие запуски потеряют инструменты базы. Сама база и секрет в vault не затрагиваются. Подключение, которое использует опубликованный агент, удалить нельзя."
+          action="Удалить"
+          onClose={() => setRemoving(null)}
+          onConfirm={async (reason) => {
+            const r = await api<{ revokedGrants: number }>(`/connections/${encodeURIComponent(removing.id)}`, { method: "DELETE", body: { reason } }).catch((e: unknown) => {
+              if (e instanceof ApiError && e.code === "connection_in_use")
+                throw new ApiError(e.status, e.code, `Базу использует опубликованный агент (${e.message.replace(/^.*?:\s*/, "")}). Сначала уберите её из спеки агента или закройте подключение.`);
+              throw e;
+            });
+            await o.reload();
+            setMsg({ tone: "ok", text: `Подключение ${removing.title} удалено; снято прав ролей: ${r.revokedGrants}.` });
+          }}
+        />
       ) : null}
 
       {confirm ? (

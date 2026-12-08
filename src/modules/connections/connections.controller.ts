@@ -1,4 +1,5 @@
 import {
+  Delete,
   BadRequestException,
   Body,
   Controller,
@@ -93,6 +94,24 @@ export class ConnectionsAdminController {
   })
   refresh(@Param('id') id: string, @Request() req: { user: User }) {
     return this.connections.refreshTools(id, userRef(req.user.id));
+  }
+
+  @Delete(':id')
+  @Permission({
+    name: 'admin:connections:delete',
+    description: 'Delete MCP connections and database connections',
+    resource: 'admin',
+  })
+  remove(
+    @Param('id') id: string,
+    @Body() body: { reason?: unknown },
+    @Request() req: { user: User },
+  ) {
+    const reason =
+      typeof body?.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 500)
+        : null;
+    return this.connections.remove(id, userRef(req.user.id), reason);
   }
 
   @Put(':id/tools/:tool/risk-class')

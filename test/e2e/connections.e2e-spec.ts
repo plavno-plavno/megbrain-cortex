@@ -317,4 +317,91 @@ describe('группа 5: реестр подключений', () => {
       expect(user.status).toBe(401);
     });
   });
+
+  describe('удаление подключения (раздел «Базы данных»)', () => {
+    it('удаляет запись, инструменты и права ролей; в журнале — причина; повтор — 404', async () => {
+      const cid = id();
+      expect(
+        (
+          await create({
+            ...erp(cid),
+            kind: 'database',
+            engine: 'postgres',
+          })
+        ).status,
+      ).toBe(201);
+      const ds = t.app.get(DataSource);
+      const role = await ds
+        .getRepository(RoleEntity)
+        .save({ name: unique('r'), description: 'r' });
+      await ds.query(
+        `INSERT INTO authz_grant ("roleId", permission) VALUES ($1, $2), ($1, $3)`,
+        [role.id, `connection:use:${cid}:stock.get`, 'agent:run:harness'],
+      );
+      const r = await request(t.url)
+        .delete(`/api/v1/connections/${cid}`)
+        .auth(admin, bearer)
+        .send({ reason: 'база выведена из эксплуатации' });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ deleted: true, revokedGrants: 1 });
+      const left = await ds.query(
+        `SELECT permission FROM authz_grant WHERE "roleId" = $1`,
+        [role.id],
+      );
+      expect(left).toEqual([{ permission: 'agent:run:harness' }]);
+      const audit = await ds.getRepository(AuditRecord).findOneByOrFail({
+        action: 'connection.deleted',
+        subjectId: `mcp:${cid}`,
+      });
+      expect(audit.reason).toBe('база выведена из эксплуатации');
+      const again = await request(t.url)
+        .delete(`/api/v1/connections/${cid}`)
+        .auth(admin, bearer)
+        .send({});
+      expect(again.status).toBe(404);
+    });
+
+    it('подключение опубликованного агента не удаляется (409 connection_in_use)', async () => {
+      const cid = id();
+      await create(erp(cid));
+      const ds = t.app.get(DataSource);
+      const agentId = unique('a')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '');
+      await ds.query(
+        `INSERT INTO agent (id, title, description, status, "currentVersion", "ownerId") VALUES ($1, $1, '', 'active', 1, (SELECT min(id) FROM "user"))`,
+        [agentId],
+      );
+      await ds.query(
+        `INSERT INTO agent_version ("agentId", version, spec, "uploadedBy") VALUES ($1, 1, $2, 'technical:ci')`,
+        [
+          agentId,
+          JSON.stringify({
+            tools: [{ ref: `mcp:${cid}`, allow: ['stock.get'] }],
+          }),
+        ],
+      );
+      const r = await request(t.url)
+        .delete(`/api/v1/connections/${cid}`)
+        .auth(admin, bearer)
+        .send({});
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('connection_in_use');
+      expect(
+        await ds.query(`SELECT 1 FROM connection WHERE id = $1`, [cid]),
+      ).toHaveLength(1);
+    });
+
+    it('без права admin:connections:delete — 403', async () => {
+      const cid = id();
+      await create(erp(cid));
+      const u = await createUser(t, {});
+      const { token } = await login(t, u.email, u.password);
+      const r = await request(t.url)
+        .delete(`/api/v1/connections/${cid}`)
+        .auth(token, bearer)
+        .send({});
+      expect(r.status).toBe(403);
+    });
+  });
 });

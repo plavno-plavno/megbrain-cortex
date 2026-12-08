@@ -13,6 +13,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { RiskClass, type ConnectionInfo } from '@megabrain/contracts/cortex';
 import { AuditService } from '@modules/audit/audit.service';
 import { hasGrant } from '@modules/authz/permission';
+import { OutboxService } from '@modules/outbox/outbox.service';
 import { VaultKv } from '@modules/mailbox/vault-kv';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import {
@@ -74,7 +75,65 @@ export class ConnectionsService {
     private readonly audit: AuditService,
     private readonly policy: PolicyVersionService,
     private readonly vault: VaultKv,
+    private readonly outbox: OutboxService,
   ) {}
+
+  /**
+   * Удаление подключения: запись, инструменты и права ролей на них. Секрет в vault не трогается.
+   * Нельзя удалить подключение, которое использует опубликованная версия агента: агент сломался бы.
+   * Идущие запуски получают `connection.closed` и теряют инструменты при пересчёте прав.
+   */
+  async remove(id: string, actor: string, reason: string | null) {
+    return this.ds.transaction(async (m) => {
+      const c = await m.getRepository(Connection).findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!c)
+        throw new NotFoundException({
+          code: 'not_found',
+          message: `connection ${id} not found`,
+        });
+      const users: { id: string }[] = await m.query(
+        `SELECT a.id FROM agent a JOIN agent_version v ON v."agentId" = a.id AND v.version = a."currentVersion"
+          WHERE position($1 in v.spec) > 0 ORDER BY a.id`,
+        [`"mcp:${id}"`],
+      );
+      if (users.length)
+        throw new ConflictException({
+          code: 'connection_in_use',
+          message: `used by published agents: ${users.map((u) => u.id).join(', ')}`,
+          agents: users.map((u) => u.id),
+        });
+      const grants: { n: number }[] = await m.query(
+        `WITH d AS (DELETE FROM authz_grant WHERE permission LIKE $1 RETURNING 1) SELECT count(*)::int AS n FROM d`,
+        [`connection:use:${id}:%`],
+      );
+      await m.getRepository(ConnectionTool).delete({ connection: { id } });
+      await m.getRepository(Connection).delete({ id });
+      const pv = await this.policy.bump(m);
+      await this.outbox.enqueue(m, {
+        type: 'connection.closed',
+        pv,
+        connectionId: `mcp:${id}`,
+      });
+      await this.audit.record(m, {
+        actor,
+        action: 'connection.deleted',
+        subjectType: 'connection',
+        subjectId: `mcp:${id}`,
+        reason,
+        details: {
+          title: c.title,
+          url: c.url,
+          kind: c.kind,
+          engine: c.engine,
+          revokedGrants: grants[0]?.n ?? 0,
+        },
+      });
+      return { id, deleted: true, revokedGrants: grants[0]?.n ?? 0 };
+    });
+  }
 
   async create(c: CreateConnection, actor: string): Promise<Connection> {
     const secretRef =
