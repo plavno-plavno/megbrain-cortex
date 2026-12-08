@@ -313,6 +313,10 @@ describe('настройки системы: подключения к LLM', () 
     );
     expect(providers).toContain(open);
     expect(providers).not.toContain(closed);
+    // Подключения deepseek в настройках нет — его модели остаются (запасной DeepSeek runtime).
+    expect(r.body.models).toContainEqual(
+      expect.objectContaining({ provider: 'deepseek', id: 'deepseek-chat' }),
+    );
     expect(r.body.models).toContainEqual(
       expect.objectContaining({
         provider: open,

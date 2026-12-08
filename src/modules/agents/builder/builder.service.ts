@@ -917,12 +917,17 @@ export class BuilderService {
     });
   }
 
-  /** Модели для конструктора: из подключений LLM в настройках системы; пока их нет — DeepSeek по умолчанию. */
+  /**
+   * Модели для конструктора: из открытых подключений LLM в настройках системы. Пока подключения `deepseek`
+   * в настройках нет, его модели тоже предлагаются: runtime обслуживает их запасным DeepSeek из env воркера.
+   */
   private async builderModels() {
     const fromSettings = await this.llm.models();
-    return fromSettings.length
-      ? fromSettings
+    const hasDeepseek = fromSettings.some((m) => m.provider === 'deepseek');
+    const fallback = hasDeepseek
+      ? []
       : BUILDER_MODELS.map((x) => ({ ...x, isDefault: false }));
+    return [...fromSettings, ...fallback];
   }
 
   /** Сводка агента для экрана конструктора: источник версий, действующая версия, список версий. */
