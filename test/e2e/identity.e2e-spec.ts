@@ -187,6 +187,39 @@ describe('группа 3: вход через OIDC, роли, обновлени
     expect(policy).not.toContain('*');
   });
 
+  it('после входа в приложение — страница «Вход выполнен» с кнопкой возврата по своей схеме, а не только переадресация', async () => {
+    const { challenge } = pkce();
+    const first = await fetch(
+      authorizeUrl(t, { challenge, state: 'st-1', local: true }),
+    );
+    const id = /name="request" value="([^"]+)"/.exec(await first.text())?.[1];
+    const post = await fetch(`${t.url}/oauth/login`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        request: id as string,
+        email: OPERATOR.email(),
+        password: OPERATOR.password(),
+      }).toString(),
+    });
+    expect(post.status).toBe(200);
+    expect(post.headers.get('location')).toBeNull();
+    expect(post.headers.get('content-security-policy')).toContain(
+      "form-action 'self' megabrain://auth/callback",
+    );
+    const html = await post.text();
+    expect(html).toContain('Вход выполнен');
+    expect(html).toContain(
+      'method="get" action="megabrain://auth/callback" data-testid="return-to-app"',
+    );
+    expect(html).toContain('<input type="hidden" name="state" value="st-1">');
+    expect(html).toMatch(/<input type="hidden" name="code" value="[^"]+">/);
+    expect(html).toMatch(
+      /<meta http-equiv="refresh" content="0;url=megabrain:\/\/auth\/callback\?code=[^"]+&amp;state=st-1">/,
+    );
+  });
+
   it('язык формы входа: ui_locales, затем Accept-Language, иначе русский; RTL для арабского', async () => {
     const { challenge } = pkce();
     const url = authorizeUrl(t, { challenge, state: 's', local: true });

@@ -74,6 +74,44 @@ function loginForm(id: string, lang: string, error?: string, byLogin = false) {
   );
 }
 
+/**
+ * Возврат в приложение после входа. Адрес http(s) — обычная переадресация. Адрес своей схемы
+ * (`megabrain://auth/callback`) — страница «Вход выполнен»: Chrome не всегда открывает приложение по
+ * переадресации после отправки формы и молча остаётся на странице, а нажатие кнопки — действие
+ * пользователя, его браузер выполняет всегда. Автоматическая попытка остаётся (meta refresh).
+ */
+export function returnToApp(
+  reply: FastifyReply,
+  url: string,
+  status: 302 | 303,
+  lang: string,
+) {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return reply.redirect(url, status);
+  }
+  if (u.protocol === 'http:' || u.protocol === 'https:')
+    return reply.redirect(url, status);
+  const t = pageT(lang);
+  const action = `${u.protocol}//${u.host}${u.pathname}`;
+  const inputs = [...u.searchParams]
+    .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`)
+    .join('');
+  return page(
+    reply,
+    200,
+    `<meta http-equiv="refresh" content="0;url=${esc(url)}">` +
+      `<p class="r" style="--d:1.2s">${esc(t('Вход выполнен'))}</p>` +
+      `<p class="r" style="--d:1.25s">${esc(t('Если приложение не открылось само, нажмите кнопку.'))}</p>` +
+      `<form class="r" style="--d:1.3s" method="get" action="${esc(action)}" data-testid="return-to-app">${inputs}` +
+      `<button type="submit">${esc(t('Открыть megabrain'))}</button></form>`,
+    [action],
+    lang,
+  );
+}
+
 /** Ошибка запроса входа: известный текст — переводом, техническая причина — подробностью. */
 function requestError(e: Error, lang: string) {
   const t = pageT(lang);
@@ -179,7 +217,12 @@ export class OAuthController {
     @Headers('accept-language') acceptLanguage?: string,
   ) {
     try {
-      return reply.redirect(await this.sso.callback(q), 302);
+      return returnToApp(
+        reply,
+        await this.sso.callback(q),
+        302,
+        pickLanguage(undefined, acceptLanguage),
+      );
     } catch (e) {
       const lang = pickLanguage(undefined, acceptLanguage);
       if (e instanceof AuthorizeRequestError)
@@ -205,7 +248,7 @@ export class OAuthController {
         b.email ?? '',
         b.password ?? '',
       );
-      if (url) return reply.redirect(url, 303);
+      if (url) return returnToApp(reply, url, 303, lang);
       return page(
         reply,
         401,

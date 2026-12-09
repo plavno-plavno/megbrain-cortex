@@ -30,13 +30,27 @@ export function authorizeUrl(
   return `${t.url}/oauth/authorize?${q}`;
 }
 
+/**
+ * Адрес, на который ответ отправляет браузер: заголовок `location` или, для возврата в приложение
+ * по своей схеме, адрес страницы «Вход выполнен» (meta refresh).
+ */
+export async function nextUrl(res: Response): Promise<string | null> {
+  const loc = res.headers.get('location');
+  if (loc) return loc;
+  if (res.status !== 200) return null;
+  const m = /<meta http-equiv="refresh" content="0;url=([^"]+)">/.exec(
+    await res.clone().text(),
+  );
+  return m ? (m[1] as string).replace(/&amp;/g, '&') : null;
+}
+
 /** Пройти переадресации до адреса клиента `megabrain://…`; вернуть его параметры. */
 export async function followToClient(start: string): Promise<URLSearchParams> {
   let url = start;
   for (let i = 0; i < 10; i++) {
     if (url.startsWith(DESKTOP.redirectUri)) return new URL(url).searchParams;
     const res = await fetch(url, { redirect: 'manual' });
-    const loc = res.headers.get('location');
+    const loc = await nextUrl(res);
     if (!loc)
       throw new Error(
         `no redirect from ${url}: ${res.status} ${await res.text()}`,
@@ -98,7 +112,7 @@ export async function localFormLogin(
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ request: id, email, password }).toString(),
   });
-  const loc = post.headers.get('location');
+  const loc = await nextUrl(post);
   if (!loc) return { status: post.status, tokens: null };
   const code = new URL(loc).searchParams.get('code') as string;
   const tok = await tokenRequest(t, {

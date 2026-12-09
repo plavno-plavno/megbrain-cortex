@@ -530,7 +530,8 @@ describe('синхронизация с Active Directory', () => {
       const binds = await ad.userBinds();
       for (const login of ['sidorov', 'SIDOROV@corp.local']) {
         const r = await localFormLogin(t, login, 'pw-sidorov');
-        expect(r.status).toBe(303);
+        // Возврат в приложение — страница «Вход выполнен» (200), код в ней.
+        expect(r.status).toBe(200);
         expect(r.tokens?.status).toBe(200);
       }
       expect(await ad.userBinds()).toBe(binds + 2);
