@@ -578,6 +578,57 @@ describe('группа 7: права запуска и токен полномо
     });
   });
 
+  describe('run-version-rollback: откат идущего запуска', () => {
+    it('Откат на версию 7 — токен действующей прежней версии; Прежняя версия, которая не действующая — отказ; та же версия — отказ', async () => {
+      const a = await agent({
+        tools: [{ ref: `mcp:${conn}`, allow: ['stock.get'] }],
+      });
+      const u = await runner(a.id, ['stock.get']);
+      await a.svc.upload(
+        {
+          spec: a.spec({
+            tools: [{ ref: `mcp:${conn}`, allow: ['stock.get'] }],
+            limits: { maxSteps: 70, maxTokens: 1_000_000, timeout: '1h' },
+          }),
+        },
+        authorId,
+        'test',
+      );
+      await a.svc.publish(a.id, 2, authorId);
+      const runId = slug('run');
+      const { token } = (
+        await authorize({ runId, userId: u.ref, agentId: a.id, version: 2 })
+      ).body;
+
+      // Действующая — 2: прежняя 1 не действующая, та же 2 — отказ.
+      const old = await post(t, `/runs/${runId}/upgrade`, {
+        token,
+        version: 1,
+      });
+      expect([old.status, old.body.code]).toEqual([400, 'invalid_request']);
+      const same = await post(t, `/runs/${runId}/upgrade`, {
+        token,
+        version: 2,
+      });
+      expect([same.status, same.body.code]).toEqual([400, 'invalid_request']);
+
+      // Откат: включена версия 1 — запуск на 2 получает полномочия версии 1 по её спеке.
+      await a.svc.publish(a.id, 1, authorId);
+      const back = await post(t, `/runs/${runId}/upgrade`, {
+        token,
+        version: 1,
+      });
+      expect(back.status).toBe(200);
+      const c = await claims(back.body.token);
+      expect(c.agent.version).toBe(1);
+      expect(c.limits.maxSteps).not.toBe(70);
+      const renew = await post(t, `/runs/${runId}/renew`, {
+        token: back.body.token,
+      });
+      expect((await claims(renew.body.token)).agent.version).toBe(1);
+    });
+  });
+
   it('7.6c 25 общих примеров сочетания политик', () => {
     expect(APPROVAL_COMBINATION_EXAMPLES).toHaveLength(25);
     for (const e of APPROVAL_COMBINATION_EXAMPLES)

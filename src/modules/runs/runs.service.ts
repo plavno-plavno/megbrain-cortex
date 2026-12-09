@@ -364,11 +364,17 @@ export class RunsService {
       const run = await m.getRepository(RunGrant).findOneBy({ runId });
       if (!run) throw new InternalError(404, 'not_found', 'run not found');
       const agent = await this.admit(m, run.userId, run.agentId);
-      if (version <= claims.agent.version)
+      // Другая версия: более новая опубликованная или действующая, включённая откатом (change run-version-rollback).
+      const rollback =
+        version < claims.agent.version && version === agent.currentVersion;
+      if (
+        version === claims.agent.version ||
+        (version < claims.agent.version && !rollback)
+      )
         throw new InternalError(
           400,
           'invalid_request',
-          'version must be newer than the run version',
+          'version must be newer than the run version or the current version of the agent',
         );
       await this.published(m, agent, version);
       const grant = await this.compute(m, {
