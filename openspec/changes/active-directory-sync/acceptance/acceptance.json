@@ -1,0 +1,140 @@
+[
+  {
+    "step": "runs",
+    "runs": [
+      "#3 user:1 partial 2026-12-09T09:21:47.736Z",
+      "#2 user:1 partial 2026-12-09T09:21:00.342Z",
+      "#1 schedule partial 2026-12-09T09:19:28.211Z"
+    ]
+  },
+  {
+    "step": "first-sync",
+    "status": "partial",
+    "counts": {
+      "found": 12,
+      "moved": 0,
+      "linked": 0,
+      "created": 11,
+      "enabled": 0,
+      "updated": 0,
+      "disabled": 0,
+      "withoutDepartment": 1,
+      "departmentsCreated": 6,
+      "departmentsUpdated": 0,
+      "departmentsArchived": 0,
+      "departmentsRestored": 0
+    },
+    "errors": [
+      "no_email CN=Без Почты,OU=ИТ,OU=Москва,DC=corp,DC=local"
+    ],
+    "tree": [
+      "Бухгалтерия#7(parent null) users 3",
+      "ИТ#11(parent 8) users 2",
+      "Казань#6(parent null) users 2",
+      "Москва#8(parent null) users 5",
+      "Продажи#9(parent 6) users 2",
+      "Продажи#10(parent 8) users 3"
+    ]
+  },
+  {
+    "step": "department-role-agent",
+    "roleAccess": 200,
+    "salesDepartment": 10,
+    "ivanovLogin": 303,
+    "volkovaLogin": 303,
+    "ivanovRoles": [
+      "ad-sales-mxfx5mhe",
+      "employee"
+    ],
+    "ivanovAgents": {
+      "agents": [
+        {
+          "id": "harness",
+          "title": "harness",
+          "description": "",
+          "version": 1
+        },
+        {
+          "id": "mcp-demo-mxf7o9ou",
+          "title": "Демо из Claude",
+          "description": "Агент, собранный из Claude через MCP",
+          "version": 1
+        }
+      ]
+    },
+    "volkovaAgents": {
+      "agents": [
+        {
+          "id": "harness",
+          "title": "harness",
+          "description": "",
+          "version": 1
+        }
+      ]
+    }
+  },
+  {
+    "step": "dismissal",
+    "sessionBefore": 200,
+    "run": {
+      "status": "partial",
+      "counts": {
+        "found": 12,
+        "moved": 0,
+        "linked": 0,
+        "created": 0,
+        "enabled": 0,
+        "updated": 0,
+        "disabled": 1,
+        "withoutDepartment": 1,
+        "departmentsCreated": 0,
+        "departmentsUpdated": 0,
+        "departmentsArchived": 0,
+        "departmentsRestored": 0
+      }
+    },
+    "sessionAfter": 401,
+    "relogin": 401,
+    "userStatus": "disabled",
+    "audit": [
+      "user.disable by directory:ad",
+      "user.created_from_directory by directory:ad"
+    ]
+  },
+  {
+    "step": "reorganization",
+    "run": {
+      "status": "partial",
+      "counts": {
+        "found": 12,
+        "moved": 1,
+        "linked": 0,
+        "created": 0,
+        "enabled": 0,
+        "updated": 2,
+        "disabled": 0,
+        "withoutDepartment": 1,
+        "departmentsCreated": 0,
+        "departmentsUpdated": 1,
+        "departmentsArchived": 0,
+        "departmentsRestored": 0
+      }
+    },
+    "kazanBefore": "Казань#6",
+    "kazanAfter": [
+      "Казань-Центр#6"
+    ],
+    "kuznetsov": {
+      "idBefore": 43,
+      "idAfter": 43,
+      "departmentBefore": {
+        "id": 9,
+        "name": "Продажи"
+      },
+      "departmentAfter": {
+        "id": 11,
+        "name": "ИТ"
+      }
+    }
+  }
+]

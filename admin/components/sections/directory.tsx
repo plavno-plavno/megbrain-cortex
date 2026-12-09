@@ -14,7 +14,8 @@ import { useT, type T } from "@/lib/i18n";
 type RunStatus = "running" | "ok" | "partial" | "aborted" | "failed";
 interface Run {
   id: number;
-  trigger: "manual" | "schedule";
+  /** `schedule` или актор ручного запуска (`user:{id}`). */
+  trigger: string;
   status: RunStatus;
   reason: string | null;
   confirmed: boolean;
