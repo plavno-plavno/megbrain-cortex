@@ -210,6 +210,13 @@ describe('синхронизация с Active Directory', () => {
       expect((await userByEmail('admin@corp.local')).department).toBeNull();
     });
 
+    it('Вход по e-mail и паролю для сотрудника из AD без локального пароля — отказ 422, не 500', async () => {
+      const r = await request(t.url)
+        .post('/api/v1/auth/email/login')
+        .send({ email: 'ivanov@corp.local', password: 'anything-1' });
+      expect(r.status).toBe(422);
+    });
+
     it('Отчёт после запуска; повторный запуск без изменений — ноль изменений', async () => {
       const run = await sync();
       expect(run.status).toBe('ok');

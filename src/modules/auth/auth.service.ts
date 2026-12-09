@@ -82,10 +82,10 @@ export class AuthService {
       );
     }
 
-    const isValidPassword = await bcrypt.compare(
-      loginDto.password,
-      user.password,
-    );
+    // У пользователей каталога (AD) нет локального пароля: они входят через форму входа паролем каталога.
+    const isValidPassword =
+      typeof user.password === 'string' &&
+      (await bcrypt.compare(loginDto.password, user.password));
     if (!isValidPassword) {
       throw new HttpException(
         {
