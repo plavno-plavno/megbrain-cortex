@@ -904,5 +904,14 @@
   "шведский": "sueco",
   "← К агентам": "← A los agentes",
   "≈ {n} токенов": "≈ {n} tokens",
-  "Проверяющий отклонил черновик: {reason}": "El revisor rechazó el borrador: {reason}"
+  "Проверяющий отклонил черновик: {reason}": "El revisor rechazó el borrador: {reason}",
+  "Агент недоступен: остановлен или не опубликован": "Agente no disponible: detenido o no publicado",
+  "Возможности": "Capacidades",
+  "Все агенты": "Todos los agentes",
+  "Других опубликованных агентов пока нет.": "Aún no hay otros agentes publicados.",
+  "Запускает агента": "Ejecuta el agente",
+  "Запускает ещё агентов: {agents}": "También ejecuta agentes: {agents}",
+  "Следит за страницами по просьбе сотрудника; каждое наблюдение сотрудник подтверждает.": "Vigila páginas a petición del empleado; el empleado confirma cada vigilancia.",
+  "Создаёт наблюдения": "Crea vigilancias",
+  "кого этот агент запускает по просьбе сотрудника": "a qué agentes ejecuta este agente a petición del empleado"
 }

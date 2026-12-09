@@ -434,6 +434,68 @@ describe('agent-builder: конструктор агентов', () => {
     });
   });
 
+  describe('группа «Агенты» и наблюдения', () => {
+    it('Главный агент запускает агента отчёта; Запуск себя или неизвестного агента — ошибка раздела «Инструменты»', async () => {
+      const other = await draftWith();
+      await publish(other.id, author).expect(200);
+      const cat = await api('get', '/builder/catalog', author);
+      expect(cat.body.agents).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: other.id })]),
+      );
+
+      const { id } = await draftWith();
+      await publish(id, author).expect(200);
+      await api('post', `/${id}/draft`, author).expect(200);
+      const caps = (canRunAgents: string[], canCreateWatch = false) =>
+        save(id, author, (d) => ({
+          ...d,
+          spec: { ...d.spec, capabilities: { canCreateWatch, canRunAgents } },
+        }));
+      await caps([id, 'no-such-agent']);
+      const bad = await api('post', `/${id}/draft/validate`, author);
+      expect(bad.body.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            section: 'tools',
+            path: 'capabilities.canRunAgents',
+            message: 'an agent cannot run itself',
+          }),
+          expect.objectContaining({
+            section: 'tools',
+            message: 'unknown agent no-such-agent',
+          }),
+        ]),
+      );
+
+      await caps([other.id], true);
+      expect(
+        (await api('post', `/${id}/draft/validate`, author)).body.valid,
+      ).toBe(true);
+      const r = await api('get', `/${id}/draft/diff`, author);
+      expect(r.body.risks).toEqual([
+        expect.objectContaining({
+          code: 'capability_added',
+          path: 'capabilities.canCreateWatch',
+        }),
+        expect.objectContaining({
+          code: 'capability_added',
+          path: 'capabilities.canRunAgents',
+          to: [other.id],
+        }),
+      ]);
+      // Автор не публикует сам: версия уходит на проверку; после публикации спека несёт возможности.
+      expect((await publish(id, author)).body.state).toBe('review');
+      expect((await publish(id, reviewer)).body.state).toBe('published');
+      const spec = JSON.parse(
+        (await internal(`/agents/${id}/versions/2`)).text,
+      ) as { spec: { capabilities: unknown } };
+      expect(spec.spec.capabilities).toEqual({
+        canCreateWatch: true,
+        canRunAgents: [other.id],
+      });
+    });
+  });
+
   describe('отличия и спека', () => {
     it('Первая версия: всё новое, инструмент записи — в «Стало опаснее»', async () => {
       const { id } = await draftWith(['stock.get', 'po.create']);

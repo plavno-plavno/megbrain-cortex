@@ -904,5 +904,14 @@
   "шведский": "Swedish",
   "← К агентам": "← To agents",
   "≈ {n} токенов": "≈ {n} tokens",
-  "Проверяющий отклонил черновик: {reason}": "The reviewer rejected the draft: {reason}"
+  "Проверяющий отклонил черновик: {reason}": "The reviewer rejected the draft: {reason}",
+  "Агент недоступен: остановлен или не опубликован": "Agent unavailable: stopped or not published",
+  "Возможности": "Capabilities",
+  "Все агенты": "All agents",
+  "Других опубликованных агентов пока нет.": "No other published agents yet.",
+  "Запускает агента": "Runs agent",
+  "Запускает ещё агентов: {agents}": "Also runs agents: {agents}",
+  "Следит за страницами по просьбе сотрудника; каждое наблюдение сотрудник подтверждает.": "Watches pages at the employee's request; the employee confirms each watch.",
+  "Создаёт наблюдения": "Creates watches",
+  "кого этот агент запускает по просьбе сотрудника": "whom this agent runs at the employee's request"
 }

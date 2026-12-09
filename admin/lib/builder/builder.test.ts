@@ -88,3 +88,21 @@ describe("отличия и «Стало опаснее»", () => {
     expect(sectionOf("skills.0.name")).toBe("instructions");
   });
 });
+
+describe("agent-builder: группа «Агенты» и наблюдения", () => {
+  const t = ((s: string, v?: Record<string, unknown>) => (v ? s.replace(/\{(\w+)\}/g, (_, k) => String(v[k])) : s)) as never;
+  it("Возможности сохраняются при правке — toSpec/fromSpec переносят наблюдения и запускаемых агентов", () => {
+    const form = { ...PAYMENTS_RECON.form, capabilities: { canCreateWatch: true, canRunAgents: ["sales-report"] } };
+    const spec = toSpec(form, { tenant: "acme", version: 3, createdBy: "user:1" });
+    expect(spec.capabilities).toEqual({ canCreateWatch: true, canRunAgents: ["sales-report"] });
+    const back = fromSpec(spec, { instructions: form.instructions, skills: {} }, { title: form.title, description: form.description, starters: form.starters, run: form.access.run });
+    expect(back.capabilities).toEqual(form.capabilities);
+  });
+  it("новые возможности — в «Стало опаснее», снятые — нет", () => {
+    const prev = PAYMENTS_RECON.form;
+    const next = { ...prev, capabilities: { canCreateWatch: true, canRunAgents: ["sales-report"] } };
+    const codes = dangers(prev, next, () => "read", t).filter((d) => d.code === "capability_added");
+    expect(codes.map((d) => d.text)).toEqual(["Создаёт наблюдения", "Запускает ещё агентов: sales-report"]);
+    expect(dangers(next, prev, () => "read", t).filter((d) => d.code === "capability_added")).toEqual([]);
+  });
+});

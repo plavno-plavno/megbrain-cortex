@@ -60,6 +60,7 @@ interface Catalog {
   groups: { ref: string; title: string; subtitle?: string; tools: { key: string; name: string; description?: string; riskClass: Risk | null }[] }[];
   models: { provider: string; id: string; label: string; hint: string }[];
   roles: { id: string; label: string }[];
+  agents: { id: string; title: string; description: string }[];
 }
 interface Diff {
   baseVersion: number | null;
@@ -254,7 +255,7 @@ function Editor({
     () => catalog.groups.map((g) => ({ ref: g.ref, title: g.ref === "registry" ? t("Встроенные") : g.title, subtitle: g.subtitle, tools: g.tools.map((x) => ({ key: x.key, risk: x.riskClass, note: x.description })) })),
     [catalog, t],
   );
-  const env: BuilderEnv = { catalog: groups, models: catalog.models, roles: catalog.roles, readOnly, idLocked: true };
+  const env: BuilderEnv = { catalog: groups, models: catalog.models, roles: catalog.roles, agents: catalog.agents ?? [], readOnly, idLocked: true };
   const riskOf = useCallback((k: string) => groups.flatMap((g) => g.tools).find((x) => x.key === k)?.risk ?? null, [groups]);
 
   const refreshChecks = useCallback(async () => {

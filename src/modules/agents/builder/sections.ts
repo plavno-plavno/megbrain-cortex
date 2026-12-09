@@ -15,6 +15,7 @@ export function sectionOf(path: string): BuilderSection {
   const head = path.split(/[.[]/)[0];
   switch (head) {
     case 'tools':
+    case 'capabilities':
       return 'tools';
     case 'limits':
       return 'limits';

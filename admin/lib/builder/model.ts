@@ -56,6 +56,8 @@ export const BuilderForm = z.object({
     maxTokens: z.number({ error: "Число" }).int().min(1, "Не меньше 1").max(100_000_000, "Не больше 100 000 000"),
     timeout: duration,
   }),
+  /** Возможности главного агента: наблюдения и запуск других агентов (концепт конструктора 5.5). */
+  capabilities: z.object({ canCreateWatch: z.boolean(), canRunAgents: z.array(name).max(100) }),
   /** Роли, которым разрешён запуск агента (концепт конструктора 5.8, «Кто запускает»). */
   access: z.object({ run: z.array(z.string().min(1)).max(100) }),
   starters: z.array(z.string().trim().min(1, "Пустой пример").max(200)).max(6, "Не больше шести примеров"),
@@ -112,7 +114,7 @@ export function toSpec(form: BuilderForm, at: { tenant: string; version: number;
     skills: form.skills.map((s) => ({ name: s.name, description: s.description, ref: refs.skill(s.name) })),
     tools,
     subagents: [],
-    capabilities: { canCreateWatch: false, canRunAgents: [] },
+    capabilities: { canCreateWatch: form.capabilities.canCreateWatch, canRunAgents: [...form.capabilities.canRunAgents] },
     limits: { ...form.limits },
   };
 }
@@ -133,6 +135,7 @@ export function fromSpec(spec: AgentSpecLike, texts: { instructions: string; ski
     skills: spec.skills.map((s) => ({ name: s.name, description: s.description, text: texts.skills[s.name] ?? "" })),
     model: { ...spec.model },
     tools,
+    capabilities: { canCreateWatch: spec.capabilities?.canCreateWatch ?? false, canRunAgents: [...(spec.capabilities?.canRunAgents ?? [])] },
     limits: { ...spec.limits },
     access: { run: [...meta.run] },
     starters: [...meta.starters],

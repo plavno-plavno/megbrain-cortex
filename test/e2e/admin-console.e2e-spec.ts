@@ -1023,6 +1023,53 @@ describe('группа 11: консоль администратора', () => {
       expect(JSON.stringify(d.texts)).toContain('/stock.get');
     });
 
+    it('Главный агент запускает агента отчёта: группа «Агенты» в разделе «Инструменты», выбор — в спеке и в «Стало опаснее»', async () => {
+      const { page } = await author();
+      const report = await createAgent(page, 'Сводка продаж');
+      await page.getByTestId('bs-tools').click();
+      await page
+        .getByTestId('tool-group')
+        .filter({ hasText: 'Склад' })
+        .getByTestId('tool-stock.get')
+        .click();
+      await page.getByTestId('bs-instructions').click();
+      await page
+        .locator('[data-testid="section-instructions"] .cm-content')
+        .first()
+        .click();
+      await page.keyboard.type('Сводка.');
+      await saved(page);
+      await page.getByTestId('publish-open').click();
+      await page.getByTestId('publish-dialog').locator('textarea').fill('v1');
+      await page.getByTestId('publish-ok').click();
+      await page
+        .getByTestId('draft-state')
+        .filter({ hasText: 'действует v1' })
+        .waitFor();
+
+      const main = await createAgent(page, 'Главный');
+      await page.getByTestId('bs-tools').click();
+      const agents = page.getByTestId('tool-group-agents');
+      await agents.waitFor();
+      // Себя в списке нет, опубликованный агент отчёта — есть.
+      expect(await agents.getByTestId(`agent-${main}`).count()).toBe(0);
+      await agents.getByTestId(`agent-${report}`).click();
+      await page.getByTestId('cap-watch-toggle').click();
+      await saved(page);
+      const [d] = await ds().query(
+        `SELECT spec FROM agent_draft WHERE "agentId" = $1`,
+        [main],
+      );
+      expect(d.spec.capabilities).toEqual({
+        canCreateWatch: true,
+        canRunAgents: [report],
+      });
+      await page.getByTestId('bt-diff').click();
+      await expect(page.getByTestId('diff').innerText()).resolves.toContain(
+        `Запускает ещё агентов: ${report}`,
+      );
+    });
+
     it('более опасная версия: автор отправляет на проверку, проверяющий отклоняет с причиной, затем одобряет', async () => {
       const { page } = await author();
       const id = await createAgent(page, 'Заказы поставщику');

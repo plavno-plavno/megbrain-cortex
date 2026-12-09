@@ -330,7 +330,93 @@ export function Tools() {
           </div>
         );
       })}
+      <Capabilities />
     </div>
+  );
+}
+
+/**
+ * Возможности главного агента (концепт конструктора 5.5): наблюдения и группа «Агенты» — кого он может запускать.
+ * Действуют, когда агент работает главным агентом сотрудника; список проверяет runtime при каждом запуске.
+ */
+function Capabilities() {
+  const { control, setValue } = useFormContext<BuilderForm>();
+  const { agents = [], readOnly } = useBuilder();
+  const t = useT();
+  const caps = useWatch({ control, name: "capabilities" });
+  const self = useWatch({ control, name: "id" });
+  const list = agents.filter((a) => a.id !== self);
+  const runs = caps?.canRunAgents ?? [];
+  // Агенты из спеки, которых нет в каталоге (остановлены или удалены), остаются видны, чтобы их можно было снять.
+  const missing = runs.filter((id) => !list.some((a) => a.id === id));
+  const setRuns = (next: string[]) => setValue("capabilities.canRunAgents", next, { shouldDirty: true, shouldValidate: true });
+  const toggle = (id: string, on: boolean) => setRuns(on ? [...runs, id] : runs.filter((x) => x !== id));
+  const usable = list.map((a) => a.id);
+  const on = usable.filter((id) => runs.includes(id)).length;
+  return (
+    <>
+      <div data-testid="tool-group-capabilities">
+        <p className="mb-2 ps-5 text-sm font-medium">{t("Возможности")}</p>
+        <List>
+          <Row testId="cap-watch">
+            <Checkbox checked={!!caps?.canCreateWatch} onChange={(v) => !readOnly && setValue("capabilities.canCreateWatch", v, { shouldDirty: true, shouldValidate: true })} disabled={readOnly} testId="cap-watch-toggle" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm">{t("Создаёт наблюдения")}</p>
+              <p className="truncate text-xs text-muted-foreground">{t("Следит за страницами по просьбе сотрудника; каждое наблюдение сотрудник подтверждает.")}</p>
+            </div>
+            <RiskBadge risk="write" />
+          </Row>
+        </List>
+      </div>
+      <div data-testid="tool-group-agents">
+        <div className="mb-2 flex items-center gap-3 ps-5">
+          <Checkbox
+            checked={usable.length > 0 && on === usable.length}
+            indeterminate={on > 0 && on < usable.length}
+            onChange={(v) => !readOnly && setRuns(v ? [...missing, ...usable] : missing)}
+            disabled={readOnly || usable.length === 0}
+            testId="tool-group-agents-all"
+            label={t("Все агенты")}
+          />
+          <p className="text-sm font-medium">
+            {t("Агенты")}
+            <span className="text-muted-foreground"> · {t("кого этот агент запускает по просьбе сотрудника")}</span>
+          </p>
+          <span className="ms-auto text-xs text-muted-foreground">{t("{on} из {total}", { on, total: usable.length })}</span>
+        </div>
+        {list.length === 0 && missing.length === 0 ? (
+          <p className="ps-5 text-sm text-muted-foreground" data-testid="agents-empty">
+            {t("Других опубликованных агентов пока нет.")}
+          </p>
+        ) : (
+          <List>
+            {list.map((a) => {
+              const sel = runs.includes(a.id);
+              return (
+                <Row key={a.id} testId="agent-row" className={cn(!sel && "opacity-70")}>
+                  <Checkbox checked={sel} onChange={(v) => !readOnly && toggle(a.id, v)} disabled={readOnly} testId={`agent-${a.id}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm">
+                      {a.title} <span className="font-mono text-xs text-muted-foreground">{a.id}</span>
+                    </p>
+                    {a.description ? <p className="truncate text-xs text-muted-foreground">{a.description}</p> : null}
+                  </div>
+                </Row>
+              );
+            })}
+            {missing.map((id) => (
+              <Row key={id} testId="agent-row">
+                <Checkbox checked onChange={(v) => !readOnly && toggle(id, v)} disabled={readOnly} testId={`agent-${id}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-mono text-sm">{id}</p>
+                  <p className="truncate text-xs text-muted-foreground">{t("Агент недоступен: остановлен или не опубликован")}</p>
+                </div>
+              </Row>
+            ))}
+          </List>
+        )}
+      </div>
+    </>
   );
 }
 

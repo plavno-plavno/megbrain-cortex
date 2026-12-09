@@ -20,9 +20,7 @@ export interface CatalogGroup {
   tools: CatalogTool[];
 }
 
-export type Trigger =
-  | { kind: "mail"; mailbox: string; from: string; subjectContains: string; attachments: string[]; task: string }
-  | { kind: "schedule"; cron: string; human: string; timezone: string; task: string };
+export type Trigger = { kind: "mail"; mailbox: string; from: string; subjectContains: string; attachments: string[]; task: string } | { kind: "schedule"; cron: string; human: string; timezone: string; task: string };
 
 export interface ApprovalRule {
   tool: string;
@@ -147,6 +145,7 @@ const base: BuilderForm = {
     { key: "registry:space.save_artifact@1", approval: "never" },
   ],
   limits: { maxSteps: 300, maxTokens: 3_000_000, timeout: "30m" },
+  capabilities: { canCreateWatch: false, canRunAgents: [] },
   access: { run: ["accountant", "finance-director"] },
   starters: ["Разнеси сверку из последнего письма", "Покажи нераспознанные платежи за неделю"],
 };

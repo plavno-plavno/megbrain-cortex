@@ -238,3 +238,19 @@ describe('ссылки на тексты версии', () => {
     await expect(store.getText(r3.instructions)).resolves.toBe('v3');
   });
 });
+
+describe('«Стало опаснее»: возможности', () => {
+  it('Наблюдения и новые запускаемые агенты — опаснее; снятие — нет', () => {
+    const on = spec({
+      capabilities: { canCreateWatch: true, canRunAgents: ['sales-report'] },
+    });
+    expect(
+      riskDelta(side(spec()), side(on), classOf).map((x) => [x.code, x.path]),
+    ).toEqual([
+      ['capability_added', 'capabilities.canCreateWatch'],
+      ['capability_added', 'capabilities.canRunAgents'],
+    ]);
+    expect(riskDelta(side(on), side(spec()), classOf)).toEqual([]);
+    expect(sectionOf('capabilities.canRunAgents')).toBe('tools');
+  });
+});

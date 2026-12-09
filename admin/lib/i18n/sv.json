@@ -904,5 +904,14 @@
   "шведский": "svenska",
   "← К агентам": "← Till agenterna",
   "≈ {n} токенов": "≈ {n} tokens",
-  "Проверяющий отклонил черновик: {reason}": "Granskaren avvisade utkastet: {reason}"
+  "Проверяющий отклонил черновик: {reason}": "Granskaren avvisade utkastet: {reason}",
+  "Агент недоступен: остановлен или не опубликован": "Agenten är inte tillgänglig: stoppad eller inte publicerad",
+  "Возможности": "Förmågor",
+  "Все агенты": "Alla agenter",
+  "Других опубликованных агентов пока нет.": "Inga andra publicerade agenter ännu.",
+  "Запускает агента": "Kör agent",
+  "Запускает ещё агентов: {agents}": "Kör även agenter: {agents}",
+  "Следит за страницами по просьбе сотрудника; каждое наблюдение сотрудник подтверждает.": "Bevakar sidor på medarbetarens begäran; medarbetaren bekräftar varje bevakning.",
+  "Создаёт наблюдения": "Skapar bevakningar",
+  "кого этот агент запускает по просьбе сотрудника": "vilka agenter denna agent kör på medarbetarens begäran"
 }

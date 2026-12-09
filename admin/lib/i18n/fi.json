@@ -904,5 +904,14 @@
   "шведский": "ruotsi",
   "← К агентам": "← Agentteihin",
   "≈ {n} токенов": "≈ {n} tokenia",
-  "Проверяющий отклонил черновик: {reason}": "Tarkastaja hylkäsi luonnoksen: {reason}"
+  "Проверяющий отклонил черновик: {reason}": "Tarkastaja hylkäsi luonnoksen: {reason}",
+  "Агент недоступен: остановлен или не опубликован": "Agentti ei ole käytettävissä: pysäytetty tai julkaisematon",
+  "Возможности": "Ominaisuudet",
+  "Все агенты": "Kaikki agentit",
+  "Других опубликованных агентов пока нет.": "Muita julkaistuja agentteja ei vielä ole.",
+  "Запускает агента": "Käynnistää agentin",
+  "Запускает ещё агентов: {agents}": "Käynnistää myös agentit: {agents}",
+  "Следит за страницами по просьбе сотрудника; каждое наблюдение сотрудник подтверждает.": "Seuraa sivuja työntekijän pyynnöstä; työntekijä vahvistaa jokaisen seurannan.",
+  "Создаёт наблюдения": "Luo seurantoja",
+  "кого этот агент запускает по просьбе сотрудника": "mitä agentteja tämä agentti käynnistää työntekijän pyynnöstä"
 }

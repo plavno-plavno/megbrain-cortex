@@ -15,6 +15,7 @@ export type RiskCode =
   | 'approval_weakened'
   | 'limit_raised'
   | 'access_widened'
+  | 'capability_added'
   | 'model_changed';
 
 export interface RiskChange {
@@ -76,6 +77,28 @@ export function riskDelta(
       });
     }
   }
+  // Возможности: наблюдения и запуск других агентов (концепт конструктора 5.5).
+  if (
+    next.spec.capabilities.canCreateWatch &&
+    !prev?.spec.capabilities.canCreateWatch
+  )
+    out.push({
+      code: 'capability_added',
+      raises: true,
+      path: 'capabilities.canCreateWatch',
+      to: true,
+    });
+  const ran = new Set(prev?.spec.capabilities.canRunAgents ?? []);
+  const newRuns = next.spec.capabilities.canRunAgents.filter(
+    (a) => !ran.has(a),
+  );
+  if (newRuns.length)
+    out.push({
+      code: 'capability_added',
+      raises: true,
+      path: 'capabilities.canRunAgents',
+      to: newRuns,
+    });
   if (!prev) return out;
   const p = prev.spec.limits;
   const n = next.spec.limits;

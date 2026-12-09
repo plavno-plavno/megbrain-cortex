@@ -425,6 +425,31 @@ export class BuilderService {
     for (const r of draft.meta.run)
       if (!roles.has(r))
         out.push({ path: 'access.run', message: `unknown role ${r}` });
+    // Запускаемые агенты (концепт конструктора 5.5): существующие и не сам агент.
+    const runs = ((raw.capabilities as { canRunAgents?: unknown })
+      ?.canRunAgents ?? []) as unknown[];
+    const ids = runs.filter((x): x is string => typeof x === 'string');
+    const known = new Set(
+      ids.length
+        ? (
+            await m.getRepository(Agent).find({
+              select: { id: true },
+              where: ids.map((id) => ({ id })),
+            })
+          ).map((a) => a.id)
+        : [],
+    );
+    for (const id of ids)
+      if (id === agentId)
+        out.push({
+          path: 'capabilities.canRunAgents',
+          message: 'an agent cannot run itself',
+        });
+      else if (!known.has(id))
+        out.push({
+          path: 'capabilities.canRunAgents',
+          message: `unknown agent ${id}`,
+        });
 
     const warnings: SpecViolation[] = [];
     const tools = spec ? specTools(spec).map((t) => shortToolName(t.key)) : [];
@@ -495,11 +520,22 @@ export class BuilderService {
     const roles = await this.ds
       .getRepository(RoleEntity)
       .find({ order: { name: 'ASC' } });
+    const agents = await this.ds.getRepository(Agent).find({
+      where: { status: 'active' },
+      order: { id: 'ASC' },
+    });
     return {
       groups: [
         { ref: 'registry', title: 'Встроенные', tools: builtin },
         ...groups,
       ],
+      agents: agents
+        .filter((a) => a.currentVersion !== null)
+        .map((a) => ({
+          id: a.id,
+          title: a.title,
+          description: a.description,
+        })),
       models: await this.builderModels(),
       roles: roles.map((r) => ({ id: r.name, label: r.description || r.name })),
     };

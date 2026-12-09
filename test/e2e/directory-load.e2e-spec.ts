@@ -123,15 +123,13 @@ run('нагрузка: 1000 департаментов, 10 000 сотрудни�
       `SELECT id, ancestors FROM departments WHERE source = 'directory' ORDER BY array_length(ancestors, 1) DESC, id LIMIT 1`,
     );
     // Роли на каждом предке и ещё на 200 других департаментах — права собираются по всему пути.
-    const roles = await ds
-      .getRepository(RoleEntity)
-      .find({
-        where: [
-          { name: 'employee' },
-          { name: 'agent-author' },
-          { name: 'unit-head' },
-        ],
-      });
+    const roles = await ds.getRepository(RoleEntity).find({
+      where: [
+        { name: 'employee' },
+        { name: 'agent-author' },
+        { name: 'unit-head' },
+      ],
+    });
     const others: { id: number }[] = await ds.query(
       `SELECT id FROM departments WHERE source = 'directory' ORDER BY id LIMIT 200`,
     );
