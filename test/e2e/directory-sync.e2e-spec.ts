@@ -42,6 +42,11 @@ describe('синхронизация с Active Directory', () => {
     admin = (await login(t, u.email, u.password)).token;
   });
   afterAll(async () => {
+    // Другие наборы делят базу: пользователи каталога и настройки отсюда не должны попасть в их синхронизацию.
+    await ds.query(
+      `UPDATE "user" SET "directorySource" = NULL, "directoryId" = NULL WHERE "directorySource" = 'ad'`,
+    );
+    await ds.query(`DELETE FROM system_setting WHERE key = 'directory.ad'`);
     delete process.env.CORTEX_DIRECTORY_ALLOW_PLAIN;
     redis.disconnect();
     await t.close();

@@ -103,7 +103,7 @@
 
 ## 4. MCP
 
-- [ ] 4.1 Инструменты:
+- [x] 4.1 Инструменты:
   - `departments_tree`, `department_get`, `department_set_roles`;
   - `directory_get`, `directory_update` (без пароля), `directory_sync` (`confirm?`), `directory_runs`;
   - тест каталога (маршруты и права).

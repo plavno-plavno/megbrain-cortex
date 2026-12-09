@@ -84,6 +84,8 @@ describe('MCP: секреты, адреса возврата, каталог', (
       'tool',
       'llm',
       'audit',
+      'department',
+      'directory',
     ];
     for (const s of sections)
       expect(names.some((n) => n.startsWith(s))).toBe(true);

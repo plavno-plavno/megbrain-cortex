@@ -444,12 +444,26 @@ export const TOOLS: readonly ToolDef[] = [
   t({
     name: 'users_list',
     title: 'List users',
-    description: 'Users with roles and status.',
+    description:
+      'Users with roles, status and department. Filter by role (effective: direct or from a department) and by department (with nested departments unless nested=false).',
     permission: 'admin:users:read',
     readOnly: true,
-    input: z.object(listInput),
+    input: z.object({
+      ...listInput,
+      role: z.string().max(100).optional().describe('Role name'),
+      departmentId: z.number().int().min(1).optional(),
+      nested: z.boolean().optional(),
+    }),
     routes: ['GET /admin/users'],
-    run: (i, api) => api('GET', '/admin/users', { query: page(i) }),
+    run: (i, api) =>
+      api('GET', '/admin/users', {
+        query: {
+          ...page(i),
+          role: i.role,
+          department: i.departmentId,
+          nested: i.nested === false ? 'false' : undefined,
+        },
+      }),
   }),
   t({
     name: 'user_get',
@@ -476,6 +490,23 @@ export const TOOLS: readonly ToolDef[] = [
     run: (i, api) =>
       api('PUT', `/admin/users/${i.userId}/roles`, {
         body: pick(i, ['roleIds']),
+      }),
+  }),
+  t({
+    name: 'user_set_department',
+    title: 'Move user to a department',
+    description:
+      'Move a user to a department (departmentId from departments_tree) or out of all departments (null). Roles of the department apply to the user. Users from Active Directory are moved only by directory sync.',
+    permission: 'admin:users:update',
+    readOnly: false,
+    input: z.object({
+      userId: z.number().int().min(1),
+      departmentId: z.number().int().min(1).nullable(),
+    }),
+    routes: ['PUT /admin/users/:id/department'],
+    run: (i, api) =>
+      api('PUT', `/admin/users/${i.userId}/department`, {
+        body: { departmentId: i.departmentId },
       }),
   }),
   t({
@@ -743,6 +774,177 @@ export const TOOLS: readonly ToolDef[] = [
       api('PUT', `/tools/${enc(String(i.name))}/${i.version}/risk-class`, {
         body: pick(i, ['riskClass']),
       }),
+  }),
+
+  // Департаменты
+  t({
+    name: 'departments_tree',
+    title: 'Department tree',
+    description:
+      'All departments as a flat list with parentId: name, source (manual or directory), roles of the department, users directly and with nested departments.',
+    permission: 'admin:departments:read',
+    readOnly: true,
+    input: z.object({
+      archived: z
+        .boolean()
+        .optional()
+        .describe('Include departments archived by directory sync'),
+    }),
+    routes: ['GET /admin/departments/tree'],
+    run: (i, api) =>
+      api('GET', '/admin/departments/tree', {
+        query: { archived: i.archived ? 'true' : undefined },
+      }),
+  }),
+  t({
+    name: 'department_get',
+    title: 'Get department',
+    description:
+      'Department card: path from the root, source, roles, users (direct and in nested departments).',
+    permission: 'admin:departments:read',
+    readOnly: true,
+    input: z.object({ departmentId: z.number().int().min(1) }),
+    routes: ['GET /admin/departments/:id'],
+    run: (i, api) => api('GET', `/admin/departments/${i.departmentId}`),
+  }),
+  t({
+    name: 'department_create',
+    title: 'Create department',
+    description: 'Create a manual department, optionally inside a parent.',
+    permission: 'admin:departments:create',
+    readOnly: false,
+    input: z.object({
+      name: z.string().min(1).max(200),
+      parentId: z.number().int().min(1).nullable().optional(),
+    }),
+    routes: ['POST /admin/departments'],
+    run: (i, api) =>
+      api('POST', '/admin/departments', {
+        body: pick(i, ['name', 'parentId']),
+      }),
+  }),
+  t({
+    name: 'department_update',
+    title: 'Rename or move department',
+    description:
+      'Rename a manual department or move it under another parent (null = root). Departments from Active Directory change only by sync.',
+    permission: 'admin:departments:update',
+    readOnly: false,
+    input: z.object({
+      departmentId: z.number().int().min(1),
+      name: z.string().min(1).max(200).optional(),
+      parentId: z.number().int().min(1).nullable().optional(),
+    }),
+    routes: ['PATCH /admin/departments/:id'],
+    run: (i, api) =>
+      api('PATCH', `/admin/departments/${i.departmentId}`, {
+        body: pick(i, ['name', 'parentId']),
+      }),
+  }),
+  t({
+    name: 'department_delete',
+    title: 'Delete department',
+    description:
+      'Delete an empty manual department (no users, no nested departments).',
+    permission: 'admin:departments:delete',
+    readOnly: false,
+    destructive: true,
+    input: z.object({ departmentId: z.number().int().min(1) }),
+    routes: ['DELETE /admin/departments/:id'],
+    run: (i, api) => api('DELETE', `/admin/departments/${i.departmentId}`),
+  }),
+  t({
+    name: 'department_set_roles',
+    title: 'Set department roles',
+    description:
+      'Replace the roles of a department (role ids from roles_list). They apply to every user of the department and of nested departments. Ask the user before removing roles.',
+    permission: 'admin:roles:write',
+    readOnly: false,
+    destructive: true,
+    input: z.object({
+      departmentId: z.number().int().min(1),
+      roleIds: z.array(z.number().int().min(1)).max(50),
+    }),
+    routes: ['PUT /admin/departments/:id/roles'],
+    run: (i, api) =>
+      api('PUT', `/admin/departments/${i.departmentId}/roles`, {
+        body: pick(i, ['roleIds']),
+      }),
+  }),
+
+  // Active Directory
+  t({
+    name: 'directory_get',
+    title: 'Get Active Directory settings',
+    description:
+      'Active Directory connection: address, account, search root and filter, department source, interval, AD password sign-in, last sync run. The password is never shown.',
+    permission: 'admin:settings:read',
+    readOnly: true,
+    input: z.object({}),
+    routes: ['GET /admin/directory'],
+    run: (_i, api) => api('GET', '/admin/directory'),
+  }),
+  t({
+    name: 'directory_update',
+    title: 'Update Active Directory settings',
+    description:
+      'Change Active Directory settings: url, startTls, bindDn, baseDn, userFilter, searchOus, departmentSource (ou | attribute), departmentAttribute, intervalMinutes, loginEnabled, disableThreshold, enabled. The account password is entered only in the console.',
+    permission: 'admin:settings:edit',
+    readOnly: false,
+    input: z.object({
+      changes: z.record(z.string(), z.unknown()),
+    }),
+    routes: ['PUT /admin/directory'],
+    consolePath: () => '/settings/directory',
+    run: (i, api) => api('PUT', '/admin/directory', { body: i.changes }),
+  }),
+  t({
+    name: 'directory_test',
+    title: 'Test Active Directory connection',
+    description:
+      'Bind and search without changes: number of users and departments, up to 10 sample users.',
+    permission: 'admin:settings:edit',
+    readOnly: true,
+    input: z.object({}),
+    routes: ['POST /admin/directory/test'],
+    run: (_i, api) => api('POST', '/admin/directory/test'),
+  }),
+  t({
+    name: 'directory_sync',
+    title: 'Sync Active Directory now',
+    description:
+      'Run directory sync and return its report. A run that would disable too many users stops as aborted (directory_mass_disable): show the report to the user and repeat with confirm=true only if they agree.',
+    permission: 'admin:settings:edit',
+    readOnly: false,
+    destructive: true,
+    input: z.object({
+      confirm: z
+        .boolean()
+        .optional()
+        .describe('Apply a mass disable the user has confirmed'),
+    }),
+    routes: ['POST /admin/directory/sync'],
+    run: (i, api) =>
+      api('POST', '/admin/directory/sync', {
+        body: { wait: true, confirm: i.confirm === true },
+      }),
+  }),
+  t({
+    name: 'directory_runs',
+    title: 'Active Directory sync runs',
+    description:
+      'Recent sync runs with counts and errors, newest first; or one run by id.',
+    permission: 'admin:settings:read',
+    readOnly: true,
+    input: z.object({
+      runId: z.number().int().min(1).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    routes: ['GET /admin/directory/runs', 'GET /admin/directory/runs/:id'],
+    run: (i, api) =>
+      i.runId
+        ? api('GET', `/admin/directory/runs/${i.runId}`)
+        : api('GET', '/admin/directory/runs', { query: { limit: i.limit } }),
   }),
 
   // LLM

@@ -24,10 +24,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { TOOLS } from '../../src/modules/mcp/catalog';
+import { startFakeAd } from '../utils/fake-ad';
+import { startTestVault, TestVault } from '../utils/test-vault';
 
 /** cortex-mcp-server: вход MCP-клиента, токен только для /mcp, инструменты с правами и аудитом, без секретов. */
 describe('cortex как MCP-сервер', () => {
   let t: TestApp;
+  let vault: TestVault;
   let base: string;
   const ds = () => t.app.get(DataSource);
   const REDIRECT = 'http://localhost:53122/callback';
@@ -35,8 +38,14 @@ describe('cortex как MCP-сервер', () => {
   beforeAll(async () => {
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;
+    vault = await startTestVault();
     t = await startApp(
-      { CORTEX_PUBLIC_URL: base, CORTEX_MCP_ENABLED: 'true' },
+      {
+        CORTEX_PUBLIC_URL: base,
+        CORTEX_MCP_ENABLED: 'true',
+        CORTEX_VAULT_ADDR: vault.address,
+        CORTEX_VAULT_TOKEN: vault.token,
+      },
       port,
     );
     (t.app.get(BuilderService) as unknown as { blobs: BlobStore }).blobs =
@@ -53,6 +62,7 @@ describe('cortex как MCP-сервер', () => {
     await ds().query(`DELETE FROM system_setting WHERE key LIKE 'mcp.%'`);
     await resetRegistrations();
     await t.close();
+    await vault.close();
   });
 
   const register = (body: Record<string, unknown>) =>
@@ -753,6 +763,85 @@ describe('cortex как MCP-сервер', () => {
       });
       expect(JSON.stringify(audit)).toContain('"subjectType":"role"');
       await c.close();
+    });
+
+    it('департаменты и Active Directory: Роль департаменту из Claude, Запуск из Claude', async () => {
+      const ad = await startFakeAd();
+      process.env.CORTEX_DIRECTORY_ALLOW_PLAIN = 'true';
+      const c = await connect(opToken);
+      try {
+        const name = unique('Продажи');
+        const d = await ok(c, 'department_create', { name });
+        const role = await roleWith([]);
+        await ok(c, 'department_set_roles', {
+          departmentId: d.id,
+          roleIds: [role.id],
+        });
+        await viaMcp('department.roles_changed', String(d.id));
+        const tree = await ok(c, 'departments_tree', {});
+        expect(tree.data).toContainEqual(
+          expect.objectContaining({
+            id: d.id,
+            roles: [{ id: role.id, name: role.name }],
+          }),
+        );
+        const u = await createUser(t);
+        await ok(c, 'user_set_department', {
+          userId: u.user.id,
+          departmentId: d.id,
+        });
+        const card = await ok(c, 'user_get', { userId: u.user.id });
+        expect(card.effectiveRoles[0].sources[0]).toMatchObject({
+          source: 'department',
+          departmentId: d.id,
+        });
+        const inDept = await ok(c, 'users_list', { departmentId: d.id });
+        expect(inDept.data.map((r: { id: number }) => r.id)).toEqual([
+          u.user.id,
+        ]);
+
+        // Пароль учётной записи AD через MCP не принимается — только в консоли.
+        const secret = await c.callTool({
+          name: 'directory_update',
+          arguments: { changes: { password: ad.password } },
+        });
+        expect(secret.isError).toBe(true);
+        expect(secret.structuredContent).toMatchObject({
+          code: 'secret_via_console',
+        });
+        const op = await login(t, OPERATOR.email(), OPERATOR.password());
+        ad.addUser('Mcpuser', ['Склад']);
+        await ad.flush();
+        await request(t.url)
+          .put('/api/v1/admin/directory')
+          .auth(op.token, { type: 'bearer' })
+          .send({
+            url: ad.url,
+            bindDn: ad.bindDn,
+            password: ad.password,
+            baseDn: ad.baseDn,
+            enabled: true,
+          })
+          .expect(200);
+        const got = await ok(c, 'directory_get', {});
+        expect(got).toMatchObject({ hasPassword: true, url: ad.url });
+        expect(JSON.stringify(got)).not.toContain(ad.password);
+        const run = await ok(c, 'directory_sync', {});
+        expect(run).toMatchObject({ status: 'ok', counts: { created: 1 } });
+        await viaMcp('directory.sync', String(run.id));
+        const runs = await ok(c, 'directory_runs', {});
+        expect(runs.data[0].id).toBe(run.id);
+      } finally {
+        await c.close();
+        await ds().query(
+          `DELETE FROM system_setting WHERE key = 'directory.ad'`,
+        );
+        await ds().query(
+          `UPDATE "user" SET "directorySource" = NULL, "directoryId" = NULL WHERE "directorySource" = 'ad'`,
+        );
+        delete process.env.CORTEX_DIRECTORY_ALLOW_PLAIN;
+        await ad.close();
+      }
     });
   });
 

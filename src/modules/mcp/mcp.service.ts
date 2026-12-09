@@ -155,7 +155,7 @@ export class McpService {
       {
         capabilities: { tools: {} },
         instructions:
-          'megabrain cortex administration: agents (drafts, publishing), roles and access, users, devices, MCP connections, databases, tool registry, LLM settings, audit. Every call runs with the signed-in user permissions and is audited. Secrets (API keys, passwords) are never accepted or returned: the user enters them in the cortex console. Ask the user before destructive actions.',
+          'megabrain cortex administration: agents (drafts, publishing), roles and access, users, departments, Active Directory sync, devices, MCP connections, databases, tool registry, LLM settings, audit. Every call runs with the signed-in user permissions and is audited. Secrets (API keys, passwords) are never accepted or returned: the user enters them in the cortex console. Ask the user before destructive actions.',
       },
     );
     s.setRequestHandler(ListToolsRequestSchema, () => ({
