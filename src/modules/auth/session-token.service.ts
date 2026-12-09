@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { effectiveRoleNames } from '@departmentsModule/effective-roles';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { AllConfigType } from '@config/config.type';
@@ -24,6 +27,7 @@ export class SessionTokenService {
     private readonly keys: KeysService,
     private readonly policy: PolicyVersionService,
     private readonly config: ConfigService<AllConfigType>,
+    @InjectDataSource() private readonly ds: DataSource,
   ) {}
 
   async issue(input: {
@@ -56,7 +60,8 @@ export class SessionTokenService {
       aud: input.audience ?? SESSION_TOKEN_AUDIENCE,
       sub: userRef(input.user.id),
       tenant: c.tenant,
-      roles: (input.user.roles ?? []).map((r) => r.name).sort(),
+      // Итоговые роли из базы, а не загруженные с пользователем: так claim одинаков на любом пути выдачи.
+      roles: await effectiveRoleNames(this.ds.manager, input.user.id),
       pv: await this.policy.current(),
       sid: String(input.sessionId),
       ...(input.deviceId ? { device_id: input.deviceId } : {}),

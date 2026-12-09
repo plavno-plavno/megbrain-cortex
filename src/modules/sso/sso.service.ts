@@ -316,6 +316,7 @@ export class SsoService {
       'roles',
       'roles.permission',
     ]);
+    if (user) await this.users.attachEffectiveRoles(user);
     if (!user || user.status?.id !== StatusEnum.active) {
       throw new OAuthError(
         400,
@@ -448,6 +449,7 @@ export class SsoService {
         'roles',
         'roles.permission',
       ]);
+      if (user) await this.users.attachEffectiveRoles(user);
       if (!hasPermission(user ?? undefined, MCP_USE_PERMISSION))
         return this.redirectWithError(p, 'access_denied', 'mcp_not_allowed');
       if (!(await this.dynamic.hasConsent(p.clientId, userId))) {

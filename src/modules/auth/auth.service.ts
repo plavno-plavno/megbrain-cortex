@@ -380,7 +380,9 @@ export class AuthService {
   localLoginAllowed(user: User): boolean {
     const sso = this.configService.get('sso', { infer: true });
     if (!sso?.oidc) return true;
-    return (user.roles ?? []).some((r) => r.name === SUPERUSER_ROLE_NAME);
+    return (user.effectiveRoles ?? user.roles ?? []).some(
+      (r) => r.name === SUPERUSER_ROLE_NAME,
+    );
   }
 
   private assertLocalLoginAllowed(user: User): void {

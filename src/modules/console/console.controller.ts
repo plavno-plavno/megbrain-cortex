@@ -35,6 +35,11 @@ import {
 } from '@modules/connections/connection.entity';
 import { ProvisioningService } from '@modules/provisioning/provisioning.service';
 import { ListQuery, paginate } from './list-query';
+import {
+  effectiveRoleNames,
+  effectiveRolesWithOrigin,
+} from '@departmentsModule/effective-roles';
+import { DepartmentsAdminService } from '@departmentsModule/departments-admin.service';
 
 const userRow = (u: User) => ({
   id: u.id,
@@ -50,6 +55,10 @@ const userRow = (u: User) => ({
     name: r.name,
     description: r.description,
   })),
+  department: u.department
+    ? { id: u.department.id, name: u.department.name }
+    : null,
+  directorySource: u.directorySource ?? null,
   createdAt: u.createdAt,
 });
 
@@ -63,7 +72,7 @@ export class MyAccessController {
   @Get()
   async access(@Request() req: { user: User }) {
     const rows: { description: string }[] = await this.ds.query(
-      `SELECT DISTINCT p.description FROM user_role ur
+      `SELECT DISTINCT p.description FROM effective_user_role ur
          JOIN role_permission rp ON rp."roleId" = ur."roleId"
          JOIN permission p ON p.id = rp."permissionId"
         WHERE ur."userId" = $1 AND p.description LIKE 'admin:%'
@@ -72,7 +81,6 @@ export class MyAccessController {
     );
     const u = await this.ds.getRepository(User).findOneOrFail({
       where: { id: req.user.id },
-      relations: { roles: true },
     });
     return {
       user: {
@@ -81,7 +89,7 @@ export class MyAccessController {
         name: [u.firstName, u.lastName].filter(Boolean).join(' ') || null,
         language: isLanguage(u.language) ? u.language : DEFAULT_LANGUAGE,
       },
-      roles: (u.roles ?? []).map((r) => r.name).sort(),
+      roles: await effectiveRoleNames(this.ds.manager, u.id),
       permissions: rows.map((r) => r.description),
     };
   }
@@ -99,6 +107,7 @@ export class ConsoleController {
     private readonly agents: AgentsService,
     private readonly tools: ToolsService,
     private readonly provisioning: ProvisioningService,
+    private readonly departments: DepartmentsAdminService,
   ) {}
 
   @Get('users')
@@ -111,10 +120,22 @@ export class ConsoleController {
     const all = await this.ds
       .getRepository(User)
       .find({ relations: { roles: true, status: true } });
+    // Фильтр по роли — по итоговым ролям: роль от департамента тоже считается (org-structure).
+    const effective = new Map<number, string[]>(
+      (
+        (await this.ds.query(
+          `SELECT e."userId", array_agg(DISTINCT r.name) AS names
+             FROM effective_user_role e JOIN role r ON r.id = e."roleId" GROUP BY e."userId"`,
+        )) as { userId: number; names: string[] }[]
+      ).map((x) => [x.userId, x.names]),
+    );
+    // Фильтр по департаменту — вместе с вложенными, если не передано `nested=false`.
+    const inDepartment = await this.usersInDepartment(q.department, q.nested);
     return paginate(all.map(userRow), q, {
-      search: (r) => [r.email, r.name, r.ref],
+      search: (r) => [r.email, r.name, r.ref, r.department?.name],
       filters: {
-        role: (r, v) => r.roles.some((x) => x.name === v),
+        role: (r, v) => effective.get(r.id)?.includes(v) ?? false,
+        department: (r) => inDepartment?.has(r.id) ?? true,
         status: (r, v) => r.status === v,
       },
       sortable: {
@@ -142,8 +163,31 @@ export class ConsoleController {
       relations: { user: true },
       order: { registeredAt: 'DESC' },
     });
+    // Роли с источником: «напрямую» или «от департамента {путь}» (org-structure, «Происхождение ролей»).
+    const roles = await effectiveRolesWithOrigin(this.ds.manager, id);
+    const paths = new Map<number, string>();
+    for (const s of roles.flatMap((r) => r.sources))
+      if (s.departmentId !== null && !paths.has(s.departmentId))
+        paths.set(
+          s.departmentId,
+          (await this.departments.path(s.departmentId))
+            .map((p) => p.name)
+            .join(' / '),
+        );
     return {
       ...userRow(u),
+      departmentPath: u.department
+        ? await this.departments.path(u.department.id)
+        : [],
+      effectiveRoles: roles.map((r) => ({
+        ...r,
+        sources: r.sources.map((s) => ({
+          ...s,
+          department:
+            s.departmentId === null ? null : paths.get(s.departmentId)!,
+        })),
+      })),
+      disabledByDirectory: u.disabledByDirectory,
       devices: devices.map(deviceView),
       provisioning: await this.provisioning.status(id),
     };
@@ -180,6 +224,53 @@ export class ConsoleController {
     return this.userCard(id);
   }
 
+  /** Перенос пользователя в департамент (`departmentId: null` — без департамента). */
+  @Put('users/:id/department')
+  @Permission({
+    name: 'admin:users:update',
+    description: 'Update users',
+    resource: 'admin',
+  })
+  async setDepartment(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() b: { departmentId?: unknown },
+    @Request() req: { user: User },
+  ) {
+    if (b?.departmentId === undefined)
+      throw new UnprocessableEntityException({
+        code: 'invalid_request',
+        message: 'departmentId: number | null',
+      });
+    await this.departments.moveUser(id, b.departmentId, req.user.id);
+    return this.userCard(id);
+  }
+
+  private async usersInDepartment(
+    department: string | undefined,
+    nested: string | undefined,
+  ): Promise<Set<number> | null> {
+    if (!department) return null;
+    if (department === 'none') {
+      const rows: { id: number }[] = await this.ds.query(
+        'SELECT id FROM "user" WHERE "departmentId" IS NULL',
+      );
+      return new Set(rows.map((r) => r.id));
+    }
+    const id = Number(department);
+    if (!Number.isInteger(id)) return new Set();
+    const rows: { id: number }[] =
+      nested === 'false'
+        ? await this.ds.query(
+            'SELECT id FROM "user" WHERE "departmentId" = $1',
+            [id],
+          )
+        : await this.ds.query(
+            `SELECT u.id FROM "user" u JOIN departments c ON c.id = u."departmentId" WHERE $1 = ANY(c.ancestors)`,
+            [id],
+          );
+    return new Set(rows.map((r) => r.id));
+  }
+
   @Get('roles')
   @Permission({
     name: 'admin:roles:list',
@@ -189,7 +280,7 @@ export class ConsoleController {
   async roleList(@Query() q: ListQuery) {
     const roles = await this.ds.getRepository(RoleEntity).find();
     const counts: { roleId: number; n: number }[] = await this.ds.query(
-      `SELECT "roleId", COUNT(*)::int AS n FROM user_role GROUP BY "roleId"`,
+      `SELECT "roleId", COUNT(DISTINCT "userId")::int AS n FROM effective_user_role GROUP BY "roleId"`,
     );
     const rows = await Promise.all(
       roles.map(async (r) => ({

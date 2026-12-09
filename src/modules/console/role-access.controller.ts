@@ -338,7 +338,7 @@ export class RoleAccessController {
       `SELECT ur."roleId", EXISTS (
           SELECT 1 FROM role_permission rp JOIN permission p ON p.id = rp."permissionId"
            WHERE rp."roleId" = ur."roleId" AND p.description = 'admin:roles:write') AS has
-         FROM user_role ur WHERE ur."userId" = $1`,
+         FROM effective_user_role ur WHERE ur."userId" = $1`,
       [userId],
     );
     if (!rows.some((x) => x.roleId === roleId)) return true;

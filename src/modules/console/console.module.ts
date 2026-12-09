@@ -7,6 +7,7 @@ import { AgentsModule } from '@modules/agents/agents.module';
 import { ToolsModule } from '@modules/tools/tools.module';
 import { ProvisioningModule } from '@modules/provisioning/provisioning.module';
 import { UsersModule } from '@usersModule/users.module';
+import { DepartmentsModule } from '@modules/departments/department.module';
 import { ConsoleController, MyAccessController } from './console.controller';
 
 @Module({
@@ -17,6 +18,7 @@ import { ConsoleController, MyAccessController } from './console.controller';
     ToolsModule,
     ProvisioningModule,
     UsersModule,
+    DepartmentsModule,
   ],
   controllers: [
     MyAccessController,

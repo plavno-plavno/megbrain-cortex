@@ -16,6 +16,10 @@ import { ForgotService } from '@forgotModule/forgot.service';
 import { FindOptionsWhere } from 'typeorm/find-options/FindOptionsWhere';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
 import { Status } from '@modules/statuses/entities/status.entity';
+import {
+  attachEffectiveRoles,
+  effectiveRoleIds,
+} from '@departmentsModule/effective-roles';
 
 @Injectable()
 export class UsersService extends ServiceAbstract<User> {
@@ -37,26 +41,23 @@ export class UsersService extends ServiceAbstract<User> {
    * в той же транзакции (design, решение 5; задача 2.7).
    */
   async update(id: User['id'], payload: DeepPartial<User>): Promise<User> {
-    const changesPolicy = 'roles' in payload || 'status' in payload;
+    const changesPolicy =
+      'roles' in payload || 'status' in payload || 'department' in payload;
     if (!changesPolicy) return super.update(id, payload);
     return this.repository.manager.transaction(async (m) => {
       const before = await m.findOne(User, {
         where: { id },
         relations: { roles: true, status: true },
       });
+      const rolesBefore = (await effectiveRoleIds(m, id)).join(',');
       const saved = await m.save(User, m.create(User, { id, ...payload }));
       const pv = await this.policy.bump(m);
       const after = await m.findOne(User, {
         where: { id },
         relations: { roles: true, status: true },
       });
-      const ids = (u: User | null) =>
-        (u?.roles ?? [])
-          .map((r) => r.id)
-          .sort((a, b) => a - b)
-          .join(',');
-      // Изменение ролей и статуса — событие для runtime (emergency-shutdown, задача 9.5).
-      if (ids(before) !== ids(after))
+      // Изменение итоговых ролей (прямых или через департамент) и статуса — событие для runtime (задача 9.5).
+      if (rolesBefore !== (await effectiveRoleIds(m, id)).join(','))
         await this.outbox.enqueue(m, {
           type: 'user.roles_changed',
           pv,
@@ -78,6 +79,11 @@ export class UsersService extends ServiceAbstract<User> {
         });
       return saved;
     });
+  }
+
+  /** Итоговые роли с правами (`user.effectiveRoles`) для проверки прав запроса. */
+  attachEffectiveRoles(user: User): Promise<User> {
+    return attachEffectiveRoles(this.repository.manager, user);
   }
 
   /** Пользователь всегда принадлежит организации установки (design, решение 1а). */

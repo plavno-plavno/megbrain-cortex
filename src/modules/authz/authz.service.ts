@@ -20,7 +20,7 @@ export class AuthzService {
     private readonly policy: PolicyVersionService,
   ) {}
 
-  /** Права пользователя: объединение прав его ролей, без повторов, по возрастанию. */
+  /** Права пользователя: объединение прав его итоговых ролей (прямых и от департаментов), без повторов. */
   async permissionsOfUser(
     userId: number,
     m: EntityManager = this.ds.manager,
@@ -28,7 +28,7 @@ export class AuthzService {
     const rows: { permission: string }[] = await m.query(
       `SELECT DISTINCT g.permission
          FROM authz_grant g
-         JOIN user_role ur ON ur."roleId" = g."roleId"
+         JOIN effective_user_role ur ON ur."roleId" = g."roleId"
         WHERE ur."userId" = $1
         ORDER BY g.permission`,
       [userId],

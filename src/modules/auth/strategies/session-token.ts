@@ -60,5 +60,7 @@ export async function userFromSessionToken(
     throw new UnauthorizedException('Session is no longer valid');
   }
   request.sessionId = sessionId;
+  if (relations?.includes('roles.permission'))
+    await users.attachEffectiveRoles(user);
   return user;
 }

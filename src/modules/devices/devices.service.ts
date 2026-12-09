@@ -134,7 +134,7 @@ export class DevicesService {
       'allowRoots' | 'allowWrite' | 'uploadFileTypes'
     >[] = await m.query(
       `SELECT r."allowRoots", r."allowWrite", r."uploadFileTypes"
-         FROM role r JOIN user_role ur ON ur."roleId" = r.id
+         FROM role r JOIN effective_user_role ur ON ur."roleId" = r.id
         WHERE ur."userId" = $1`,
       [userId],
     );

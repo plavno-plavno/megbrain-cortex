@@ -15,7 +15,7 @@ export async function userLimits(
   const [row] = (await m.query(
     `SELECT MAX(r."maxSteps") AS "maxSteps", MAX(r."maxTokens") AS "maxTokens",
             MAX(r."maxRunSeconds") AS "maxRunSeconds", MAX(r."spaceQuotaBytes") AS "spaceQuotaBytes"
-       FROM role r JOIN user_role ur ON ur."roleId" = r.id
+       FROM role r JOIN effective_user_role ur ON ur."roleId" = r.id
       WHERE ur."userId" = $1`,
     [userId],
   )) as Record<keyof UserLimits, string | number | null>[];
@@ -35,7 +35,7 @@ export async function userHasRoutePermission(
   name: string,
 ): Promise<boolean> {
   const rows: unknown[] = await m.query(
-    `SELECT 1 FROM user_role ur
+    `SELECT 1 FROM effective_user_role ur
        JOIN role_permission rp ON rp."roleId" = ur."roleId"
        JOIN permission p ON p.id = rp."permissionId"
       WHERE ur."userId" = $1 AND p.description = $2 LIMIT 1`,

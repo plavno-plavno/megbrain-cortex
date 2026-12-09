@@ -148,9 +148,34 @@ export class User extends EntityHelper {
     this.title = this.firstName + ' ' + this.lastName;
   }
 
-  @Index()
+  /** Неизменный идентификатор в каталоге (`objectGUID` AD); уникален вместе с `directorySource`. */
   @Column({ type: String, nullable: true })
   directoryId: string | null;
+
+  /** Каталог, из которого пришёл пользователь (`ad`); null — заведён в cortex или через OIDC. */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  directorySource: 'ad' | null;
+
+  /** DN учётной записи для проверки пароля bind'ом. */
+  @Column({ type: 'text', nullable: true })
+  @Exclude({ toPlainOnly: true })
+  directoryDn: string | null;
+
+  /** Логины каталога в нижнем регистре: `userPrincipalName`, `sAMAccountName`. */
+  @Column({ type: 'text', array: true, default: '{}' })
+  @Exclude({ toPlainOnly: true })
+  directoryLogins: string[];
+
+  /** Отключён синхронизацией: только такого пользователя синхронизация включает обратно. */
+  @Column({ type: 'boolean', default: false })
+  disabledByDirectory: boolean;
+
+  /**
+   * Итоговые роли (прямые и от департаментов, org-structure «Итоговые роли»). Не колонка: заполняет
+   * `UsersService.attachEffectiveRoles` там, где загружается пользователь запроса.
+   */
+  @Exclude({ toPlainOnly: true })
+  effectiveRoles?: RoleEntity[];
 
   /** Идентификатор пользователя у OIDC-провайдера клиента (`sub`); по нему находится пользователь при входе. */
   @Index({ unique: true })
