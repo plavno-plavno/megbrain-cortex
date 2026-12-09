@@ -7,7 +7,7 @@ import { useOne } from "@/lib/use-list";
 import { cn } from "@/lib/utils";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
+import { Area, Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import { useT, type T } from "@/lib/i18n";
 
@@ -29,6 +29,7 @@ interface Settings {
   enabled: boolean;
   url: string;
   startTls: boolean;
+  tlsCaPem: string | null;
   bindDn: string;
   baseDn: string;
   userFilter: string;
@@ -101,8 +102,8 @@ export function DirectorySection({ can }: { can: Can }) {
 
   useEffect(() => {
     if (s.data && !form) {
-      const { enabled, url, startTls, bindDn, baseDn, userFilter, departmentSource, departmentAttribute, intervalMinutes, loginEnabled, disableThreshold, lastRun } = s.data;
-      setForm({ enabled, url, startTls, bindDn, baseDn, userFilter, departmentSource, departmentAttribute, intervalMinutes, loginEnabled, disableThreshold });
+      const { enabled, url, startTls, tlsCaPem, bindDn, baseDn, userFilter, departmentSource, departmentAttribute, intervalMinutes, loginEnabled, disableThreshold, lastRun } = s.data;
+      setForm({ enabled, url, startTls, tlsCaPem, bindDn, baseDn, userFilter, departmentSource, departmentAttribute, intervalMinutes, loginEnabled, disableThreshold });
       setReport((r) => r ?? lastRun);
     }
   }, [s.data, form]);
@@ -195,6 +196,11 @@ export function DirectorySection({ can }: { can: Can }) {
               />
               <Field label={t("Корень поиска (base DN)")} value={form.baseDn} onChange={(v) => set("baseDn", v)} testId="directory-base-dn" hint={t("Например, DC=corp,DC=local")} />
               <Field label={t("Фильтр пользователей")} value={form.userFilter} onChange={(v) => set("userFilter", v)} testId="directory-filter" />
+            </div>
+            <div className="mt-4">
+              <p className="mb-1.5 text-xs text-muted-foreground">{t("Сертификат УЦ контроллера домена (PEM)")}</p>
+              <Area value={form.tlsCaPem ?? ""} onChange={(v) => set("tlsCaPem", v.trim() ? v : null)} testId="directory-ca" rows={4} mono placeholder="-----BEGIN CERTIFICATE-----" />
+              <p className="mt-1 text-xs text-muted-foreground">{t("Нужен, если сертификат выпущен внутренним УЦ организации. Пусто — системные корневые сертификаты.")}</p>
             </div>
           </Card>
 
