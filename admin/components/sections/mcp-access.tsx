@@ -7,7 +7,7 @@ import { useOne } from "@/lib/use-list";
 import { Page } from "@/components/page";
 import { Confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, List, Notice, Row, Toggle } from "@/components/ui/fields";
+import { Card, List, Notice, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import { useT } from "@/lib/i18n";
 

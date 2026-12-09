@@ -15,6 +15,7 @@ import { LlmService } from '../../src/modules/llm/llm.service';
 import { createUser, login, startApp, TestApp, unique } from '../utils/app';
 import { startTestVault, TestVault } from '../utils/test-vault';
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
+import { startFakeAd } from '../utils/fake-ad';
 
 /**
  * Группа 11: консоль администратора в браузере. Cortex — в процессе теста, консоль — `next start`,
@@ -1285,6 +1286,237 @@ describe('группа 11: консоль администратора', () => {
         await ds().query(`DELETE FROM llm_connection WHERE id = $1`, [cid]);
         await new Promise((r) => provider.close(r));
       }
+    });
+  });
+
+  describe('active-directory-sync: Active Directory, департаменты, пользователи', () => {
+    it('настройки AD: сохранение без показа пароля, проверка, запуск и отчёт, массовое отключение с подтверждением', async () => {
+      const ad = await startFakeAd();
+      process.env.CORTEX_DIRECTORY_ALLOW_PLAIN = 'true';
+      const n = Math.random().toString(36).slice(2, 7);
+      const cns = [`Orlov${n}`, `Belova${n}`, `Popov${n}`];
+      ad.addUser(cns[0], ['Филиал', `Склад${n}`]);
+      ad.addUser(cns[1], ['Филиал', `Склад${n}`]);
+      ad.addUser(cns[2], [`Офис${n}`]);
+      await ad.flush();
+      try {
+        const { page } = await admin();
+        const seen: string[] = [];
+        page.on('response', async (r) => {
+          if (!r.url().includes('/api/admin/directory')) return;
+          if ((await r.text().catch(() => '')).includes(ad.password))
+            seen.push(r.url());
+        });
+        await page.getByTestId('nav-settings').click();
+        await page.getByTestId('nav-settings-directory').click();
+        await page.getByTestId('directory').waitFor();
+        expect(page.url()).toMatch(/\/settings\/directory$/);
+        await page.getByTestId('directory-url').fill(ad.url);
+        await page.getByTestId('directory-bind-dn').fill(ad.bindDn);
+        await page.getByTestId('directory-password').fill(ad.password);
+        await page.getByTestId('directory-base-dn').fill(ad.baseDn);
+        await page
+          .locator('label:has([data-testid=directory-enabled])')
+          .click();
+        await page.locator('label:has([data-testid=directory-login])').click();
+        await page.getByTestId('directory-save').click();
+        await page
+          .getByTestId('directory-msg')
+          .filter({ hasText: 'сохранены' })
+          .waitFor();
+        expect(vault.data.get('megabrain/directory/ad')).toEqual({
+          password: ad.password,
+        });
+        await expect(
+          page.getByTestId('directory-password').inputValue(),
+        ).resolves.toBe('');
+        await expect(
+          page.getByTestId('directory-connection').textContent(),
+        ).resolves.toContain('Новый пароль');
+
+        await page.getByTestId('directory-test').click();
+        await expect(
+          page.getByTestId('directory-probe-counts').textContent(),
+        ).resolves.toMatch(/Пользователей: \d+/);
+        expect(
+          await page.getByTestId('directory-sample').count(),
+        ).toBeGreaterThan(0);
+
+        await page.getByTestId('directory-sync').click();
+        await page
+          .getByTestId('directory-report-status')
+          .filter({ hasText: /успешно|с ошибками/ })
+          .waitFor();
+        await expect(
+          page.getByTestId('directory-report-counts').textContent(),
+        ).resolves.toContain('создано: 3');
+        await page.getByTestId('directory-run').first().waitFor();
+
+        // Два из трёх уволены — больше порога: запуск ждёт подтверждения.
+        for (const cn of cns.slice(0, 2))
+          ad.remove(
+            [...ad.entries.values()].find((e) => e.attrs.cn === cn)!.dn,
+          );
+        await ad.flush();
+        await page.getByTestId('directory-sync').click();
+        await page.getByTestId('directory-mass').waitFor();
+        const email = `${cns[0].toLowerCase()}@corp.local`;
+        const active = async () =>
+          (
+            await ds().query(
+              `SELECT "disabledByDirectory" AS d FROM "user" WHERE email = $1`,
+              [email],
+            )
+          )[0].d as boolean;
+        expect(await active()).toBe(false);
+        await page.getByTestId('directory-confirm').click();
+        await page
+          .getByTestId('directory-report-counts')
+          .filter({ hasText: 'отключено: 2' })
+          .waitFor();
+        expect(await active()).toBe(true);
+        expect(seen).toEqual([]);
+      } finally {
+        await ds().query(
+          `DELETE FROM system_setting WHERE key = 'directory.ad'`,
+        );
+        await ds().query(
+          `UPDATE "user" SET "directorySource" = NULL, "directoryId" = NULL WHERE "directorySource" = 'ad'`,
+        );
+        delete process.env.CORTEX_DIRECTORY_ALLOW_PLAIN;
+        await ad.close();
+      }
+    });
+
+    it('Назначение роли в консоли; ручной департамент: создание и переименование; департамент из AD без переименования', async () => {
+      const n = Math.random().toString(36).slice(2, 7);
+      const [ad] = await ds().query(
+        `INSERT INTO departments (name, source, "externalId") VALUES ($1, 'directory', $2) RETURNING id`,
+        [`Из AD ${n}`, `guid-${n}`],
+      );
+      const { page } = await admin();
+      await page.getByTestId('nav-departments').click();
+      await page.getByTestId('departments').waitFor();
+      await page.getByTestId('department-new').click();
+      await page.getByTestId('department-name').fill(`Продажи ${n}`);
+      await page.getByTestId('department-save').click();
+      await page.getByTestId('department-card').waitFor();
+      await page
+        .getByTestId('department-rename')
+        .fill(`Продажи и маркетинг ${n}`);
+      await page.getByTestId('department-rename-save').click();
+      await page
+        .getByTestId('department-msg')
+        .filter({ hasText: 'Сохранено' })
+        .waitFor();
+      const [manual] = await ds().query(
+        `SELECT id FROM departments WHERE name = $1`,
+        [`Продажи и маркетинг ${n}`],
+      );
+      expect(manual).toBeDefined();
+      // Роль департаменту — переключатель, запись в department_role.
+      await page
+        .locator('[data-testid=department-role][data-role=agent-author] label')
+        .click();
+      await page
+        .locator(
+          '[data-testid=department-role][data-role=agent-author][data-on=true]',
+        )
+        .waitFor();
+      expect(
+        await ds().query(
+          `SELECT r.name FROM department_role dr JOIN role r ON r.id = dr."roleId" WHERE dr."departmentId" = $1`,
+          [manual.id],
+        ),
+      ).toEqual([{ name: 'agent-author' }]);
+      await page.getByTestId('back').click();
+      await page
+        .getByTestId('department-row')
+        .filter({ hasText: `Из AD ${n}` })
+        .click();
+      await page.getByTestId('department-managed').waitFor();
+      expect(await page.getByTestId('department-edit').count()).toBe(0);
+      expect(await page.getByTestId('department-delete').count()).toBe(0);
+      await ds().query(
+        `DELETE FROM department_role WHERE "departmentId" = ANY($1)`,
+        [[manual.id, ad.id]],
+      );
+      await ds().query(`DELETE FROM departments WHERE id = ANY($1)`, [
+        [manual.id, ad.id],
+      ]);
+    });
+
+    it('Фильтр по департаменту; Карточка пользователя: путь и роль от департамента без переключателя-снятия', async () => {
+      const n = Math.random().toString(36).slice(2, 7);
+      const [parent] = await ds().query(
+        `INSERT INTO departments (name) VALUES ($1) RETURNING id`,
+        [`Регион ${n}`],
+      );
+      const [child] = await ds().query(
+        `INSERT INTO departments (name, "parentId") VALUES ($1, $2) RETURNING id`,
+        [`Склад ${n}`, parent.id],
+      );
+      const author = await role('agent-author');
+      await ds().query(
+        `INSERT INTO department_role ("departmentId", "roleId") VALUES ($1, $2)`,
+        [parent.id, author.id],
+      );
+      const inChild = await userWith('employee');
+      const outside = await userWith('employee');
+      await ds().query(`UPDATE "user" SET "departmentId" = $1 WHERE id = $2`, [
+        child.id,
+        inChild.user.id,
+      ]);
+      const { page } = await admin();
+      await page.getByTestId('nav-users').click();
+      await page.getByTestId('users-department').click();
+      await page
+        .getByRole('option', { name: `Регион ${n}`, exact: true })
+        .click();
+      await page
+        .getByTestId('user-row')
+        .filter({ hasText: inChild.email })
+        .waitFor();
+      await page
+        .getByTestId('user-row')
+        .filter({ hasText: outside.email })
+        .waitFor({ state: 'detached' });
+      // Без вложенных — сотрудник дочернего департамента пропадает.
+      await page.locator('label:has([data-testid=users-nested])').click();
+      await page
+        .getByTestId('users-list')
+        .filter({ hasText: 'Никого не нашлось' })
+        .waitFor();
+      await page.locator('label:has([data-testid=users-nested])').click();
+      await page
+        .getByTestId('user-row')
+        .filter({ hasText: inChild.email })
+        .click();
+      await page.getByTestId('user-card').waitFor();
+      await expect(
+        page.getByTestId('user-department-path').textContent(),
+      ).resolves.toBe(`Регион ${n} / Склад ${n}`);
+      const viaDept = page.locator(
+        '[data-testid=user-role][data-role=agent-author]',
+      );
+      await expect(viaDept.getAttribute('data-on')).resolves.toBe('false');
+      await expect(viaDept.getAttribute('data-via-department')).resolves.toBe(
+        'true',
+      );
+      await expect(
+        viaDept.getByTestId('user-role-source').textContent(),
+      ).resolves.toContain(`Регион ${n}`);
+      await ds().query(
+        `UPDATE "user" SET "departmentId" = NULL WHERE id = $1`,
+        [inChild.user.id],
+      );
+      await ds().query(
+        `DELETE FROM department_role WHERE "departmentId" = $1`,
+        [parent.id],
+      );
+      await ds().query(`DELETE FROM departments WHERE id = ANY($1)`, [
+        [child.id, parent.id],
+      ]);
     });
   });
 });

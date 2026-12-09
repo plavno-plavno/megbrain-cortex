@@ -656,7 +656,7 @@ describe('cortex как MCP-сервер', () => {
         .send({ deviceId, name: 'Ноутбук', platform: 'darwin' })
         .expect(200);
       const c = await connect(opToken);
-      const list = await ok(c, 'users_list', { search: u.email });
+      const list = await ok(c, 'users_list', { q: u.email });
       expect(JSON.stringify(list)).toContain(u.email);
       await ok(c, 'user_set_roles', { userId: u.user.id, roleIds: [role.id] });
       const card = await ok(c, 'user_get', { userId: u.user.id });

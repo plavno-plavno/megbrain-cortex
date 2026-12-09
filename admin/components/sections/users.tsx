@@ -9,6 +9,8 @@ import { Pager } from "@/components/pager";
 import { Confirm } from "@/components/confirm";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
+import { Choice } from "@/components/builder/controls";
+import { useDepartments, type DepartmentLine } from "@/lib/departments";
 import type { Can } from "@/components/console";
 import { useT } from "@/lib/i18n";
 import { DeviceRows, type DeviceView } from "./devices";
@@ -25,9 +27,17 @@ interface UserRow {
   name: string | null;
   status: "active" | "disabled";
   roles: RoleRef[];
+  department: { id: number; name: string } | null;
+  directorySource: string | null;
+}
+interface EffectiveRole extends RoleRef {
+  sources: { source: "direct" | "department"; departmentId: number | null; department: string | null }[];
 }
 type Provisioning = { state: "not_started" | "in_progress" | "done" | "unavailable"; workflowId: string } | { state: "error"; step: string; message: string; workflowId: string };
 interface UserCard extends UserRow {
+  departmentPath: { id: number; name: string }[];
+  effectiveRoles: EffectiveRole[];
+  disabledByDirectory: boolean;
   devices: DeviceView[];
   provisioning: Provisioning;
 }
@@ -47,10 +57,13 @@ export function UsersSection({ can }: { can: Can }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | "active" | "disabled">("");
   const [role, setRole] = useState("");
+  const [dept, setDept] = useState(ANY);
+  const [nested, setNested] = useState(true);
   const [p, setP] = useState(1);
   const roles = useList<RoleRef>("/admin/roles", { limit: 200 });
-  const list = useList<UserRow>("/admin/users", { q, status, role, page: p, limit: 25 });
-  if (open !== null) return <UserCardView id={open} can={can} roles={roles.page?.data ?? []} onBack={() => (setOpen(null), void list.reload())} />;
+  const depts = useDepartments(can("admin:departments:read"));
+  const list = useList<UserRow>("/admin/users", { q, status, role, department: dept === ANY ? undefined : dept, nested: dept !== ANY && dept !== NONE && !nested ? "false" : undefined, page: p, limit: 25 });
+  if (open !== null) return <UserCardView id={open} can={can} roles={roles.page?.data ?? []} lines={depts.lines} onBack={() => (setOpen(null), void list.reload())} />;
   return (
     <Page testId="users" title={t("Пользователи")} lead={t("Сотрудники клиента, их роли и состояние.")}>
       <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
@@ -67,6 +80,23 @@ export function UsersSection({ can }: { can: Can }) {
         />
       </div>
       <Pills value={role} onChange={(v) => (setRole(v), setP(1))} testId="users-role" options={[{ value: "", label: t("любая роль") }, ...(roles.page?.data ?? []).map((r) => ({ value: r.name, label: r.description ?? r.name }))]} />
+      {depts.lines?.length ? (
+        <div className="flex flex-wrap items-center gap-4">
+          <Choice
+            value={dept}
+            onChange={(v) => (setDept(v), setP(1))}
+            testId="users-department"
+            className="h-9 min-w-56 text-sm"
+            options={[{ value: ANY, label: t("любой департамент") }, { value: NONE, label: t("без департамента") }, ...depts.lines.map((l) => ({ value: String(l.id), label: l.path }))]}
+          />
+          {dept !== ANY && dept !== NONE ? (
+            <div className="flex items-center gap-3 text-sm">
+              <Toggle checked={nested} onChange={(v) => (setNested(v), setP(1))} testId="users-nested" />
+              {t("с вложенными департаментами")}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
       <List testId="users-list" empty={t("Никого не нашлось.")}>
         {(list.page?.data ?? []).map((u) => (
@@ -77,7 +107,8 @@ export function UsersSection({ can }: { can: Can }) {
             <div className="row-title min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{u.name ?? u.email}</p>
               <p className="truncate text-xs text-muted-foreground">
-                {u.email} · {u.roles.map((r) => r.name).join(", ") || t("без ролей")}
+                {u.email}
+                {u.department ? ` · ${u.department.name}` : ""} · {u.roles.map((r) => r.name).join(", ") || t("без ролей")}
               </p>
             </div>
             <Badge tone={u.status === "active" ? "ok" : "bad"}>{t(STATUS[u.status])}</Badge>
@@ -90,7 +121,10 @@ export function UsersSection({ can }: { can: Can }) {
   );
 }
 
-function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles: RoleRef[]; onBack: () => void }) {
+const ANY = "any";
+const NONE = "none";
+
+function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can; roles: RoleRef[]; lines: DepartmentLine[] | null; onBack: () => void }) {
   const t = useT();
   const { data: u, error, reload, setData } = useOne<UserCard>(`/admin/users/${id}`);
   const [confirm, setConfirm] = useState<"disable" | null>(null);
@@ -121,6 +155,17 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
       setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Роли не изменены") });
     }
   };
+  const moveTo = async (v: string) => {
+    setMsg(null);
+    try {
+      setData(await api<UserCard>(`/admin/users/${id}/department`, { method: "PUT", body: { departmentId: v === NONE ? null : Number(v) } }));
+    } catch (e) {
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось выполнить действие") });
+    }
+  };
+  // Роли от департаментов: снимаются только в департаменте, здесь — без переключателя.
+  const fromDept = (roleId: number) => u.effectiveRoles.find((r) => r.id === roleId)?.sources.filter((x) => x.source === "department") ?? [];
+  const fromAd = !!u.directorySource;
   const p = u.provisioning;
   return (
     <Page
@@ -137,6 +182,8 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
         <Badge tone={u.status === "active" ? "ok" : "bad"} testId="user-status">
           {t(STATUS[u.status])}
         </Badge>
+        {fromAd ? <Badge testId="user-directory">Active Directory</Badge> : null}
+        {u.disabledByDirectory ? <Badge tone="warn">{t("отключён в Active Directory")}</Badge> : null}
         <div className="flex-1" />
         {can("admin:users:disable") && u.status === "active" ? (
           <Button variant="destructive" onClick={() => setConfirm("disable")} data-testid="user-disable">
@@ -164,14 +211,39 @@ function UserCardView({ id, can, roles, onBack }: { id: number; can: Can; roles:
         </Notice>
       ) : null}
 
+      <Card title={t("Департамент")} testId="user-department">
+        <div className="flex flex-wrap items-center gap-4">
+          <p className="min-w-0 flex-1 text-sm" data-testid="user-department-path">
+            {u.departmentPath.length ? u.departmentPath.map((x) => x.name).join(" / ") : <span className="text-muted-foreground">{t("без департамента")}</span>}
+          </p>
+          {lines && can("admin:users:update") && !fromAd ? (
+            <Choice
+              value={u.department ? String(u.department.id) : NONE}
+              onChange={(v) => void moveTo(v)}
+              testId="user-department-move"
+              className="h-9 min-w-56 text-sm"
+              options={[{ value: NONE, label: t("без департамента") }, ...lines.map((l) => ({ value: String(l.id), label: l.path }))]}
+            />
+          ) : null}
+        </div>
+        {fromAd ? <p className="mt-2 text-xs text-muted-foreground">{t("Департамент задаёт Active Directory и обновляет синхронизация.")}</p> : null}
+      </Card>
+
       <Card title={t("Роли")} testId="user-roles">
+        <p className="mb-3 text-xs text-muted-foreground">{t("Переключатель — роль, назначенная напрямую. Роли департамента снимаются в карточке департамента.")}</p>
         <ul className="space-y-1">
           {roles.map((r) => {
             const has = u.roles.some((x) => x.id === r.id);
+            const via = fromDept(r.id);
             return (
-              <li key={r.id} className="flex items-center gap-3 py-1 text-sm" data-testid="user-role" data-role={r.name} data-on={String(has)}>
+              <li key={r.id} className="flex items-center gap-3 py-1 text-sm" data-testid="user-role" data-role={r.name} data-on={String(has)} data-via-department={String(via.length > 0)}>
                 <span className="flex-1">
                   {r.description ?? r.name} <span className="font-mono text-xs text-muted-foreground">{r.name}</span>
+                  {via.length ? (
+                    <span className="mt-0.5 block text-xs text-muted-foreground" data-testid="user-role-source">
+                      {t("от департамента «{name}»", { name: via.map((x) => x.department).join("», «") })}
+                    </span>
+                  ) : null}
                 </span>
                 <Toggle checked={has} disabled={!can("admin:users:update")} onChange={(v) => void setRoles(r.id, v)} testId={`role-${r.name}`} />
               </li>

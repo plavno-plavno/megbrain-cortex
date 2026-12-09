@@ -137,6 +137,20 @@ const ERRORS: Record<string, string> = {
   device_conflict: "Устройство привязано к другой учётной записи",
   device_mismatch: "Устройство не совпадает с сессией",
   device_revoked: "Доступ устройства отозван",
+  department_cycle: "Нельзя перенести департамент внутрь него самого",
+  department_name_taken: "Департамент с таким названием уже есть на этом уровне",
+  department_not_empty: "В департаменте есть сотрудники или вложенные департаменты",
+  department_managed_by_directory: "Департамент ведёт Active Directory — название и место меняются только синхронизацией",
+  user_managed_by_directory: "Департамент сотрудника задаёт Active Directory",
+  directory_insecure: "Соединение без шифрования: используйте ldaps:// или включите StartTLS",
+  directory_incomplete: "Заполните адрес, учётную запись, пароль и корень поиска",
+  directory_not_configured: "Подключение к Active Directory не настроено",
+  directory_disabled: "Синхронизация с Active Directory выключена",
+  directory_bind_failed: "Контроллер домена отклонил учётную запись или пароль",
+  directory_unreachable: "Контроллер домена недоступен: проверьте адрес и порт",
+  directory_search_failed: "Поиск в каталоге не удался: проверьте корень поиска и фильтр",
+  directory_sync_running: "Синхронизация уже идёт",
+  vault_not_configured: "Хранилище секретов не настроено",
 };
 /** Коды, к тексту которых полезно приложить техническую подробность сервера. */
 const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permission", "connection_in_use", "invalid_connection", "invalid_database", "invalid_llm_connection", "invalid_spec", "400", "422"]);
