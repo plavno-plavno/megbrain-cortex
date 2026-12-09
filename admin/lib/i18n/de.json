@@ -903,5 +903,6 @@
   "шагов {steps} · токенов {tokens} · до {min} мин": "{steps} Schritte · {tokens} Tokens · bis zu {min} Min.",
   "шведский": "Schwedisch",
   "← К агентам": "← Zu den Agenten",
-  "≈ {n} токенов": "≈ {n} Tokens"
+  "≈ {n} токенов": "≈ {n} Tokens",
+  "Проверяющий отклонил черновик: {reason}": "Der Prüfer hat den Entwurf abgelehnt: {reason}"
 }

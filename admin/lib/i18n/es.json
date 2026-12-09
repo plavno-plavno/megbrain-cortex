@@ -903,5 +903,6 @@
   "шагов {steps} · токенов {tokens} · до {min} мин": "pasos {steps} · tokens {tokens} · hasta {min} min",
   "шведский": "sueco",
   "← К агентам": "← A los agentes",
-  "≈ {n} токенов": "≈ {n} tokens"
+  "≈ {n} токенов": "≈ {n} tokens",
+  "Проверяющий отклонил черновик: {reason}": "El revisor rechazó el borrador: {reason}"
 }

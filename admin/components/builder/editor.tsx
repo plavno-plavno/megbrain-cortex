@@ -239,7 +239,12 @@ function Editor({
   const [rollback, setRollback] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [save, setSave] = useState<SaveState>({ kind: "saved", at: draft.updatedAt });
-  const [state, setState] = useState<{ state: DraftView["state"]; submittedBy: string | null; note: string | null }>({ state: draft.state, submittedBy: draft.submittedBy, note: draft.note });
+  const [state, setState] = useState<{ state: DraftView["state"]; submittedBy: string | null; note: string | null; reviewNote: string | null }>({
+    state: draft.state,
+    submittedBy: draft.submittedBy,
+    note: draft.note,
+    reviewNote: draft.reviewNote,
+  });
   const [check, setCheck] = useState<Check | null>(null);
   const [specText, setSpecText] = useState("");
   const revision = useRef(draft.revision);
@@ -279,7 +284,7 @@ function Editor({
         try {
           const d = await api<DraftView>(`/admin/agents/${encodeURIComponent(summary.id)}/draft`, { method: "PUT", body: draftBody(methods.getValues(), revision.current) });
           revision.current = d.revision;
-          setState({ state: d.state, submittedBy: d.submittedBy, note: d.note });
+          setState({ state: d.state, submittedBy: d.submittedBy, note: d.note, reviewNote: d.reviewNote });
           setSave({ kind: "saved", at: d.updatedAt });
           await refreshChecks();
         } catch (e) {
@@ -324,7 +329,7 @@ function Editor({
         body: { note: note || undefined, revision: revision.current },
       });
       if (r.state === "review") {
-        setState({ state: "review", submittedBy: me, note });
+        setState({ state: "review", submittedBy: me, note, reviewNote: null });
         setMsg({ tone: "ok", text: t("Стало опаснее — черновик отправлен на проверку. Опубликует другой человек с правом публикации.") });
       } else {
         setMsg({ tone: "ok", text: t("Опубликована v{version}.", { version: r.version }) });
@@ -404,6 +409,13 @@ function Editor({
             </>
           }
         >
+          {state.state === "draft" && state.reviewNote ? (
+            <div className="mb-5">
+              <Notice tone="bad" testId="review-note">
+                {t("Проверяющий отклонил черновик: {reason}", { reason: state.reviewNote })}
+              </Notice>
+            </div>
+          ) : null}
           {sectionErrors.length ? (
             <div className="mb-5">
               <Notice tone="bad" testId="section-errors">

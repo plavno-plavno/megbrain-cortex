@@ -903,5 +903,6 @@
   "шагов {steps} · токенов {tokens} · до {min} мин": "vaiheita {steps} · tokeneita {tokens} · enintään {min} min",
   "шведский": "ruotsi",
   "← К агентам": "← Agentteihin",
-  "≈ {n} токенов": "≈ {n} tokenia"
+  "≈ {n} токенов": "≈ {n} tokenia",
+  "Проверяющий отклонил черновик: {reason}": "Tarkastaja hylkäsi luonnoksen: {reason}"
 }

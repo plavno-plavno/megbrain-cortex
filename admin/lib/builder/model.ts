@@ -118,11 +118,7 @@ export function toSpec(form: BuilderForm, at: { tenant: string; version: number;
 }
 
 /** Спека и тексты → форма (черновик из действующей версии). */
-export function fromSpec(
-  spec: AgentSpecLike,
-  texts: { instructions: string; skills: Record<string, string> },
-  meta: { title: string; description: string; starters: string[]; run: string[] },
-): BuilderForm {
+export function fromSpec(spec: AgentSpecLike, texts: { instructions: string; skills: Record<string, string> }, meta: { title: string; description: string; starters: string[]; run: string[] }): BuilderForm {
   const tools: FormTool[] = [];
   for (const t of spec.tools) {
     if ("allow" in t) for (const a of t.allow) tools.push(typeof a === "string" ? { key: `${t.ref}/${a}`, approval: "never" } : { key: `${t.ref}/${a.name}`, approval: a.approval ?? "never" });
@@ -150,6 +146,14 @@ export function mentions(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(MENTION)) out.add(m[1]);
   return [...out];
+}
+
+/** Класс подсветки упоминания: подключённый инструмент — `cm-mention`, неподключённый — `cm-mention-missing`. */
+export const mentionClass = (name: string, known: Set<string>) => (known.has(name) ? "cm-mention" : "cm-mention-missing");
+
+/** Разметка подсветки упоминаний в тексте (её же строит редактор инструкций): отрезок `/имя` и класс. */
+export function mentionMarks(text: string, known: Set<string>): { from: number; to: number; name: string; cls: string }[] {
+  return [...text.matchAll(MENTION)].map((m) => ({ from: m.index, to: m.index + m[0].length, name: m[1], cls: mentionClass(m[1], known) }));
 }
 
 /** Короткое имя инструмента для упоминаний: `payments.apply` из `mcp:invoices/payments.apply`, `doc.parse` из `registry:doc.parse@2`. */

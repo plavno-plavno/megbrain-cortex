@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BuilderForm, fromSpec, mentions, shortName, toSpec } from "./model";
+import { BuilderForm, fromSpec, mentionMarks, mentions, shortName, toSpec } from "./model";
 import { PAYMENTS_RECON } from "./fixture";
 import { dangers, formChanges, sectionOf } from "./diff";
 import type { T } from "@/lib/i18n";
@@ -49,6 +49,18 @@ describe("форма ↔ спека", () => {
 describe("упоминания", () => {
   it("находит /инструмент в начале строки и после пробела, но не в путях", () => {
     expect(mentions("/mail.read и через /doc.parse, а не a/b.c или http://x/y")).toEqual(["mail.read", "doc.parse"]);
+  });
+  it("подсветка: подключённый инструмент — фиолетовым, неподключённый — предупреждением; отрезок включает «/»", () => {
+    const text = "Сначала /mail.read, затем (/payments.apply) и /mail.read снова; путь a/b.c не трогаем";
+    const marks = mentionMarks(text, new Set(["mail.read"]));
+    expect(marks.map((m) => [text.slice(m.from, m.to), m.cls])).toEqual([
+      ["/mail.read", "cm-mention"],
+      ["/payments.apply", "cm-mention-missing"],
+      ["/mail.read", "cm-mention"],
+    ]);
+  });
+  it("подсветка: имя не заканчивается точкой или дефисом", () => {
+    expect(mentionMarks("/doc.parse.", new Set()).map((m) => m.name)).toEqual(["doc.parse"]);
   });
 });
 

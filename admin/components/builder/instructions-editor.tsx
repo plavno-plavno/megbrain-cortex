@@ -8,7 +8,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { Decoration, EditorView, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { editorTheme } from "@/components/editor-theme";
-import { RISK_LABEL, type Risk } from "@/lib/builder/model";
+import { MENTION, RISK_LABEL, mentionClass, type Risk } from "@/lib/builder/model";
 import { useI18n } from "@/lib/i18n";
 
 export interface MentionTool {
@@ -44,8 +44,8 @@ const mentionTheme = EditorView.theme({
 /** Подсветка упоминаний `/инструмент`: подключённые — фиолетовым, неподключённые — жёлтым с подчёркиванием. */
 function mentionHighlighter(known: () => Set<string>) {
   const deco = new MatchDecorator({
-    regexp: /(?<=^|[\s(«"])\/([a-z0-9][a-z0-9._-]*[a-z0-9])/g,
-    decoration: (m) => Decoration.mark({ class: known().has(m[1]) ? "cm-mention" : "cm-mention-missing", attributes: { "data-mention": m[1] } }),
+    regexp: MENTION,
+    decoration: (m) => Decoration.mark({ class: mentionClass(m[1], known()), attributes: { "data-mention": m[1] } }),
   });
   return ViewPlugin.fromClass(
     class {

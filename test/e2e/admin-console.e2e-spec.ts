@@ -12,7 +12,15 @@ import { ConnectionsService } from '../../src/modules/connections/connections.se
 import { BuilderService } from '../../src/modules/agents/builder/builder.service';
 import { MemoryBlobStore } from '../../src/modules/agents/builder/blob-store';
 import { LlmService } from '../../src/modules/llm/llm.service';
-import { createUser, login, startApp, TestApp, unique } from '../utils/app';
+import {
+  createRole,
+  createUser,
+  login,
+  startApp,
+  TestApp,
+  unique,
+} from '../utils/app';
+import { AuthzService } from '../../src/modules/authz/authz.service';
 import { startTestVault, TestVault } from '../utils/test-vault';
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
 import { startFakeAd } from '../utils/fake-ad';
@@ -904,6 +912,199 @@ describe('группа 11: консоль администратора', () => {
           )?.value === 'правка A',
       );
       expect(await b.getByTestId('save-conflict').count()).toBe(0);
+    });
+  });
+
+  describe('agent-builder: разделы, инструменты и проверка вторым человеком', () => {
+    let conn: string;
+    let grants: RoleEntity;
+    beforeAll(async () => {
+      (
+        t.app.get(BuilderService) as unknown as { blobs: MemoryBlobStore }
+      ).blobs = new MemoryBlobStore();
+      conn = slug('bconn');
+      const svc = t.app.get(ConnectionsService);
+      await svc.create(
+        {
+          id: conn,
+          title: 'Склад',
+          url: mcp.url,
+          transport: 'streamable-http',
+          auth: { mode: 'none' },
+        },
+        'test',
+      );
+      await svc.refreshTools(conn, 'test');
+      await svc.setRiskClass(conn, 'stock.get', 'read', 'test');
+      await svc.setRiskClass(conn, 'order.create', 'write', 'test');
+      grants = await createRole(t);
+      await t.app.get(AuthzService).setRolePermissions(
+        grants.id,
+        ['stock.get', 'order.create'].map((x) => `connection:use:${conn}:${x}`),
+      );
+    });
+    /** Администратор консоли с правом на инструменты подключения конструктора. */
+    const author = async () => {
+      const u = await createUser(t, {
+        roles: [await role('client-admin'), grants],
+      });
+      return { u, page: await signIn(u.email, u.password) };
+    };
+    const saved = (page: Page) =>
+      page.locator('[data-testid="saved-at"][data-state="saved"]').waitFor();
+    const createAgent = async (page: Page, title: string) => {
+      const id = slug('bld');
+      await page.getByTestId('nav-agents').click();
+      await page.getByTestId('agent-create-open').click();
+      await page.getByTestId('create-title').fill(title);
+      await page.getByTestId('create-id').fill(id);
+      await page.getByTestId('create-submit').click();
+      await page.getByTestId('builder').waitFor();
+      return id;
+    };
+    const section = (page: Page, key: string, state: string) =>
+      page
+        .locator(`[data-testid="bs-${key}"][data-state="${state}"]`)
+        .waitFor();
+
+    it('разделы на форме: инструменты подключения с политикой, ошибка лимита у поля, «/» в инструкциях выбирает инструмент', async () => {
+      const { page } = await author();
+      const id = await createAgent(page, 'Остатки склада');
+
+      // Инструменты: группа подключения, класс риска у строки, политика появляется после выбора.
+      await page.getByTestId('bs-tools').click();
+      const group = page.getByTestId('tool-group').filter({ hasText: 'Склад' });
+      await group.waitFor();
+      expect(await group.getByTestId('tool-row').count()).toBe(2);
+      expect(await group.getByTestId('tool-policy').count()).toBe(0);
+      await group.getByTestId('tool-stock.get').click();
+      await group.getByTestId('tool-policy').waitFor();
+      await saved(page);
+
+      // Лимиты: значение выше допустимого — ошибка у поля и в разделе.
+      await page.getByTestId('bs-limits').click();
+      await page.getByTestId('f-max-steps').fill('20000');
+      await expect(
+        page.getByTestId('f-max-steps-error').textContent(),
+      ).resolves.toContain('10 000');
+      await section(page, 'limits', 'error');
+      expect(await page.getByTestId('publish-open').isDisabled()).toBe(true);
+      await page.getByTestId('f-max-steps').fill('20');
+      await section(page, 'limits', 'ok');
+      expect(await page.getByTestId('f-max-steps-error').count()).toBe(0);
+
+      // Инструкции: «/» открывает список инструментов, выбор вставляет упоминание с подсветкой.
+      await page.getByTestId('bs-instructions').click();
+      await page
+        .locator('[data-testid="section-instructions"] .cm-content')
+        .first()
+        .click();
+      await page.keyboard.type('Проверь остатки через /sto');
+      const option = page
+        .locator('.cm-tooltip-autocomplete li')
+        .filter({ hasText: 'stock.get' });
+      await option.waitFor();
+      await option.click();
+      await page
+        .locator(
+          '[data-testid="section-instructions"] .cm-mention[data-mention="stock.get"]',
+        )
+        .waitFor();
+      await page.getByTestId('f-instructions-tokens').waitFor();
+      await saved(page);
+      await section(page, 'instructions', 'ok');
+
+      const [d] = await ds().query(
+        `SELECT spec, texts FROM agent_draft WHERE "agentId" = $1`,
+        [id],
+      );
+      expect(JSON.stringify(d.spec)).toContain(`mcp:${conn}`);
+      expect(d.spec.limits.maxSteps).toBe(20);
+      expect(JSON.stringify(d.texts)).toContain('/stock.get');
+    });
+
+    it('более опасная версия: автор отправляет на проверку, проверяющий отклоняет с причиной, затем одобряет', async () => {
+      const { page } = await author();
+      const id = await createAgent(page, 'Заказы поставщику');
+      await page.getByTestId('bs-tools').click();
+      const group = page.getByTestId('tool-group').filter({ hasText: 'Склад' });
+      await group.getByTestId('tool-stock.get').click();
+      await page.getByTestId('bs-instructions').click();
+      await page
+        .locator('[data-testid="section-instructions"] .cm-content')
+        .first()
+        .click();
+      await page.keyboard.type('Смотри остатки.');
+      await saved(page);
+      // Только чтение — публикуется сразу.
+      await page.getByTestId('publish-open').click();
+      await page.getByTestId('publish-dialog').locator('textarea').fill('v1');
+      await page.getByTestId('publish-ok').click();
+      await page
+        .getByTestId('draft-state')
+        .filter({ hasText: 'действует v1' })
+        .waitFor();
+
+      // Инструмент записи — стало опаснее, публикация превращается в отправку на проверку.
+      await page.getByTestId('bs-tools').click();
+      await group.getByTestId('tool-order.create').click();
+      await saved(page);
+      await page
+        .getByTestId('publish-open')
+        .locator('[aria-label="Отправить на проверку"]')
+        .waitFor();
+      await page.getByTestId('publish-open').click();
+      await page
+        .getByTestId('publish-dialog')
+        .locator('textarea')
+        .fill('заказы');
+      await page.getByTestId('publish-ok').click();
+      await page.getByTestId('review-badge').waitFor();
+      expect(await page.getByTestId('publish-open').isDisabled()).toBe(true);
+      expect(await page.getByTestId('review-approve').count()).toBe(0);
+
+      // Проверяющий отклоняет с причиной.
+      const { page: rp } = await author();
+      await rp.goto(`${adminUrl}/agents/${id}/edit`);
+      await rp.getByTestId('review-badge').waitFor();
+      await rp.getByTestId('review-reject').click();
+      await rp
+        .getByTestId('confirm')
+        .locator('textarea, input')
+        .first()
+        .fill('нужно согласование на order.create');
+      await rp.getByTestId('confirm-ok').click();
+      await rp.getByTestId('review-note').waitFor();
+      expect(await rp.getByTestId('review-badge').count()).toBe(0);
+
+      // Автор видит причину; версия не создана.
+      await page.reload();
+      await expect(
+        page.getByTestId('review-note').textContent(),
+      ).resolves.toContain('нужно согласование на order.create');
+      await expect(
+        page.getByTestId('draft-state').textContent(),
+      ).resolves.toContain('действует v1');
+
+      // Повторная отправка — проверяющий одобряет и публикует v2.
+      await page.getByTestId('publish-open').click();
+      await page
+        .getByTestId('publish-dialog')
+        .locator('textarea')
+        .fill('заказы, повторно');
+      await page.getByTestId('publish-ok').click();
+      await page.getByTestId('review-badge').waitFor();
+      await rp.reload();
+      await rp.getByTestId('review-approve').click();
+      await rp
+        .getByTestId('draft-state')
+        .filter({ hasText: 'действует v2' })
+        .waitFor();
+      const [a] = await ds().query(
+        `SELECT "currentVersion" FROM agent WHERE id = $1`,
+        [id],
+      );
+      expect(a.currentVersion).toBe(2);
     });
   });
 

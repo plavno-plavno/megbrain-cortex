@@ -903,5 +903,6 @@
   "шагов {steps} · токенов {tokens} · до {min} мин": "{steps} steg · {tokens} tokens · upp till {min} min",
   "шведский": "svenska",
   "← К агентам": "← Till agenterna",
-  "≈ {n} токенов": "≈ {n} tokens"
+  "≈ {n} токенов": "≈ {n} tokens",
+  "Проверяющий отклонил черновик: {reason}": "Granskaren avvisade utkastet: {reason}"
 }
