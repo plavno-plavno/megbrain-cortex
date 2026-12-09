@@ -8,5 +8,6 @@ import { ShutdownController } from './shutdown.controller';
   imports: [AuthModule, DevicesModule],
   controllers: [ShutdownController],
   providers: [ShutdownService],
+  exports: [ShutdownService],
 })
 export class ShutdownModule {}

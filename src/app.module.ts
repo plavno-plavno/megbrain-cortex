@@ -29,6 +29,7 @@ import { SessionModule } from '@modules/session/session.module';
 import { MailerModule } from '@modules/mailer/mailer.module';
 import { OrganizationsModule } from '@modules/organizations/organization.module';
 import { DepartmentsModule } from '@modules/departments/department.module';
+import { DirectoryModule } from '@modules/directory/directory.module';
 import { PermissionsModule } from '@modules/permission/permissions.module';
 import { TwofaModule } from '@modules/twofa/twofa.module';
 import { RolesModule } from '@modules/role/roles.module';
@@ -70,6 +71,7 @@ export const ModulesRunning = [
   RolesModule,
   EventEmitterModule,
   DepartmentsModule,
+  DirectoryModule,
   PolicyModule,
   KeysModule,
   AuthzModule,

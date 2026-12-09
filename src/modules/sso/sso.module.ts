@@ -1,3 +1,4 @@
+import { DirectorySettingsModule } from '@modules/directory/directory-settings.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '@modules/audit/audit.module';
@@ -25,6 +26,7 @@ import { ProvisioningModule } from '@modules/provisioning/provisioning.module';
     ProvisioningModule,
     JwtModule.register({}),
     AuditModule,
+    DirectorySettingsModule,
     TypeOrmModule.forFeature([OAuthClientEntity, OAuthConsentEntity]),
   ],
   controllers: [OAuthController],

@@ -416,7 +416,7 @@ export class DepartmentsAdminService {
   }
 
   /** Итоговые роли пользователей до изменения — чтобы сообщить runtime только о тех, у кого они поменялись. */
-  private async snapshot(
+  async snapshot(
     m: EntityManager,
     userIds: number[],
   ): Promise<Map<number, string>> {
@@ -431,7 +431,7 @@ export class DepartmentsAdminService {
     return map;
   }
 
-  private async notifyChanged(
+  async notifyChanged(
     m: EntityManager,
     before: Map<number, string>,
   ): Promise<void> {

@@ -23,6 +23,7 @@ import {
   AuthorizeParams,
   AuthorizeRedirect,
   AuthorizeRequestError,
+  LoginThrottledError,
   SsoService,
 } from './sso.service';
 
@@ -58,7 +59,7 @@ export function page(
     .send(loginPageHtml(body, lang));
 }
 
-function loginForm(id: string, lang: string, error?: string) {
+function loginForm(id: string, lang: string, error?: string, byLogin = false) {
   const t = pageT(lang);
   return (
     `<p class="r" style="--d:1.2s">${t('Вход в организацию')}</p>` +
@@ -66,7 +67,8 @@ function loginForm(id: string, lang: string, error?: string) {
     `<form class="r" style="--d:1.35s" method="post" action="/oauth/login">` +
     `<input type="hidden" name="request" value="${esc(id)}">` +
     `<input type="hidden" name="lang" value="${esc(lang)}">` +
-    `<div class="f"><input id="email" name="email" type="email" placeholder=" " autocomplete="username" required><label for="email">E-mail</label></div>` +
+    // С входом паролем AD поле принимает и логин домена (`ivanov`, `ivanov@corp.local`).
+    `<div class="f"><input id="email" name="email" type="${byLogin ? 'text' : 'email'}" placeholder=" " autocomplete="username" required><label for="email">${byLogin ? t('E-mail или логин') : 'E-mail'}</label></div>` +
     `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required><label for="password">${t('Пароль')}</label></div>` +
     `<button type="submit">${t('Войти')}</button></form>`
   );
@@ -145,7 +147,12 @@ export class OAuthController {
       return page(
         reply,
         200,
-        loginForm(await this.sso.startLocal(pending), lang),
+        loginForm(
+          await this.sso.startLocal(pending),
+          lang,
+          undefined,
+          await this.sso.directoryLoginEnabled(),
+        ),
         this.sso.formActionSources(pending),
         lang,
       );
@@ -202,13 +209,31 @@ export class OAuthController {
       return page(
         reply,
         401,
-        loginForm(b.request ?? '', lang, 'Неверный e-mail или пароль'),
+        loginForm(
+          b.request ?? '',
+          lang,
+          'Неверный e-mail или пароль',
+          await this.sso.directoryLoginEnabled(),
+        ),
         this.sso.formActionSources(pending ?? undefined),
         lang,
       );
     } catch (e) {
       if (e instanceof AuthorizeRequestError)
         return page(reply, 400, requestError(e, lang), [], lang);
+      if (e instanceof LoginThrottledError)
+        return page(
+          reply,
+          429,
+          loginForm(
+            b.request ?? '',
+            lang,
+            e.message,
+            await this.sso.directoryLoginEnabled(),
+          ),
+          this.sso.formActionSources(pending ?? undefined),
+          lang,
+        );
       throw e;
     }
   }

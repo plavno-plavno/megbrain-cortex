@@ -10,3 +10,5 @@ process.env.CORTEX_KEY_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString(
   'base64',
 );
 process.env.NODE_ENV ??= 'test';
+// Синхронизация с AD по расписанию в тестах не запускается: тесты вызывают её явно.
+process.env.CORTEX_DIRECTORY_SCHEDULE = 'off';

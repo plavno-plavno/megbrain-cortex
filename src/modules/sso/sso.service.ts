@@ -1,4 +1,7 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
+import Redis from 'ioredis';
+import { createHash } from 'node:crypto';
+import { DirectoryLoginService } from '@modules/directory/directory-login.service';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
@@ -83,6 +86,15 @@ type PendingConsent = Pending & { userId: number };
 const PENDING_TTL = 600;
 const CODE_TTL = 60;
 const CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
+const LOGIN_MAX_FAILURES = 10;
+const LOGIN_WINDOW_SEC = 15 * 60;
+
+/** Слишком много неудачных попыток входа формой для этого логина. */
+export class LoginThrottledError extends Error {
+  constructor() {
+    super('Слишком много попыток входа. Попробуйте через 15 минут.');
+  }
+}
 
 /**
  * Вход сотрудника (identity-access; задачи 3.1–3.3). Для десктоп-клиента и консоли cortex —
@@ -108,6 +120,8 @@ export class SsoService {
     private readonly mcpSettings: McpSettingsService,
     private readonly audit: AuditService,
     @InjectDataSource() private readonly ds: DataSource,
+    private readonly directory: DirectoryLoginService,
+    @Inject('RedisClient') private readonly redis: Redis,
   ) {}
 
   private get sso() {
@@ -259,20 +273,63 @@ export class SsoService {
       throw new AuthorizeRequestError(
         'Запрос входа устарел или уже использован. Начните вход заново в приложении.',
       );
+    // Ограничение частоты: не больше LOGIN_MAX_FAILURES неудачных попыток на логин за LOGIN_WINDOW_SEC.
+    const failKey = `login-fail:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
+    if (Number(await this.redis.get(failKey)) >= LOGIN_MAX_FAILURES) {
+      await this.store.put('local', id, pending, PENDING_TTL);
+      throw new LoginThrottledError();
+    }
+    const userId = await this.checkPassword(email, password);
+    if (userId === null) {
+      await this.redis
+        .multi()
+        .incr(failKey)
+        .expire(failKey, LOGIN_WINDOW_SEC)
+        .exec();
+      // Форма показывается снова с тем же запросом.
+      await this.store.put('local', id, pending, PENDING_TTL);
+      return null;
+    }
+    return this.redirectWithCode(pending, userId);
+  }
+
+  /** Включён ли вход паролем AD: форма тогда принимает логин, а не только e-mail. */
+  directoryLoginEnabled(): Promise<boolean> {
+    return this.directory.enabled();
+  }
+
+  /**
+   * Проверка пароля формы: пользователь каталога — bind'ом в AD (directory-sync, «Вход паролем каталога»),
+   * остальные — локальным паролем. Возвращает номер пользователя или null.
+   */
+  private async checkPassword(
+    login: string,
+    password: string,
+  ): Promise<number | null> {
+    let fromDirectory: number | null | undefined;
+    try {
+      fromDirectory = await this.directory.verify(login, password);
+    } catch (e) {
+      // Каталог недоступен: вход отклоняется; в лог — только код, без логина и пароля.
+      this.log.warn(
+        `directory login unavailable: ${(e as { code?: string }).code ?? 'error'}`,
+      );
+      fromDirectory = null;
+    }
+    if (fromDirectory !== undefined) {
+      if (fromDirectory === null) return null;
+      const user = await this.users.findOne({ id: fromDirectory });
+      return user?.status?.id === StatusEnum.active ? user.id : null;
+    }
     const user = await this.users.findOne({
-      email: email.trim().toLowerCase(),
+      email: login.trim().toLowerCase(),
     });
     const ok =
       !!user?.password &&
       (await bcrypt.compare(password, user.password)) &&
       user.status?.id === StatusEnum.active &&
       this.auth.localLoginAllowed(user);
-    if (!ok || !user) {
-      // Форма показывается снова с тем же запросом.
-      await this.store.put('local', id, pending, PENDING_TTL);
-      return null;
-    }
-    return this.redirectWithCode(pending, user.id);
+    return ok && user ? user.id : null;
   }
 
   /** `POST /oauth/token`. */
