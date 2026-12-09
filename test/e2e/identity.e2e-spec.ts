@@ -220,6 +220,52 @@ describe('группа 3: вход через OIDC, роли, обновлени
     );
   });
 
+  it('identity-access: Браузер не открыл приложение — приложение забирает код по state один раз, код меняется на токен', async () => {
+    const { verifier, challenge } = pkce();
+    const state = 'handoff-state-0123456789';
+    const handoff = (s: string) =>
+      fetch(`${t.url}/oauth/handoff`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ client_id: DESKTOP.clientId, state: s }),
+      });
+    // Вход ещё не завершён.
+    const early = await handoff(state);
+    expect(early.status).toBe(400);
+    expect((await early.json()).error).toBe('authorization_pending');
+
+    const first = await fetch(
+      authorizeUrl(t, { challenge, state, local: true }),
+    );
+    const id = /name="request" value="([^"]+)"/.exec(await first.text())?.[1];
+    await fetch(`${t.url}/oauth/login`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        request: id as string,
+        email: OPERATOR.email(),
+        password: OPERATOR.password(),
+      }).toString(),
+    });
+    // Чужой state ничего не получает.
+    expect((await handoff('other-state-0123456789')).status).toBe(400);
+    const res = await handoff(state);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { code: string; state: string };
+    expect(body.state).toBe(state);
+    // Повторно код не выдаётся.
+    expect((await handoff(state)).status).toBe(400);
+    const tok = await tokenRequest(t, {
+      grant_type: 'authorization_code',
+      code: body.code,
+      code_verifier: verifier,
+      redirect_uri: DESKTOP.redirectUri,
+      client_id: DESKTOP.clientId,
+    });
+    expect(tok.status).toBe(200);
+  });
+
   it('язык формы входа: ui_locales, затем Accept-Language, иначе русский; RTL для арабского', async () => {
     const { challenge } = pkce();
     const url = authorizeUrl(t, { challenge, state: 's', local: true });

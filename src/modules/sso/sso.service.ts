@@ -554,16 +554,74 @@ export class SsoService {
       ...(p.dynamic ? { dynamic: true } : {}),
     };
     await this.store.put('code', code, issued, CODE_TTL);
+    await this.handOver(p, { code, state: p.state });
     return withQuery(p.redirectUri, { code, state: p.state });
   }
 
   redirectWithError(p: Pending, error: string, description: string): string {
+    void this.handOver(p, {
+      error,
+      error_description: description,
+      state: p.state,
+    }).catch(() => undefined);
     return withQuery(p.redirectUri, {
       error,
       error_description: description,
       state: p.state,
     });
   }
+
+  /**
+   * Передача результата входа приложению без перехода по ссылке схемы (`megabrain://`): браузер не всегда
+   * открывает приложение. Ключ — хэш `client_id` и `state`; код без PKCE-верификатора приложения бесполезен.
+   */
+  private async handOver(
+    p: Pending,
+    result: Record<string, string>,
+  ): Promise<void> {
+    if (p.dynamic || /^https?:/i.test(p.redirectUri)) return;
+    await this.store.put(
+      'handoff',
+      handoffKey(p.clientId, p.state),
+      result,
+      CODE_TTL,
+    );
+  }
+
+  /** `POST /oauth/handoff`: результат входа по `state` — один раз; пока вход не завершён — `authorization_pending`. */
+  async handoff(body: Record<string, unknown>) {
+    const clientId = body.client_id;
+    const state = body.state;
+    if (
+      typeof clientId !== 'string' ||
+      typeof state !== 'string' ||
+      state.length < 16 ||
+      state.length > 512 ||
+      !this.client(clientId)
+    )
+      throw new OAuthError(
+        400,
+        'invalid_request',
+        'invalid_request',
+        'client_id and state are required',
+      );
+    const r = await this.store.take<Record<string, string>>(
+      'handoff',
+      handoffKey(clientId, state),
+    );
+    if (!r)
+      throw new OAuthError(
+        400,
+        'authorization_pending',
+        'authorization_pending',
+        'sign-in is not finished yet',
+      );
+    return r;
+  }
+}
+
+function handoffKey(clientId: string, state: string): string {
+  return createHash('sha256').update(`${clientId}\n${state}`).digest('hex');
 }
 
 function withQuery(uri: string, q: Record<string, string>): string {

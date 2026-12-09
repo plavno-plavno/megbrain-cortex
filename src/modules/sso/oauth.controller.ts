@@ -337,6 +337,13 @@ export class OAuthController {
   }
 
   @Public()
+  @Post('handoff')
+  @HttpCode(200)
+  handoff(@Body() body: Record<string, unknown>) {
+    return this.sso.handoff(body ?? {});
+  }
+
+  @Public()
   @Post('token')
   @HttpCode(200)
   token(@Body() body: Record<string, unknown>) {
