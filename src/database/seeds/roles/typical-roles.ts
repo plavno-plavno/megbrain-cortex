@@ -17,7 +17,34 @@ export interface TypicalRole {
   };
 }
 
-const OFFICE = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'csv'];
+const OFFICE = [
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'odt',
+  'ods',
+  'odp',
+  'rtf',
+  'txt',
+  'md',
+  'csv',
+  'tsv',
+  'json',
+  'xml',
+  'yaml',
+  'yml',
+  'html',
+  'log',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+];
 
 export const SUPERUSER_ROLE = {
   id: 1,
