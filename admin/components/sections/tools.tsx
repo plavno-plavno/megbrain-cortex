@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Cable, ChevronRight, Plus, RefreshCw, Wrench } from "lucide-react";
+import { ArrowLeft, Cable, ChevronRight, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
 import { api, ApiError, fmt } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
 import { Page } from "@/components/page";
@@ -57,6 +57,47 @@ interface ConnTool {
 type Msg = { tone: "ok" | "bad"; text: string } | null;
 const errText = (e: unknown, d: string) => (e instanceof ApiError ? e.message : d);
 
+function DeleteConnectionConfirm({
+  conn,
+  onClose,
+  onDeleted,
+}: {
+  conn: { id: string; title: string | null };
+  onClose: () => void;
+  onDeleted: (revokedGrants: number) => Promise<void> | void;
+}) {
+  const t = useT();
+  return (
+    <Confirm
+      title={t("Удалить подключение?")}
+      object={`${conn.title ?? conn.id} (mcp:${conn.id})`}
+      consequences={t(
+        "Подключение, его инструменты и права всех ролей на них будут удалены; идущие запуски потеряют инструменты подключения. Секрет в vault не затрагивается. Подключение, которое использует опубликованный агент, удалить нельзя.",
+      )}
+      action={t("Удалить")}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const r = await api<{ revokedGrants: number }>(`/connections/${encodeURIComponent(conn.id)}`, {
+          method: "DELETE",
+          body: { reason },
+        }).catch((e: unknown) => {
+          if (e instanceof ApiError && e.code === "connection_in_use") {
+            throw new ApiError(
+              e.status,
+              e.code,
+              t("Подключение использует опубликованный агент ({agent}). Сначала уберите его из спеки агента или закройте подключение.", {
+                agent: e.message.replace(/^.*?:\s*/, ""),
+              }),
+            );
+          }
+          throw e;
+        });
+        await onDeleted(r.revokedGrants);
+      }}
+    />
+  );
+}
+
 /** Права ролей на один инструмент: включение роли добавляет грант, выключение — снимает. */
 function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: RoleRow[]; can: Can; onChanged: () => Promise<void> }) {
   const t = useT();
@@ -98,6 +139,7 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
   const builtin = useList<BuiltinTool>("/admin/tools", { limit: 200 });
   const [msg, setMsg] = useState<Msg>(null);
   const [roleOf, setRoleOf] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ConnRow | null>(null);
 
   if (creating)
     return (
@@ -138,11 +180,15 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
         ) : null
       }
     >
-      {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
+      {msg ? (
+        <Notice tone={msg.tone} testId={tab === "connections" ? "connections-msg" : undefined}>
+          {msg.text}
+        </Notice>
+      ) : null}
       {tab === "connections" ? (
         <List testId="connections-list" empty={t("Подключений пока нет.")}>
           {(conns.page?.data ?? []).map((c) => (
-            <Row key={c.id} testId="connection-row" onClick={() => setOpen(c.id)}>
+            <Row key={c.id} testId="connection-row" className="group" onClick={() => setOpen(c.id)}>
               <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
                 <Cable className="h-4 w-4 text-muted-foreground" />
               </span>
@@ -154,6 +200,21 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
                 </p>
               </div>
               <Badge tone={c.status === "open" ? "ok" : "bad"}>{c.status === "open" ? t("открыто") : t("закрыто")}</Badge>
+              {can("admin:connections:delete") ? (
+                <button
+                  type="button"
+                  title={t("Удалить подключение")}
+                  aria-label={t("Удалить {name}", { name: c.title ?? c.id })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRemoving(c);
+                  }}
+                  className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground opacity-60 transition-[opacity,color,background-color] duration-500 hover:bg-red-500/10 hover:text-red-300 group-hover:opacity-100"
+                  data-testid="connection-delete"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              ) : null}
               <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
             </Row>
           ))}
@@ -186,6 +247,22 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
           ))}
         </List>
       )}
+      {removing ? (
+        <DeleteConnectionConfirm
+          conn={removing}
+          onClose={() => setRemoving(null)}
+          onDeleted={async (revokedGrants) => {
+            await conns.reload();
+            setMsg({
+              tone: "ok",
+              text: t("Подключение {name} удалено; снято прав ролей: {n}.", {
+                name: removing.title ?? removing.id,
+                n: revokedGrants,
+              }),
+            });
+          }}
+        />
+      ) : null}
     </Page>
   );
 }
@@ -194,6 +271,7 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
   const t = useT();
   const c = useOne<Omit<ConnRow, "tools" | "pendingTools"> & { tools: ConnTool[] }>(`/connections/${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [bulkRisk, setBulkRisk] = useState<Risk | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const [roleOf, setRoleOf] = useState<string | null>(null);
@@ -250,6 +328,11 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
             onClick={() => void act(async () => ((await api<{ status: string }>(`${path}/open`, { method: "POST", body: {} })).status === "open" ? t("Подключение снова открыто.") : t("Состояние не изменилось.")))}
           >
             {t("Открыть")}
+          </Button>
+        ) : null}
+        {can("admin:connections:delete") ? (
+          <Button variant="outline" onClick={() => setConfirmDelete(true)} data-testid="connection-card-delete">
+            <Trash2 className="h-4 w-4" /> {t("Удалить")}
           </Button>
         ) : null}
       </div>
@@ -375,6 +458,15 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
             const r = await api<{ status: string }>(`${path}/close`, { method: "POST", body: { reason } });
             await c.reload();
             setMsg({ tone: "ok", text: r.status === "closed" ? t("Подключение закрыто.") : t("Состояние: {status}", { status: r.status }) });
+          }}
+        />
+      ) : null}
+      {confirmDelete ? (
+        <DeleteConnectionConfirm
+          conn={{ id: d.id, title: d.title }}
+          onClose={() => setConfirmDelete(false)}
+          onDeleted={() => {
+            onBack();
           }}
         />
       ) : null}

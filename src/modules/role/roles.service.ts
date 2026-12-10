@@ -5,7 +5,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { CreateRoleDto } from '@rolesModule/dto/create-role.dto';
 import { UpdateRoleDto } from '@rolesModule/dto/update-role.dto';
 import { RoleEntity } from '@rolesModule/entities/role.entity';
@@ -14,6 +14,7 @@ import { DeleteRecordResponseDto } from '@utils/dto/delete-record-response.dto';
 import { ModuleRef } from '@nestjs/core';
 import { ServiceAbstract } from '@utils/abstracts/serviceAbstract';
 import { User } from '@usersModule/entities/user.entity';
+import { AuditService } from '@modules/audit/audit.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { normalizeFileTypes } from '@modules/devices/device-policy';
 
@@ -91,43 +92,83 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
    * application is concerned. Their rows do still hold the foreign key, which
    * is why remove() detaches them before deleting.
    */
-  private async countRoleHolders(id: number) {
-    const manager = this.repository.manager;
+  private async countRoleHolders(
+    id: number,
+    manager: EntityManager = this.repository.manager,
+  ) {
     const users = await manager.count(User, { where: { roles: { id } } });
-    return { users, total: users };
+    const deptRows: { n: number }[] = await manager.query(
+      'SELECT COUNT(*)::int AS n FROM department_role WHERE "roleId" = $1',
+      [id],
+    );
+    const departments = deptRows[0]?.n ?? 0;
+    return { users, departments, total: users + departments };
   }
 
   /**
    * Removes a role by its ID.
    *
-   * Refuses while anything still references the role, rather than letting the
-   * foreign key violation surface as a 500. Holders are never reassigned:
-   * moving them would change data the caller did not ask to change, so the
-   * caller is told what is in the way and decides.
-   *
-   * @param id - Unique identifier of the role to remove.
-   * @returns Promise resolving to a DeleteRecordResponseDto with the number of records deleted.
-   * @throws ConflictException if any user, lead or plan still references the role.
+   * Refuses for the protected `superuser` role or while active users or departments still
+   * reference the role, rather than letting the foreign key violation surface as a 500.
    */
-  async remove(id: number): Promise<DeleteRecordResponseDto> {
-    const holders = await this.countRoleHolders(id);
+  async remove(
+    id: number,
+    actor = 'system',
+    reason: string | null = null,
+  ): Promise<DeleteRecordResponseDto> {
+    return this.repository.manager.transaction(async (m) => {
+      const role = await m.findOne(RoleEntity, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!role) {
+        throw new NotFoundException({
+          code: 'unknown_role',
+          message: `Role with id ${id} not found`,
+        });
+      }
+      if (role.name === 'superuser') {
+        throw new ConflictException({
+          code: 'protected_role',
+          message: 'superuser role cannot be deleted',
+        });
+      }
 
-    if (holders.total > 0) {
-      throw new ConflictException({
-        message: 'Role is still in use and cannot be deleted',
-        holders: {
-          users: holders.users,
+      const holders = await this.countRoleHolders(id, m);
+      if (holders.total > 0) {
+        throw new ConflictException({
+          code: 'role_in_use',
+          message: 'Role is still in use and cannot be deleted',
+          holders: {
+            users: holders.users,
+            departments: holders.departments,
+          },
+          params: {
+            users: holders.users,
+            departments: holders.departments,
+          },
+        });
+      }
+
+      // Мягко удалённые пользователи не считаются держателями, но их связь с ролью удаляется вместе с ролью.
+      await m.query('DELETE FROM user_role WHERE "roleId" = $1', [id]);
+
+      const deleteResult = await m.delete(RoleEntity, id);
+      await this.moduleRef
+        .get(PolicyVersionService, { strict: false })
+        .bump(m);
+      await this.moduleRef.get(AuditService, { strict: false }).record(m, {
+        actor,
+        action: 'role.deleted',
+        subjectType: 'role',
+        subjectId: String(id),
+        reason,
+        details: {
+          name: role.name,
+          description: role.description,
         },
       });
-    }
-
-    // Мягко удалённые пользователи не считаются держателями, но их связь с ролью удаляется вместе с ролью.
-    await this.repository.manager.query(
-      'DELETE FROM user_role WHERE "roleId" = $1',
-      [id],
-    );
-
-    const deleteResult = await this.repository.delete(id);
-    return { amountDeleted: deleteResult.affected || 0 };
+      return { amountDeleted: deleteResult.affected || 0 };
+    });
   }
 }

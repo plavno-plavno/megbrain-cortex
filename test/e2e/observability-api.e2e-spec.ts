@@ -486,4 +486,298 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       subjectId: liveRun,
     });
   });
+
+  it('фильтрует сессии агента, возвращает телеметрию Tier 1, сверяет Temporal и не требует admin:users:read', async () => {
+    const empRole = await ds()
+      .getRepository(RoleEntity)
+      .findOneByOrFail({ name: 'employee' });
+    const elena = await createUser(t, {
+      roles: [empRole],
+      email: `${unique('elena.petrova')}@acme.local`,
+    });
+    await ds().query(
+      `UPDATE "user" SET "firstName" = $1, "lastName" = $2 WHERE "id" = $3`,
+      ['Елена', 'Петрова', elena.user.id],
+    );
+    const bob = await createUser(t, {
+      roles: [empRole],
+      email: `${unique('bob.sidorov')}@acme.local`,
+    });
+
+    const agId = unique('telemetry-ag');
+    const rElena1 = unique('t-el-1');
+    const rElena2 = unique('t-el-2');
+    const rBob1 = unique('t-bob-1');
+    const rLive = unique('t-live');
+    const rStale = unique('t-stale');
+
+    await consumer().ingestEvents([
+      {
+        schema: 1,
+        id: `${rElena1}@1#1`,
+        type: 'run.started',
+        time: '2026-12-01T10:00:00.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 1 },
+        runId: rElena1,
+        kind: 'harness',
+        spaceId: 'space:alpha',
+        model: { provider: 'openai', id: 'gpt-4o-mini' },
+      },
+      {
+        schema: 1,
+        id: `${rElena1}@1#2`,
+        type: 'tool.called',
+        time: '2026-12-01T10:00:01.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 1 },
+        runId: rElena1,
+        toolCallId: 'tc_1',
+        tool: 'crm.lookup',
+        outcome: 'ok',
+        durationMs: 25,
+      },
+      {
+        schema: 1,
+        id: `${rElena1}@1#3`,
+        type: 'turn.completed',
+        time: '2026-12-01T10:00:02.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 1 },
+        runId: rElena1,
+        kind: 'harness',
+        spaceId: 'space:alpha',
+        turn: 1,
+        steps: 2,
+        usage: { inputTokens: 100, outputTokens: 50, totalTokens: 150 },
+        model: { provider: 'openai', id: 'gpt-4o-mini' },
+      },
+      {
+        schema: 1,
+        id: `${rElena1}@1#4`,
+        type: 'run.completed',
+        time: '2026-12-01T10:00:04.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 1 },
+        runId: rElena1,
+        status: 'completed',
+        durationMs: 4000,
+        usage: { inputTokens: 100, outputTokens: 50, totalTokens: 150 },
+      },
+      {
+        schema: 1,
+        id: `${rElena2}@2#1`,
+        type: 'run.started',
+        time: '2026-12-08T12:00:00.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rElena2,
+        kind: 'space_thread',
+        spaceId: 'space:beta',
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+      },
+      {
+        schema: 1,
+        id: `${rElena2}@2#2`,
+        type: 'tool.called',
+        time: '2026-12-08T12:00:01.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rElena2,
+        toolCallId: 'tc_2',
+        tool: 'erp.write',
+        outcome: 'denied',
+        durationMs: 12,
+      },
+      {
+        schema: 1,
+        id: `${rElena2}@2#3`,
+        type: 'run.completed',
+        time: '2026-12-08T12:00:02.000Z',
+        tenant: 'acme',
+        user: `user:${elena.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rElena2,
+        status: 'failed',
+        reason: 'tool_denied',
+        durationMs: 2000,
+        usage: { inputTokens: 40, outputTokens: 10, totalTokens: 50 },
+      },
+      {
+        schema: 1,
+        id: `${rBob1}@2#1`,
+        type: 'run.started',
+        time: '2026-12-09T14:00:00.000Z',
+        tenant: 'acme',
+        user: `user:${bob.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rBob1,
+        kind: 'harness',
+        spaceId: 'space:alpha',
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+      },
+      {
+        schema: 1,
+        id: `${rBob1}@2#2`,
+        type: 'run.completed',
+        time: '2026-12-09T14:00:05.000Z',
+        tenant: 'acme',
+        user: `user:${bob.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rBob1,
+        status: 'completed',
+        durationMs: 5000,
+        usage: { inputTokens: 300, outputTokens: 100, totalTokens: 400 },
+      },
+      {
+        schema: 1,
+        id: `${rLive}@2#1`,
+        type: 'run.started',
+        time: '2026-12-10T15:00:00.000Z',
+        tenant: 'acme',
+        user: `user:${bob.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rLive,
+        kind: 'harness',
+      },
+      {
+        schema: 1,
+        id: `${rStale}@2#1`,
+        type: 'run.started',
+        time: '2026-12-10T15:01:00.000Z',
+        tenant: 'acme',
+        user: `user:${bob.user.id}`,
+        agent: { id: agId, version: 2 },
+        runId: rStale,
+        kind: 'harness',
+      },
+    ]);
+    await ds().query(
+      `UPDATE "agent_run" SET "updated_at" = now() - interval '5 minutes' WHERE "run_id" = $1`,
+      [rStale],
+    );
+
+    // 1) Автор агентов (без admin:users:read) получает телеметрию и фильтрует по имени/email.
+    const fullUsage = await request(t.url)
+      .get(`/api/v1/admin/agents/${agId}/usage`)
+      .auth(authorToken, bearer)
+      .expect(200);
+    expect(fullUsage.body.summary).toMatchObject({
+      runsCount: 5,
+      runningCount: 2,
+      completedCount: 2,
+      failedCount: 1,
+      cancelledCount: 0,
+      turnsCount: 1,
+      toolCallsCount: 2,
+      deniedCount: 1,
+      totalTokens: 600,
+    });
+    expect(fullUsage.body.byModel.length).toBeGreaterThanOrEqual(2);
+    expect(fullUsage.body.byUser[0]).toMatchObject({
+      userRef: `user:${bob.user.id}`,
+      runsCount: 3,
+      totalTokens: 400,
+    });
+    expect(fullUsage.body.daily[0].day).toBe('2026-12-10');
+
+    // Tier-1: никаких промптов, сообщений или аргументов.
+    const usageJson = JSON.stringify(fullUsage.body);
+    for (const key of ['"prompt"', '"messages"', '"args"', '"arguments"']) {
+      expect(usageJson).not.toContain(key);
+    }
+
+    // 2) Фильтр по user (имя кириллицей) + диапазон дат синхронен между /runs и /usage.
+    const elenaRuns = await request(t.url)
+      .get(
+        `/api/v1/admin/agents/${agId}/runs?user=${encodeURIComponent('Петрова')}&from=2026-12-08&to=2026-12-09`,
+      )
+      .auth(authorToken, bearer)
+      .expect(200);
+    expect(elenaRuns.body.total).toBe(1);
+    expect(elenaRuns.body.data[0].runId).toBe(rElena2);
+
+    const elenaUsage = await request(t.url)
+      .get(
+        `/api/v1/admin/agents/${agId}/usage?user=${encodeURIComponent('Петрова')}&from=2026-12-08&to=2026-12-09`,
+      )
+      .auth(authorToken, bearer)
+      .expect(200);
+    expect(elenaUsage.body.summary).toMatchObject({
+      runsCount: 1,
+      failedCount: 1,
+      toolCallsCount: 1,
+      deniedCount: 1,
+      totalTokens: 50,
+    });
+
+    // 3) Фильтры version, kind и spaceId.
+    const filtered = await request(t.url)
+      .get(
+        `/api/v1/admin/agents/${agId}/runs?version=1&kind=harness&spaceId=${encodeURIComponent('space:alpha')}`,
+      )
+      .auth(officerToken, bearer)
+      .expect(200);
+    expect(filtered.body.total).toBe(1);
+    expect(filtered.body.data[0].runId).toBe(rElena1);
+
+    // 4) Невалидная дата -> 400 invalid_date (и в /runs, и в /usage).
+    await request(t.url)
+      .get(`/api/v1/admin/agents/${agId}/runs?from=bad-date`)
+      .auth(authorToken, bearer)
+      .expect(400)
+      .expect((res) => expect(res.body.code).toBe('invalid_date'));
+    await request(t.url)
+      .get(`/api/v1/admin/agents/${agId}/usage?to=bad-date`)
+      .auth(authorToken, bearer)
+      .expect(400)
+      .expect((res) => expect(res.body.code).toBe('invalid_date'));
+
+    // 5) Сверка живых workflow с Temporal в GET /v1/admin/agents/:id/runs (и fallback при сбое).
+    jest.spyOn(temporal(), 'enabled', 'get').mockReturnValue(true);
+    jest
+      .spyOn(temporal(), 'listRunningWorkflows')
+      .mockResolvedValue([
+        { workflowId: rLive, runId: 'tr-a', status: 'RUNNING' },
+      ]);
+    const liveCheck = await request(t.url)
+      .get(`/api/v1/admin/agents/${agId}/runs?status=running`)
+      .auth(officerToken, bearer)
+      .expect(200);
+    expect(liveCheck.body.temporalStatus).toBe('ok');
+    const byRun = Object.fromEntries(
+      liveCheck.body.data.map((r: { runId: string }) => [r.runId, r]),
+    );
+    expect(byRun[rLive]).toMatchObject({ liveStatus: 'running', stale: false });
+    expect(byRun[rStale]).toMatchObject({
+      liveStatus: 'not_running',
+      stale: true,
+    });
+
+    jest
+      .spyOn(temporal(), 'listRunningWorkflows')
+      .mockRejectedValueOnce(new Error('temporal down'));
+    const degraded = await request(t.url)
+      .get(`/api/v1/admin/agents/${agId}/runs?status=running`)
+      .auth(officerToken, bearer)
+      .expect(200);
+    expect(degraded.body.temporalStatus).toBe('unavailable');
+    expect(degraded.body.data[0].liveStatus).toBe('unknown');
+
+    // 6) Обратная совместимость GET /v1/admin/runs и запрет для employee.
+    await request(t.url)
+      .get(`/api/v1/admin/runs?agentId=${agId}`)
+      .auth(adminToken, bearer)
+      .expect(200);
+    await request(t.url)
+      .get(`/api/v1/admin/agents/${agId}/usage`)
+      .auth(employeeToken, bearer)
+      .expect(403);
+  });
 });

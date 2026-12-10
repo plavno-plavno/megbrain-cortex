@@ -83,6 +83,8 @@ const ERRORS: Record<string, string> = {
   invalid_permission: "Право должно иметь вид «ресурс:действие»",
   unknown_permission: "Неизвестное право консоли",
   unknown_role: "Роль не найдена",
+  protected_role: "Системную роль удалить нельзя",
+  role_in_use: "Роль используется и не может быть удалена",
   self_lockout: "Нельзя снять у себя права администратора — вы потеряете доступ к консоли",
   invalid_policy: "Политика роли заполнена неверно",
   invalid_spec: "Спецификация агента не прошла проверку",
@@ -93,6 +95,7 @@ const ERRORS: Record<string, string> = {
   agent_managed_by_ci: "Агента загружает CI — правка только в репозитории или после перевода в конструктор",
   agent_managed_by_builder: "Агента ведут в конструкторе — загрузка из CI отключена",
   agent_stopped: "Агент остановлен",
+  agent_in_use: "Агента используют опубликованные агенты",
   version_not_found: "Версия не найдена",
   version_immutable: "Опубликованная версия не меняется",
   no_current_version: "У агента нет действующей версии",
@@ -153,7 +156,7 @@ const ERRORS: Record<string, string> = {
   vault_not_configured: "Хранилище секретов не настроено",
 };
 /** Коды, к тексту которых полезно приложить техническую подробность сервера. */
-const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permission", "connection_in_use", "invalid_connection", "invalid_database", "invalid_llm_connection", "invalid_spec", "400", "422"]);
+const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permission", "connection_in_use", "agent_in_use", "invalid_connection", "invalid_database", "invalid_llm_connection", "invalid_spec", "400", "422"]);
 
 /**
  * Перевод и формат дат вне компонентов (сообщения об ошибках API, даты в списках): задаёт `I18nProvider`

@@ -12,6 +12,7 @@ import {
   Patch,
   Post,
   Query,
+  Request,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -27,6 +28,8 @@ import { ControllerBase } from '@utils/controllerBase';
 import { RoleEntity } from '@rolesModule/entities/role.entity';
 import { DeleteRecordResponseDto } from '@utils/dto/delete-record-response.dto';
 import { Permission } from '@utils/decorators/permission.decorator';
+import { User } from '@usersModule/entities/user.entity';
+import { userRef } from '@utils/ids/external-id';
 
 @ApiTags('Roles')
 @ApiBearerAuth()
@@ -110,7 +113,14 @@ export class RolesController extends ControllerBase<RolesService> {
   })
   remove(
     @Param('id', ParseIntPipe) id: number,
+    @Body() body?: { reason?: unknown },
+    @Request() req?: { user?: User },
   ): Promise<DeleteRecordResponseDto> {
-    return this.rolesService.remove(id);
+    const reason =
+      typeof body?.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 500)
+        : null;
+    const actor = req?.user?.id ? userRef(req.user.id) : 'system';
+    return this.rolesService.remove(id, actor, reason);
   }
 }

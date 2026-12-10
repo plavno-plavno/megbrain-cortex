@@ -485,6 +485,92 @@ describe('группа 11: консоль администратора', () => {
       }, roleId);
       expect(res).toBe(409);
     });
+
+    it('удаление роли из списка и карточки; занятая роль и superuser не удаляются', async () => {
+      const rList = await ds()
+        .getRepository(RoleEntity)
+        .save({ name: slug('del-r1'), description: 'Роль на удаление из списка' });
+      const rCard = await ds()
+        .getRepository(RoleEntity)
+        .save({ name: slug('del-r2'), description: 'Роль на удаление из карточки' });
+      const rBusy = await ds()
+        .getRepository(RoleEntity)
+        .save({ name: slug('busy-r'), description: 'Занятая роль' });
+      await createUser(t, { roles: [rBusy] });
+
+      const { page } = await admin();
+      await page.getByTestId('nav-roles').click();
+      await page.getByTestId('roles-list').waitFor();
+
+      // superuser не имеет кнопки удаления в интерфейсе и защищён на API.
+      const suRow = page.getByTestId('role-row').filter({ hasText: 'superuser' });
+      await suRow.waitFor();
+      expect(await suRow.getByTestId('role-delete').count()).toBe(0);
+      const suRole = await ds()
+        .getRepository(RoleEntity)
+        .findOneByOrFail({ name: 'superuser' });
+      const suStatus = await page.evaluate(async (id) => {
+        const csrf = decodeURIComponent(
+          (document.cookie.match(/(?:^|; )mb_csrf=([^;]+)/) || [])[1] || '',
+        );
+        const r = await fetch(`/api/roles/${id}`, {
+          method: 'DELETE',
+          headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+          body: JSON.stringify({ reason: 'attempt' }),
+        });
+        return r.status;
+      }, suRole.id);
+      expect(suStatus).toBe(409);
+
+      // Занятую роль нельзя удалить: ошибка видна в диалоге, запись в БД остаётся.
+      const busyRow = page.getByTestId('role-row').filter({ hasText: rBusy.name });
+      await busyRow.getByTestId('role-delete').click();
+      await page.getByTestId('confirm-reason').fill('busy test');
+      await page.getByTestId('confirm-ok').click();
+      await page.getByTestId('confirm-error').waitFor();
+      await page
+        .getByTestId('confirm')
+        .getByRole('button', { name: 'Отмена' })
+        .click();
+      expect(
+        await ds().getRepository(RoleEntity).findOneBy({ id: rBusy.id }),
+      ).not.toBeNull();
+
+      // Удаление из списка с причиной и записью в аудит.
+      const rowList = page.getByTestId('role-row').filter({ hasText: rList.name });
+      await rowList.getByTestId('role-delete').click();
+      await page.getByTestId('confirm-reason').fill('cleanup role list');
+      await page.getByTestId('confirm-ok').click();
+      await rowList.waitFor({ state: 'detached' });
+      await expect(
+        page.getByTestId('roles-msg').textContent(),
+      ).resolves.toContain(rList.description);
+      expect(
+        await ds().getRepository(RoleEntity).findOneBy({ id: rList.id }),
+      ).toBeNull();
+      const auditRows: { action: string; reason: string | null }[] =
+        await ds().query(
+          `SELECT "action", "reason" FROM "audit_record" WHERE "subjectType" = 'role' AND "subjectId" = $1 ORDER BY "id" DESC LIMIT 1`,
+          [String(rList.id)],
+        );
+      expect(auditRows[0]).toEqual({
+        action: 'role.deleted',
+        reason: 'cleanup role list',
+      });
+
+      // Удаление из карточки роли.
+      const rowCard = page.getByTestId('role-row').filter({ hasText: rCard.name });
+      await rowCard.click();
+      await page.getByTestId('role-card').waitFor();
+      await page.getByTestId('role-card-delete').click();
+      await page.getByTestId('confirm-reason').fill('cleanup role card');
+      await page.getByTestId('confirm-ok').click();
+      await page.getByTestId('roles-list').waitFor();
+      await rowCard.waitFor({ state: 'detached' });
+      expect(
+        await ds().getRepository(RoleEntity).findOneBy({ id: rCard.id }),
+      ).toBeNull();
+    });
   });
 
   describe('11.8 агенты', () => {
@@ -541,6 +627,114 @@ describe('группа 11: консоль администратора', () => {
           .textContent(),
       ).toBeTruthy();
       expect(await page.getByTestId('spec-upload').isDisabled()).toBe(true);
+    });
+
+    it('удаление агента из списка и карточки; офицер кнопку не видит; используемый агент не удаляется', async () => {
+      const author = await userWith('agent-author');
+      const idList = await publishedAgent(author.user.id);
+      const idCard = await publishedAgent(author.user.id);
+      const idSub = await publishedAgent(author.user.id);
+      const idCaller = slug('caller');
+      const agentsSvc = t.app.get(AgentsService);
+      await agentsSvc.upload(
+        {
+          spec: {
+            id: idCaller,
+            version: 1,
+            owner: {
+              tenant: process.env.CORTEX_TENANT,
+              createdBy: `user:${author.user.id}`,
+            },
+            model: { provider: 'deepseek', id: 'deepseek-chat' },
+            instructions: `blob://${idCaller}.md`,
+            tools: [],
+            capabilities: { canRunAgents: [idSub] },
+            limits: { maxSteps: 10, maxTokens: 1000, timeout: '1m' },
+          },
+        },
+        author.user.id,
+        'test',
+      );
+      await agentsSvc.publish(idCaller, 1, author.user.id);
+
+      const { page: offPage } = await officer();
+      await offPage.getByTestId('nav-agents').click();
+      await offPage.getByTestId('agents-search').fill(idList);
+      const offRow = offPage
+        .getByTestId('agent-row')
+        .filter({ hasText: idList });
+      await offRow.waitFor();
+      expect(await offRow.getByTestId('agent-delete').count()).toBe(0);
+      await offRow.click();
+      await offPage.getByTestId('agent-card').waitFor();
+      expect(await offPage.getByTestId('agent-card-delete').count()).toBe(0);
+
+      const { page } = await admin();
+      await page.getByTestId('nav-agents').click();
+
+      // Используемый другим опубликованным агентом не удаляется (409 agent_in_use).
+      await page.getByTestId('agents-search').fill(idSub);
+      const subRow = page.getByTestId('agent-row').filter({ hasText: idSub });
+      await subRow.waitFor();
+      await subRow.getByTestId('agent-delete').click();
+      await page.getByTestId('confirm-reason').fill('sub attempt');
+      await page.getByTestId('confirm-ok').click();
+      await page.getByTestId('confirm-error').waitFor();
+      await expect(
+        page.getByTestId('confirm-error').textContent(),
+      ).resolves.toContain(idCaller);
+      await page
+        .getByTestId('confirm')
+        .getByRole('button', { name: 'Отмена' })
+        .click();
+
+      // Удаление из списка с причиной, каскадом версий и записью в аудит.
+      await page.getByTestId('agents-search').fill(idList);
+      const listRow = page
+        .getByTestId('agent-row')
+        .filter({ hasText: idList });
+      await listRow.waitFor();
+      await listRow.getByTestId('agent-delete').click();
+      await page.getByTestId('confirm-reason').fill('remove unused agent');
+      await page.getByTestId('confirm-ok').click();
+      await listRow.waitFor({ state: 'detached' });
+      await expect(
+        page.getByTestId('agents-msg').textContent(),
+      ).resolves.toContain(idList);
+      expect(
+        await ds().query(`SELECT id FROM agent WHERE id = $1`, [idList]),
+      ).toEqual([]);
+      expect(
+        await ds().query(
+          `SELECT id FROM agent_version WHERE "agentId" = $1`,
+          [idList],
+        ),
+      ).toEqual([]);
+      const auditRows: { action: string; reason: string | null }[] =
+        await ds().query(
+          `SELECT "action", "reason" FROM "audit_record" WHERE "subjectType" = 'agent' AND "subjectId" = $1 ORDER BY "id" DESC LIMIT 1`,
+          [idList],
+        );
+      expect(auditRows[0]).toEqual({
+        action: 'agent.deleted',
+        reason: 'remove unused agent',
+      });
+
+      // Удаление из карточки агента.
+      await page.getByTestId('agents-search').fill(idCard);
+      const cardRow = page
+        .getByTestId('agent-row')
+        .filter({ hasText: idCard });
+      await cardRow.click();
+      await page.getByTestId('agent-card').waitFor();
+      await page.getByTestId('agent-card-delete').click();
+      await page.getByTestId('confirm-reason').fill('remove from agent card');
+      await page.getByTestId('confirm-ok').click();
+      await page.getByTestId('agents-list').waitFor();
+      await cardRow.waitFor({ state: 'detached' });
+      expect(
+        await ds().query(`SELECT id FROM agent WHERE id = $1`, [idCard]),
+      ).toEqual([]);
     });
   });
 
@@ -766,6 +960,62 @@ describe('группа 11: консоль администратора', () => {
         .getByTestId('connection-status')
         .filter({ hasText: 'закрыто' })
         .waitFor();
+    });
+
+    it('удаление MCP-подключения из списка и из карточки; офицер без права удаления кнопку не видит', async () => {
+      const svc = t.app.get(ConnectionsService);
+      const idList = slug('del-list');
+      const idCard = slug('del-card');
+      for (const cid of [idList, idCard]) {
+        await svc.create(
+          {
+            id: cid,
+            title: `Removable ${cid}`,
+            url: mcp.url,
+            transport: 'streamable-http',
+            auth: { mode: 'none' },
+          },
+          'test',
+        );
+      }
+
+      const { page: offPage } = await officer();
+      await offPage.getByTestId('nav-connections').click();
+      await offPage.getByTestId('connections-list').waitFor();
+      expect(await offPage.getByTestId('connection-delete').count()).toBe(0);
+      await offPage
+        .getByTestId('connection-row')
+        .filter({ hasText: `mcp:${idList}` })
+        .click();
+      await offPage.getByTestId('connection-card').waitFor();
+      expect(await offPage.getByTestId('connection-card-delete').count()).toBe(
+        0,
+      );
+
+      const { page: admPage } = await admin();
+      await admPage.getByTestId('nav-connections').click();
+      const rowList = admPage
+        .getByTestId('connection-row')
+        .filter({ hasText: `mcp:${idList}` });
+      await rowList.waitFor();
+      await rowList.getByTestId('connection-delete').click();
+      await admPage.getByTestId('confirm-reason').fill('remove obsolete mcp');
+      await admPage.getByTestId('confirm-ok').click();
+      await rowList.waitFor({ state: 'detached' });
+      await expect(
+        admPage.getByTestId('connections-msg').textContent(),
+      ).resolves.toContain(idList);
+
+      const rowCard = admPage
+        .getByTestId('connection-row')
+        .filter({ hasText: `mcp:${idCard}` });
+      await rowCard.click();
+      await admPage.getByTestId('connection-card').waitFor();
+      await admPage.getByTestId('connection-card-delete').click();
+      await admPage.getByTestId('confirm-reason').fill('remove from card');
+      await admPage.getByTestId('confirm-ok').click();
+      await admPage.getByTestId('connections-list').waitFor();
+      await rowCard.waitFor({ state: 'detached' });
     });
   });
 
@@ -1771,16 +2021,23 @@ describe('группа 11: консоль администратора', () => {
     });
   });
 
-  describe('наблюдаемость агентов (user-agent-observability)', () => {
-    it('меню: client-admin и security-officer видят «Активность» и «Журнал аудита», unit-head — нет', async () => {
+  describe('наблюдаемость агентов (user-agent-observability + agent-telemetry-tab)', () => {
+    it('меню без «Активность», fallback /activity и роли unit-head / security-officer', async () => {
       const { page: admPage } = await admin();
       await admPage.getByTestId('nav').waitFor();
-      expect(await admPage.getByTestId('nav-activity').count()).toBe(1);
+      expect(await admPage.getByTestId('nav-activity').count()).toBe(0);
+      expect(await admPage.getByTestId('nav-agents').count()).toBe(1);
       expect(await admPage.getByTestId('nav-audit').count()).toBe(1);
+
+      // Устаревший адрес /activity переходит на первый доступный раздел.
+      await admPage.goto(`${adminUrl}/activity`);
+      await admPage.getByTestId('users-list').waitFor();
+      expect(await admPage.getByTestId('activity').count()).toBe(0);
 
       const { page: offPage } = await officer();
       await offPage.getByTestId('nav').waitFor();
-      expect(await offPage.getByTestId('nav-activity').count()).toBe(1);
+      expect(await offPage.getByTestId('nav-activity').count()).toBe(0);
+      expect(await offPage.getByTestId('nav-agents').count()).toBe(1);
       expect(await offPage.getByTestId('nav-audit').count()).toBe(1);
 
       const head = await userWith('unit-head');
@@ -1795,6 +2052,7 @@ describe('группа 11: консоль администратора', () => {
       await headPage.getByTestId('nav').waitFor();
       expect(await headPage.getByTestId('nav-users').count()).toBe(1);
       expect(await headPage.getByTestId('nav-activity').count()).toBe(0);
+      expect(await headPage.getByTestId('nav-agents').count()).toBe(0);
       expect(await headPage.getByTestId('nav-audit').count()).toBe(0);
       await ds().query(
         `UPDATE "user" SET "departmentId" = NULL WHERE id = $1`,
@@ -1803,14 +2061,24 @@ describe('группа 11: консоль администратора', () => {
       await ds().query(`DELETE FROM departments WHERE id = $1`, [dep.id]);
     });
 
-    it('карточка пользователя («Активность и расход»), «Активность», «Стоп», «Ход», «Журнал аудита» и живой журнал конструктора', async () => {
+    it('карточка агента («Сессии и телеметрия», фильтры, «Стоп», трасса), карточка пользователя и живой журнал конструктора', async () => {
       const target = await userWith('employee');
+      const peer = await userWith('employee');
       const { page: offPage } = await officer();
       const { u: admUser, page: admPage } = await admin();
+      const author = await userWith('agent-author');
+      const authorPage = await signIn(author.email, author.password);
+
       const agId = await publishedAgent(admUser.user.id);
       const doneRunId = unique('ui-done');
+      const peerRunId = unique('ui-peer');
       const liveRunId = unique('ui-live');
       const watchId = unique('ui-watch');
+
+      const today = new Date().toISOString().slice(0, 10);
+      const yesterday = new Date(Date.now() - 86_400_000)
+        .toISOString()
+        .slice(0, 10);
 
       const obs = t.app.get(ObservabilityConsumer);
       await obs.ingestEvents([
@@ -1818,7 +2086,7 @@ describe('группа 11: консоль администратора', () => {
           schema: 1,
           id: `${doneRunId}@1#1`,
           type: 'run.started',
-          time: '2026-12-10T10:00:00.000Z',
+          time: `${today}T10:00:00.000Z`,
           tenant: 'acme',
           user: `user:${target.user.id}`,
           agent: { id: agId, version: 1 },
@@ -1830,7 +2098,7 @@ describe('группа 11: консоль администратора', () => {
           schema: 1,
           id: `${doneRunId}@1#2`,
           type: 'tool.called',
-          time: '2026-12-10T10:00:02.000Z',
+          time: `${today}T10:00:02.000Z`,
           tenant: 'acme',
           user: `user:${target.user.id}`,
           agent: { id: agId, version: 1 },
@@ -1845,7 +2113,7 @@ describe('группа 11: консоль администратора', () => {
           schema: 1,
           id: `${doneRunId}@1#3`,
           type: 'turn.completed',
-          time: '2026-12-10T10:00:05.000Z',
+          time: `${today}T10:00:05.000Z`,
           tenant: 'acme',
           user: `user:${target.user.id}`,
           agent: { id: agId, version: 1 },
@@ -1860,7 +2128,7 @@ describe('группа 11: консоль администратора', () => {
           schema: 1,
           id: `${doneRunId}@1#4`,
           type: 'run.completed',
-          time: '2026-12-10T10:00:06.000Z',
+          time: `${today}T10:00:06.000Z`,
           tenant: 'acme',
           user: `user:${target.user.id}`,
           agent: { id: agId, version: 1 },
@@ -1871,9 +2139,34 @@ describe('группа 11: консоль администратора', () => {
         },
         {
           schema: 1,
+          id: `${peerRunId}@1#1`,
+          type: 'run.started',
+          time: `${yesterday}T09:00:00.000Z`,
+          tenant: 'acme',
+          user: `user:${peer.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: peerRunId,
+          kind: 'space_thread',
+          model: { provider: 'deepseek', id: 'deepseek-chat' },
+        },
+        {
+          schema: 1,
+          id: `${peerRunId}@1#2`,
+          type: 'run.completed',
+          time: `${yesterday}T09:00:04.000Z`,
+          tenant: 'acme',
+          user: `user:${peer.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: peerRunId,
+          status: 'completed',
+          durationMs: 4000,
+          usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 },
+        },
+        {
+          schema: 1,
           id: `${liveRunId}@1#1`,
           type: 'run.started',
-          time: '2026-12-10T10:10:00.000Z',
+          time: `${today}T10:10:00.000Z`,
           tenant: 'acme',
           user: `user:${target.user.id}`,
           agent: { id: agId, version: 1 },
@@ -1884,16 +2177,16 @@ describe('группа 11: консоль администратора', () => {
           schema: 1,
           id: `${watchId}@w#1`,
           type: 'watch.created',
-          time: '2026-12-10T10:11:00.000Z',
+          time: `${today}T10:11:00.000Z`,
           tenant: 'acme',
           user: `user:${target.user.id}`,
           agent: { id: 'watch', version: 1 },
           watchId,
-          expiresAt: '2026-12-15T10:11:00.000Z',
+          expiresAt: '2026-12-25T10:11:00.000Z',
         },
       ]);
 
-      // 4.2 Вкладка «Активность и расход» в карточке пользователя.
+      // Вкладка «Активность и расход» в карточке пользователя.
       await openUser(offPage, target.email);
       await offPage.getByTestId('user-tab-activity').click();
       await offPage.getByTestId('user-activity-tab').waitFor();
@@ -1917,7 +2210,74 @@ describe('группа 11: консоль администратора', () => {
       ).resolves.toContain(`artifacts/${agId}/${doneRunId}/report.md`);
       await offPage.getByTestId('run-trace-back').click();
 
-      // 4.3 Экран «Активность» + «Стоп» с причиной + «Журнал аудита».
+      // Вкладка «Сессии и телеметрия» в карточке агента, фильтры, «Стоп» и «Журнал аудита».
+      await offPage.getByTestId('nav-agents').click();
+      await offPage.getByTestId('agents-search').fill(agId);
+      await offPage.getByTestId('agent-row').filter({ hasText: agId }).click();
+      await offPage.getByTestId('versions').waitFor();
+      await offPage.getByTestId('agent-tab-telemetry').click();
+      await offPage.getByTestId('agent-telemetry-tab').waitFor();
+      expect(offPage.url()).toContain(`/agents/${agId}/telemetry`);
+
+      await expect(
+        offPage.getByTestId('telemetry-runs-count').textContent(),
+      ).resolves.toBe('3');
+      await expect(
+        offPage.getByTestId('telemetry-total-tokens').textContent(),
+      ).resolves.toContain('520');
+
+      // Быстрый фильтр по пользователю из разбивки «По пользователям».
+      await offPage
+        .getByTestId('telemetry-user-row')
+        .filter({ hasText: peer.email })
+        .click();
+      await offPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: doneRunId })
+        .waitFor({ state: 'detached' });
+      await offPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: peerRunId })
+        .waitFor();
+      await expect(
+        offPage.getByTestId('telemetry-runs-count').textContent(),
+      ).resolves.toBe('1');
+
+      // Сброс фильтров и проверка фильтра по датам.
+      await offPage.getByTestId('telemetry-reset').click();
+      await offPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: doneRunId })
+        .waitFor();
+      await offPage.getByTestId('telemetry-from').fill(yesterday);
+      await offPage.getByTestId('telemetry-to').fill(yesterday);
+      await offPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: doneRunId })
+        .waitFor({ state: 'detached' });
+      await offPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: peerRunId })
+        .waitFor();
+      await offPage.getByTestId('telemetry-reset').click();
+
+      // Трасса запуска из вкладки агента и прямая ссылка /agents/{id}/telemetry/{runId}.
+      await offPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: doneRunId })
+        .click();
+      await offPage.getByTestId('run-trace').waitFor();
+      expect(offPage.url()).toContain(`/agents/${agId}/telemetry/${doneRunId}`);
+      await expect(
+        offPage.getByTestId('run-trace-events').textContent(),
+      ).resolves.toContain(`artifacts/${agId}/${doneRunId}/report.md`);
+      await offPage.reload();
+      await offPage.getByTestId('run-trace').waitFor();
+      await offPage.getByTestId('run-trace-back').click();
+      await offPage.getByTestId('agent-telemetry-tab').waitFor();
+      expect(offPage.url()).toContain(`/agents/${agId}/telemetry`);
+
+      // Остановка активного запуска из вкладки агента + запись в аудит.
       const cancelSpy = jest
         .spyOn(t.app.get(TemporalService), 'cancelRunWorkflow')
         .mockResolvedValue({
@@ -1925,14 +2285,12 @@ describe('группа 11: консоль администратора', () => {
           alreadyClosed: false,
           fallbackCancelled: false,
         });
-      await offPage.getByTestId('nav-activity').click();
-      await offPage.getByTestId('activity').waitFor();
       await offPage
-        .getByTestId('activity-status')
+        .getByTestId('telemetry-status')
         .locator('[data-value=running]')
         .click();
       const liveRow = offPage
-        .getByTestId('activity-row')
+        .getByTestId('telemetry-run-row')
         .filter({ hasText: liveRunId });
       await liveRow.waitFor();
       await liveRow.getByTestId('run-stop').click();
@@ -1950,7 +2308,17 @@ describe('группа 11: консоль администратора', () => {
         .filter({ hasText: liveRunId })
         .waitFor();
 
-      // 4.4 Живой «Журнал запусков» в конструкторе агента.
+      // Автор агентов: телеметрия и фильтр по пользователю работают без admin:users:read; кнопка «Стоп» скрыта.
+      await authorPage.goto(`${adminUrl}/agents/${agId}/telemetry`);
+      await authorPage.getByTestId('agent-telemetry-tab').waitFor();
+      await authorPage.getByTestId('telemetry-user').fill(target.email);
+      await authorPage
+        .getByTestId('telemetry-run-row')
+        .filter({ hasText: doneRunId })
+        .waitFor();
+      expect(await authorPage.getByTestId('run-stop').count()).toBe(0);
+
+      // Живой «Журнал запусков» в конструкторе агента.
       await admPage.getByTestId('nav-agents').click();
       await admPage.getByTestId('agents-search').fill(agId);
       await admPage.getByTestId('agent-row').filter({ hasText: agId }).click();

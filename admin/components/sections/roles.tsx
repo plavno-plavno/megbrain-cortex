@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, ChevronRight, Plus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ChevronRight, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { RoleAccessEditor } from "@/components/role-access";
 import { api, ApiError } from "@/lib/api";
 import { useList } from "@/lib/use-list";
+import { Confirm } from "@/components/confirm";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
@@ -34,10 +35,48 @@ export function grantError(g: string, t: T = (s, v) => translate({}, s, v)): str
   return null;
 }
 
+function DeleteRoleConfirm({
+  role,
+  onClose,
+  onDeleted,
+}: {
+  role: Pick<RoleRow, "id" | "name" | "description" | "users">;
+  onClose: () => void;
+  onDeleted: () => Promise<void> | void;
+}) {
+  const t = useT();
+  return (
+    <Confirm
+      title={t("Удалить роль?")}
+      object={`${role.description ?? role.name} (${role.name})`}
+      consequences={t(
+        "Роль, её права консоли, гранты инструментов и политика устройства будут удалены. Роль, назначенную сотрудникам или департаментам, удалить нельзя.",
+      )}
+      action={t("Удалить")}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        await api(`/roles/${role.id}`, { method: "DELETE", body: { reason } }).catch((e: unknown) => {
+          if (e instanceof ApiError && e.code === "role_in_use") {
+            throw new ApiError(
+              e.status,
+              e.code,
+              t("Роль назначена сотрудникам или департаментам. Сначала снимите её со всех пользователей и подразделений."),
+            );
+          }
+          throw e;
+        });
+        await onDeleted();
+      }}
+    />
+  );
+}
+
 export function RolesSection({ can }: { can: Can }) {
   const t = useT();
   const [open, setOpen] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<RoleRow | null>(null);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const list = useList<RoleRow>("/admin/roles", { limit: 200 });
   const role = list.page?.data.find((r) => r.id === open);
   if (creating)
@@ -51,7 +90,21 @@ export function RolesSection({ can }: { can: Can }) {
         }}
       />
     );
-  if (role) return <RoleCard role={role} can={can} onBack={() => setOpen(null)} onSaved={list.reload} />;
+  if (role) {
+    return (
+      <RoleCard
+        role={role}
+        can={can}
+        onBack={() => setOpen(null)}
+        onSaved={list.reload}
+        onDeleted={async (name) => {
+          setOpen(null);
+          await list.reload();
+          setMsg({ tone: "ok", text: t("Роль {name} удалена.", { name }) });
+        }}
+      />
+    );
+  }
   return (
     <Page
       testId="roles"
@@ -65,10 +118,15 @@ export function RolesSection({ can }: { can: Can }) {
         ) : null
       }
     >
+      {msg ? (
+        <Notice tone={msg.tone} testId="roles-msg">
+          {msg.text}
+        </Notice>
+      ) : null}
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
       <List testId="roles-list">
         {(list.page?.data ?? []).map((r) => (
-          <Row key={r.id} testId="role-row" onClick={() => setOpen(r.id)}>
+          <Row key={r.id} testId="role-row" className="group" onClick={() => setOpen(r.id)}>
             <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
               <ShieldCheck className="h-4 w-4 text-muted-foreground" />
             </span>
@@ -77,18 +135,56 @@ export function RolesSection({ can }: { can: Can }) {
               <p className="font-mono text-xs text-muted-foreground">{r.name}</p>
             </div>
             <Badge>{t("{n} польз.", { n: r.users })}</Badge>
+            {can("admin:roles:delete") && r.name !== "superuser" ? (
+              <button
+                type="button"
+                title={t("Удалить роль")}
+                aria-label={t("Удалить {name}", { name: r.description ?? r.name })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRemoving(r);
+                }}
+                className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground opacity-60 transition-[opacity,color,background-color] duration-500 hover:bg-red-500/10 hover:text-red-300 group-hover:opacity-100"
+                data-testid="role-delete"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            ) : null}
             <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
           </Row>
         ))}
       </List>
+      {removing ? (
+        <DeleteRoleConfirm
+          role={removing}
+          onClose={() => setRemoving(null)}
+          onDeleted={async () => {
+            await list.reload();
+            setMsg({ tone: "ok", text: t("Роль {name} удалена.", { name: removing.description ?? removing.name }) });
+          }}
+        />
+      ) : null}
     </Page>
   );
 }
 
-function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onBack: () => void; onSaved: () => Promise<void> }) {
+function RoleCard({
+  role,
+  can,
+  onBack,
+  onSaved,
+  onDeleted,
+}: {
+  role: RoleRow;
+  can: Can;
+  onBack: () => void;
+  onSaved: () => Promise<void>;
+  onDeleted: (name: string) => Promise<void>;
+}) {
   const { t, locale } = useI18n();
   const [policy, setPolicy] = useState({ allowRoots: role.allowRoots, allowWrite: role.allowWrite, types: role.uploadFileTypes.join(", ") });
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const canGrants = can("admin:roles:write");
   const canPolicy = can("admin:roles:update");
 
@@ -117,9 +213,16 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
       title={role.description ?? role.name}
       lead={t("{role} · пользователей: {n}", { role: role.name, n: role.users })}
       actions={
-        <Button variant="ghost" onClick={onBack} data-testid="back">
-          <ArrowLeft className="h-4 w-4" /> {t("К списку")}
-        </Button>
+        <div className="flex items-center gap-2">
+          {can("admin:roles:delete") && role.name !== "superuser" ? (
+            <Button variant="outline" onClick={() => setConfirmDelete(true)} data-testid="role-card-delete">
+              <Trash2 className="h-4 w-4" /> {t("Удалить")}
+            </Button>
+          ) : null}
+          <Button variant="ghost" onClick={onBack} data-testid="back">
+            <ArrowLeft className="h-4 w-4" /> {t("К списку")}
+          </Button>
+        </div>
       }
     >
       {msg ? (
@@ -161,6 +264,13 @@ function RoleCard({ role, can, onBack, onSaved }: { role: RoleRow; can: Can; onB
           {t("шагов {steps} · токенов {tokens} · до {min} мин", { steps: role.limits.maxSteps, tokens: role.limits.maxTokens.toLocaleString(locale), min: Math.round(role.limits.maxRunSeconds / 60) })}
         </p>
       </Card>
+      {confirmDelete ? (
+        <DeleteRoleConfirm
+          role={role}
+          onClose={() => setConfirmDelete(false)}
+          onDeleted={() => onDeleted(role.description ?? role.name)}
+        />
+      ) : null}
     </Page>
   );
 }

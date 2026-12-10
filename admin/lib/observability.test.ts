@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { eventOutcomeTone, formatBytes, formatDuration, runStatusMeta } from "./observability";
+import {
+  buildAgentTelemetryQuery,
+  eventOutcomeTone,
+  formatBytes,
+  formatDuration,
+  formatSuccessRate,
+  periodDateRange,
+  runStatusMeta,
+} from "./observability";
 
 describe("observability helpers", () => {
   it("maps run statuses to labels and tones", () => {
@@ -19,5 +27,55 @@ describe("observability helpers", () => {
     expect(formatDuration(450)).toBe("450 мс");
     expect(formatDuration(125_000)).toBe("2 м 5 с");
     expect(formatDuration(null)).toBe("—");
+  });
+
+  it("computes period ranges, success rate and agent telemetry query params", () => {
+    const anchor = new Date("2026-12-10T12:00:00.000Z");
+    expect(periodDateRange("24h", anchor)).toEqual({
+      from: "2026-12-09T12:00:00.000Z",
+    });
+    expect(periodDateRange("7d", anchor)).toEqual({ from: "2026-12-03" });
+    expect(periodDateRange("30d", anchor)).toEqual({ from: "2026-11-10" });
+    expect(periodDateRange("", anchor)).toEqual({});
+
+    expect(formatSuccessRate(0, 0)).toBe("—");
+    expect(formatSuccessRate(3, 1)).toBe("75%");
+
+    expect(
+      buildAgentTelemetryQuery(
+        {
+          period: "7d",
+          user: "  elena ",
+          status: "failed",
+          kind: "harness",
+          spaceId: " space:1 ",
+          version: "2",
+        },
+        anchor,
+      ),
+    ).toEqual({
+      user: "elena",
+      status: "failed",
+      kind: "harness",
+      spaceId: "space:1",
+      version: "2",
+      from: "2026-12-03",
+    });
+
+    expect(
+      buildAgentTelemetryQuery(
+        {
+          period: "custom",
+          from: "2026-12-01",
+          to: "2026-12-10",
+          user: "",
+          status: "",
+        },
+        anchor,
+      ),
+    ).toEqual({
+      from: "2026-12-01",
+      to: "2026-12-10",
+    });
   });
 });

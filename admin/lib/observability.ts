@@ -132,6 +132,119 @@ export interface AuditRecordView {
   details: Record<string, unknown>;
 }
 
+export type AgentTelemetryPeriod = "" | "24h" | "7d" | "30d" | "custom";
+
+export interface AgentTelemetryFilters {
+  user?: string;
+  period: AgentTelemetryPeriod;
+  from?: string;
+  to?: string;
+  status?: string;
+  kind?: string;
+  spaceId?: string;
+  version?: string;
+}
+
+export interface AgentUsageSummary {
+  runsCount: number;
+  runningCount: number;
+  completedCount: number;
+  failedCount: number;
+  cancelledCount: number;
+  turnsCount: number;
+  toolCallsCount: number;
+  deniedCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  avgDurationMs: number | null;
+}
+
+export interface AgentUsageModelRow {
+  modelProvider: string | null;
+  modelId: string | null;
+  runsCount: number;
+  failedCount: number;
+  turnsCount: number;
+  toolCallsCount: number;
+  deniedCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface AgentUsageUserRow {
+  userId: number | null;
+  userRef: string;
+  userEmail: string | null;
+  userName: string | null;
+  runsCount: number;
+  failedCount: number;
+  totalTokens: number;
+  lastStartedAt: string | null;
+}
+
+export interface AgentUsageDailyRow {
+  day: string;
+  runsCount: number;
+  failedCount: number;
+  totalTokens: number;
+}
+
+export interface AgentUsageResponse {
+  summary: AgentUsageSummary;
+  byModel: AgentUsageModelRow[];
+  byUser: AgentUsageUserRow[];
+  daily: AgentUsageDailyRow[];
+}
+
+export function periodDateRange(
+  period: Exclude<AgentTelemetryPeriod, "custom">,
+  now = new Date(),
+): { from?: string; to?: string } {
+  if (!period) return {};
+  if (period === "24h") {
+    return { from: new Date(now.getTime() - 86_400_000).toISOString() };
+  }
+  const days = period === "7d" ? 7 : 30;
+  return {
+    from: new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10),
+  };
+}
+
+export function formatSuccessRate(completed: number, failed: number): string {
+  const total = completed + failed;
+  if (total <= 0) return "—";
+  return `${Math.round((completed / total) * 100)}%`;
+}
+
+export function buildAgentTelemetryQuery(
+  filters: AgentTelemetryFilters,
+  now = new Date(),
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const user = filters.user?.trim();
+  if (user) out.user = user;
+  if (filters.status) out.status = filters.status;
+  if (filters.kind) out.kind = filters.kind;
+  const spaceId = filters.spaceId?.trim();
+  if (spaceId) out.spaceId = spaceId;
+  const version = filters.version?.trim();
+  if (version) out.version = version;
+
+  if (filters.period === "custom") {
+    const from = filters.from?.trim();
+    const to = filters.to?.trim();
+    if (from) out.from = from;
+    if (to) out.to = to;
+  } else {
+    const range = periodDateRange(filters.period, now);
+    if (range.from) out.from = range.from;
+    if (range.to) out.to = range.to;
+  }
+  return out;
+}
+
 export type Tone = "ok" | "warn" | "bad" | "muted";
 
 export function runStatusMeta(status: string): { label: string; tone: Tone } {

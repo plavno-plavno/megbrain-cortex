@@ -20,9 +20,11 @@ import { parseUserRef, userRef } from '@utils/ids/external-id';
 
 export interface RunListFilter {
   userId?: string;
+  user?: string;
   agentId?: string;
   spaceId?: string;
   kind?: string;
+  version?: number;
   status?: string;
   from?: string;
   to?: string;
@@ -35,6 +37,17 @@ export interface UsageFilter {
   to?: string;
   agentId?: string;
   spaceId?: string;
+}
+
+export interface AgentUsageFilter {
+  userId?: string;
+  user?: string;
+  spaceId?: string;
+  kind?: string;
+  version?: number;
+  status?: string;
+  from?: string;
+  to?: string;
 }
 
 const CancelRunBody = z
@@ -405,11 +418,225 @@ export class ObservabilityService {
 
   async listRuns(filter: RunListFilter) {
     const res = await this.queryRuns({ ...filter, includeUserJoin: true });
+    return this.reconcileWithTemporal(res, filter);
+  }
+
+  async agentRuns(agentId: string, filter: RunListFilter) {
+    const res = await this.queryRuns({
+      ...filter,
+      agentId,
+      includeUserJoin: true,
+    });
+    return this.reconcileWithTemporal(res, { ...filter, agentId });
+  }
+
+  async agentUsage(agentId: string, filter: AgentUsageFilter) {
+    const { whereSql, params } = this.buildRunWhere({
+      ...filter,
+      agentId,
+    });
+
+    const summaryRows: {
+      runs_count: number;
+      running_count: number;
+      completed_count: number;
+      failed_count: number;
+      cancelled_count: number;
+      input_tokens: string | number;
+      output_tokens: string | number;
+      total_tokens: string | number;
+      avg_duration_ms: number | null;
+    }[] = await this.ds.query(
+      `SELECT COUNT(*)::int AS runs_count,
+              COUNT(*) FILTER (WHERE r."status" = 'running')::int AS running_count,
+              COUNT(*) FILTER (WHERE r."status" = 'completed')::int AS completed_count,
+              COUNT(*) FILTER (WHERE r."status" IN ('failed', 'limit_exceeded', 'timed_out'))::int AS failed_count,
+              COUNT(*) FILTER (WHERE r."status" = 'cancelled')::int AS cancelled_count,
+              COALESCE(SUM(r."input_tokens"), 0)::bigint AS input_tokens,
+              COALESCE(SUM(r."output_tokens"), 0)::bigint AS output_tokens,
+              COALESCE(SUM(r."total_tokens"), 0)::bigint AS total_tokens,
+              ROUND(AVG(r."duration_ms"))::int AS avg_duration_ms
+         FROM "agent_run" r
+         LEFT JOIN "user" u ON u."id" = r."user_id"
+        WHERE ${whereSql}`,
+      params,
+    );
+
+    const eventSummaryRows: {
+      turns_count: number;
+      tool_calls_count: number;
+      denied_count: number;
+    }[] = await this.ds.query(
+      `SELECT COUNT(*) FILTER (WHERE e."type" = 'turn.completed')::int AS turns_count,
+              COUNT(*) FILTER (WHERE e."type" = 'tool.called')::int AS tool_calls_count,
+              COUNT(*) FILTER (WHERE (e."type" = 'tool.called' AND e."outcome" IN ('denied', 'rejected'))
+                                  OR (e."type" = 'approval.decided' AND e."decision" IN ('denied', 'rejected')))::int AS denied_count
+         FROM "agent_run_event" e
+        INNER JOIN "agent_run" r ON r."run_id" = e."run_id"
+         LEFT JOIN "user" u ON u."id" = r."user_id"
+        WHERE ${whereSql}`,
+      params,
+    );
+
+    const byModelRows: {
+      model_provider: string | null;
+      model_id: string | null;
+      runs_count: number;
+      failed_count: number;
+      turns_count: number;
+      tool_calls_count: number;
+      denied_count: number;
+      input_tokens: string | number;
+      output_tokens: string | number;
+      total_tokens: string | number;
+    }[] = await this.ds.query(
+      `WITH filtered AS (
+         SELECT r."run_id", r."model_provider", r."model_id", r."status",
+                r."input_tokens", r."output_tokens", r."total_tokens"
+           FROM "agent_run" r
+           LEFT JOIN "user" u ON u."id" = r."user_id"
+          WHERE ${whereSql}
+       ),
+       ev AS (
+         SELECT e."run_id",
+                COUNT(*) FILTER (WHERE e."type" = 'turn.completed')::int AS turns_count,
+                COUNT(*) FILTER (WHERE e."type" = 'tool.called')::int AS tool_calls_count,
+                COUNT(*) FILTER (WHERE (e."type" = 'tool.called' AND e."outcome" IN ('denied', 'rejected'))
+                                    OR (e."type" = 'approval.decided' AND e."decision" IN ('denied', 'rejected')))::int AS denied_count
+           FROM "agent_run_event" e
+          WHERE e."run_id" IN (SELECT "run_id" FROM filtered)
+          GROUP BY e."run_id"
+       )
+       SELECT f."model_provider",
+              f."model_id",
+              COUNT(*)::int AS runs_count,
+              COUNT(*) FILTER (WHERE f."status" IN ('failed', 'limit_exceeded', 'timed_out'))::int AS failed_count,
+              COALESCE(SUM(ev.turns_count), 0)::int AS turns_count,
+              COALESCE(SUM(ev.tool_calls_count), 0)::int AS tool_calls_count,
+              COALESCE(SUM(ev.denied_count), 0)::int AS denied_count,
+              COALESCE(SUM(f."input_tokens"), 0)::bigint AS input_tokens,
+              COALESCE(SUM(f."output_tokens"), 0)::bigint AS output_tokens,
+              COALESCE(SUM(f."total_tokens"), 0)::bigint AS total_tokens
+         FROM filtered f
+         LEFT JOIN ev ON ev."run_id" = f."run_id"
+        GROUP BY f."model_provider", f."model_id"
+        ORDER BY total_tokens DESC, runs_count DESC`,
+      params,
+    );
+
+    const byUserRows: {
+      user_id: number | null;
+      user_ref: string;
+      user_email: string | null;
+      user_first_name: string | null;
+      user_last_name: string | null;
+      runs_count: number;
+      failed_count: number;
+      total_tokens: string | number;
+      last_started_at: Date | null;
+    }[] = await this.ds.query(
+      `SELECT r."user_id",
+              r."user_ref",
+              u."email" AS user_email,
+              u."firstName" AS user_first_name,
+              u."lastName" AS user_last_name,
+              COUNT(*)::int AS runs_count,
+              COUNT(*) FILTER (WHERE r."status" IN ('failed', 'limit_exceeded', 'timed_out'))::int AS failed_count,
+              COALESCE(SUM(r."total_tokens"), 0)::bigint AS total_tokens,
+              MAX(COALESCE(r."started_at", r."updated_at")) AS last_started_at
+         FROM "agent_run" r
+         LEFT JOIN "user" u ON u."id" = r."user_id"
+        WHERE ${whereSql}
+        GROUP BY r."user_id", r."user_ref", u."email", u."firstName", u."lastName"
+        ORDER BY total_tokens DESC, runs_count DESC
+        LIMIT 50`,
+      params,
+    );
+
+    const dailyRows: {
+      day: string;
+      runs_count: number;
+      failed_count: number;
+      total_tokens: string | number;
+    }[] = await this.ds.query(
+      `SELECT TO_CHAR(COALESCE(r."started_at", r."updated_at") AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+              COUNT(*)::int AS runs_count,
+              COUNT(*) FILTER (WHERE r."status" IN ('failed', 'limit_exceeded', 'timed_out'))::int AS failed_count,
+              COALESCE(SUM(r."total_tokens"), 0)::bigint AS total_tokens
+         FROM "agent_run" r
+         LEFT JOIN "user" u ON u."id" = r."user_id"
+        WHERE ${whereSql}
+        GROUP BY 1
+        ORDER BY 1 DESC
+        LIMIT 90`,
+      params,
+    );
+
+    const s = summaryRows[0];
+    const es = eventSummaryRows[0];
+
+    return {
+      summary: {
+        runsCount: Number(s?.runs_count ?? 0),
+        runningCount: Number(s?.running_count ?? 0),
+        completedCount: Number(s?.completed_count ?? 0),
+        failedCount: Number(s?.failed_count ?? 0),
+        cancelledCount: Number(s?.cancelled_count ?? 0),
+        turnsCount: Number(es?.turns_count ?? 0),
+        toolCallsCount: Number(es?.tool_calls_count ?? 0),
+        deniedCount: Number(es?.denied_count ?? 0),
+        inputTokens: Number(s?.input_tokens ?? 0),
+        outputTokens: Number(s?.output_tokens ?? 0),
+        totalTokens: Number(s?.total_tokens ?? 0),
+        avgDurationMs:
+          s?.avg_duration_ms !== null && s?.avg_duration_ms !== undefined
+            ? Number(s.avg_duration_ms)
+            : null,
+      },
+      byModel: byModelRows.map((m) => ({
+        modelProvider: m.model_provider,
+        modelId: m.model_id,
+        runsCount: Number(m.runs_count),
+        failedCount: Number(m.failed_count),
+        turnsCount: Number(m.turns_count),
+        toolCallsCount: Number(m.tool_calls_count),
+        deniedCount: Number(m.denied_count),
+        inputTokens: Number(m.input_tokens),
+        outputTokens: Number(m.output_tokens),
+        totalTokens: Number(m.total_tokens),
+      })),
+      byUser: byUserRows.map((u) => ({
+        userId: u.user_id,
+        userRef: u.user_ref,
+        userEmail: u.user_email,
+        userName:
+          [u.user_first_name, u.user_last_name].filter(Boolean).join(' ') ||
+          null,
+        runsCount: Number(u.runs_count),
+        failedCount: Number(u.failed_count),
+        totalTokens: Number(u.total_tokens),
+        lastStartedAt: u.last_started_at,
+      })),
+      daily: dailyRows.map((d) => ({
+        day: d.day,
+        runsCount: Number(d.runs_count),
+        failedCount: Number(d.failed_count),
+        totalTokens: Number(d.total_tokens),
+      })),
+    };
+  }
+
+  private async reconcileWithTemporal<T extends ReturnType<typeof mapRunRow>>(
+    res: { data: T[]; total: number; page: number; limit: number },
+    filter: { userId?: string; agentId?: string; spaceId?: string },
+  ) {
     const hasRunning = res.data.some((r) => r.status === 'running');
     if (!hasRunning) {
       return {
         ...res,
-        temporalStatus: this.temporal.enabled ? 'ok' : 'unavailable',
+        temporalStatus: (this.temporal.enabled ? 'ok' : 'unavailable') as
+          | 'ok'
+          | 'unavailable',
         data: res.data.map((r) => ({
           ...r,
           liveStatus: r.status,
@@ -469,10 +696,6 @@ export class ObservabilityService {
         };
       }),
     };
-  }
-
-  async agentRuns(agentId: string, filter: RunListFilter) {
-    return this.queryRuns({ ...filter, agentId, includeUserJoin: true });
   }
 
   async runDetail(caller: User, runId: string) {
@@ -646,9 +869,7 @@ export class ObservabilityService {
     };
   }
 
-  private async queryRuns(
-    filter: RunListFilter & { includeUserJoin: boolean },
-  ) {
+  private buildRunWhere(filter: Omit<RunListFilter, 'page' | 'limit'>) {
     const fromDate = parseDateParam(filter.from, 'from');
     const toDate = parseDateParam(filter.to, 'to');
     const conds = [`r."tenant" = $1`];
@@ -657,6 +878,7 @@ export class ObservabilityService {
       params.push(val);
       conds.push(sql(params.length));
     };
+    let needsUserJoin = false;
 
     if (filter.userId) {
       const parsedNumeric = parseUserRef(filter.userId);
@@ -673,10 +895,27 @@ export class ObservabilityService {
         push((i) => `r."user_ref" = $${i}`, filter.userId);
       }
     }
+    if (filter.user?.trim()) {
+      needsUserJoin = true;
+      push(
+        (i) =>
+          `(r."user_ref" ILIKE $${i} OR COALESCE(u."email", '') ILIKE $${i} OR TRIM(CONCAT_WS(' ', u."firstName", u."lastName")) ILIKE $${i})`,
+        `%${filter.user.trim()}%`,
+      );
+    }
     if (filter.agentId) push((i) => `r."agent_id" = $${i}`, filter.agentId);
     if (filter.spaceId) push((i) => `r."space_id" = $${i}`, filter.spaceId);
     if (filter.kind) push((i) => `r."kind" = $${i}`, filter.kind);
-    if (filter.status) push((i) => `r."status" = $${i}`, filter.status);
+    if (filter.version !== undefined) {
+      push((i) => `r."agent_version" = $${i}`, filter.version);
+    }
+    if (filter.status) {
+      if (filter.status === 'failed') {
+        conds.push(`r."status" IN ('failed', 'limit_exceeded', 'timed_out')`);
+      } else {
+        push((i) => `r."status" = $${i}`, filter.status);
+      }
+    }
     if (fromDate)
       push(
         (i) => `COALESCE(r."started_at", r."updated_at") >= $${i}`,
@@ -685,9 +924,25 @@ export class ObservabilityService {
     if (toDate)
       push((i) => `COALESCE(r."started_at", r."updated_at") <= $${i}`, toDate);
 
-    const whereSql = conds.join(' AND ');
+    return {
+      whereSql: conds.join(' AND '),
+      params,
+      needsUserJoin,
+    };
+  }
+
+  private async queryRuns(
+    filter: RunListFilter & { includeUserJoin: boolean },
+  ) {
+    const { whereSql, params, needsUserJoin } = this.buildRunWhere(filter);
+    const countJoinSql = needsUserJoin
+      ? `LEFT JOIN "user" u ON u."id" = r."user_id"`
+      : '';
     const countRows: { cnt: string }[] = await this.ds.query(
-      `SELECT COUNT(*)::text AS cnt FROM "agent_run" r WHERE ${whereSql}`,
+      `SELECT COUNT(*)::text AS cnt
+         FROM "agent_run" r
+         ${countJoinSql}
+        WHERE ${whereSql}`,
       params,
     );
     const total = Number(countRows[0]?.cnt ?? 0);

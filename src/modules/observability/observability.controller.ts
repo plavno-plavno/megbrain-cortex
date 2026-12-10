@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   DefaultValuePipe,
@@ -21,6 +22,19 @@ import {
 import { User } from '@usersModule/entities/user.entity';
 import { Permission } from '@utils/decorators/permission.decorator';
 import { ObservabilityService } from './observability.service';
+
+function parseOptionalVersion(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (!/^\d+$/.test(trimmed)) {
+    throw new BadRequestException({
+      code: 'invalid_version',
+      message: 'invalid version',
+    });
+  }
+  return Number(trimmed);
+}
 
 @ApiBearerAuth()
 @ApiTags('Observability')
@@ -214,8 +228,16 @@ export class ObservabilityController {
   }
 
   @Get('agents/:id/runs')
-  @ApiOperation({ summary: 'Журнал запусков агента для конструктора (Tier 1)' })
+  @ApiOperation({
+    summary:
+      'Сессии и запуски агента со сверкой Temporal и фильтрами (Tier 1)',
+  })
   @ApiParam({ name: 'id', type: String })
+  @ApiQuery({ name: 'userId', required: false })
+  @ApiQuery({ name: 'user', required: false })
+  @ApiQuery({ name: 'spaceId', required: false })
+  @ApiQuery({ name: 'kind', required: false })
+  @ApiQuery({ name: 'version', required: false, type: Number })
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'from', required: false })
   @ApiQuery({ name: 'to', required: false })
@@ -228,6 +250,11 @@ export class ObservabilityController {
   })
   agentRuns(
     @Param('id') agentId: string,
+    @Query('userId') userId: string | undefined,
+    @Query('user') user: string | undefined,
+    @Query('spaceId') spaceId: string | undefined,
+    @Query('kind') kind: string | undefined,
+    @Query('version') version: string | undefined,
     @Query('status') status: string | undefined,
     @Query('from') from: string | undefined,
     @Query('to') to: string | undefined,
@@ -235,11 +262,58 @@ export class ObservabilityController {
     @Query('limit', new DefaultValuePipe(25), ParseIntPipe) limit: number,
   ) {
     return this.obs.agentRuns(agentId, {
+      userId,
+      user,
+      spaceId,
+      kind,
+      version: parseOptionalVersion(version),
       status,
       from,
       to,
       page: Math.max(1, page),
       limit: Math.min(Math.max(1, limit), 200),
+    });
+  }
+
+  @Get('agents/:id/usage')
+  @ApiOperation({
+    summary:
+      'Агрегированная телеметрия агента (KPI, модели, пользователи, динамика; Tier 1)',
+  })
+  @ApiParam({ name: 'id', type: String })
+  @ApiQuery({ name: 'userId', required: false })
+  @ApiQuery({ name: 'user', required: false })
+  @ApiQuery({ name: 'spaceId', required: false })
+  @ApiQuery({ name: 'kind', required: false })
+  @ApiQuery({ name: 'version', required: false, type: Number })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'from', required: false })
+  @ApiQuery({ name: 'to', required: false })
+  @Permission({
+    name: 'admin:agents:read',
+    description: 'Read agents',
+    resource: 'admin',
+  })
+  agentUsage(
+    @Param('id') agentId: string,
+    @Query('userId') userId: string | undefined,
+    @Query('user') user: string | undefined,
+    @Query('spaceId') spaceId: string | undefined,
+    @Query('kind') kind: string | undefined,
+    @Query('version') version: string | undefined,
+    @Query('status') status: string | undefined,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+  ) {
+    return this.obs.agentUsage(agentId, {
+      userId,
+      user,
+      spaceId,
+      kind,
+      version: parseOptionalVersion(version),
+      status,
+      from,
+      to,
     });
   }
 }

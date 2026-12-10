@@ -25,6 +25,8 @@ import {
   ConnectionsService,
   connectionUsePermission,
 } from '@modules/connections/connections.service';
+import { OutboxService } from '@modules/outbox/outbox.service';
+import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { ToolsService } from '@modules/tools/tools.service';
 import { User } from '@usersModule/entities/user.entity';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
@@ -60,6 +62,8 @@ export class AgentsService {
     private readonly authz: AuthzService,
     private readonly tools: ToolsService,
     private readonly connections: ConnectionsService,
+    private readonly policy: PolicyVersionService,
+    private readonly outbox: OutboxService,
     private readonly config: ConfigService<AllConfigType>,
   ) {}
 
@@ -381,6 +385,68 @@ export class AgentsService {
       where: { agent: { id: agentId } },
       select: { version: true, uploadedBy: true, createdAt: true },
       order: { version: 'DESC' },
+    });
+  }
+
+  /**
+   * Полное удаление агента: запись, версии (CASCADE), черновик/чат (CASCADE), привязки
+   * к пространствам (CASCADE) и права ролей на запуск/публикацию. Запрещено, если агента
+   * вызывает другой опубликованный агент (`agent:<id>`). Исторические логи запусков сохраняются.
+   */
+  async remove(agentId: string, actor: string, reason: string | null) {
+    return this.ds.transaction(async (m) => {
+      const repo = m.getRepository(Agent);
+      const agent = await repo.findOne({
+        where: { id: agentId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!agent) {
+        throw new NotFoundException({
+          code: 'not_found',
+          message: `agent ${agentId} not found`,
+        });
+      }
+      const callers: { id: string }[] = await m.query(
+        `SELECT a.id FROM agent a JOIN agent_version v ON v."agentId" = a.id AND v.version = a."currentVersion"
+          WHERE a.id <> $1
+            AND ((v.spec::jsonb -> 'capabilities' -> 'canRunAgents') @> to_jsonb($1::text)
+                 OR position($2 in v.spec) > 0)
+          ORDER BY a.id`,
+        [agentId, `"agent:${agentId}"`],
+      );
+      if (callers.length) {
+        throw new ConflictException({
+          code: 'agent_in_use',
+          message: `used by published agents: ${callers.map((u) => u.id).join(', ')}`,
+          agents: callers.map((u) => u.id),
+        });
+      }
+      const grants: { n: number }[] = await m.query(
+        `WITH d AS (DELETE FROM authz_grant WHERE permission IN ($1, $2) RETURNING 1) SELECT count(*)::int AS n FROM d`,
+        [agentRunPermission(agentId), agentPublishPermission(agentId)],
+      );
+      await repo.delete({ id: agentId });
+      const pv = await this.policy.bump(m);
+      await this.outbox.enqueue(m, {
+        type: 'agent.stopped',
+        pv,
+        agentId,
+      });
+      await this.audit.record(m, {
+        actor,
+        action: 'agent.deleted',
+        subjectType: 'agent',
+        subjectId: agentId,
+        reason,
+        details: {
+          title: agent.title,
+          status: agent.status,
+          source: agent.source,
+          currentVersion: agent.currentVersion,
+          revokedGrants: grants[0]?.n ?? 0,
+        },
+      });
+      return { id: agentId, deleted: true, revokedGrants: grants[0]?.n ?? 0 };
     });
   }
 }

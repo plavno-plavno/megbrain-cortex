@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Activity, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -17,7 +17,6 @@ import { AgentsSection } from "./sections/agents";
 import { ToolsSection } from "./sections/tools";
 import { DatabasesSection } from "./sections/databases";
 import { DepartmentsSection } from "./sections/departments";
-import { ActivitySection } from "./sections/activity";
 import { AuditSection } from "./sections/audit";
 import { SpacesSection } from "./sections/spaces";
 
@@ -68,12 +67,6 @@ const SECTIONS = [
   },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
   { key: "spaces", label: "Пространства", icon: Layers, need: ["admin:spaces:read"] },
-  {
-    key: "activity",
-    label: "Активность",
-    icon: Activity,
-    need: ["admin:runs:read"],
-  },
   {
     key: "databases",
     label: "Базы данных",
@@ -311,14 +304,13 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1" key={`${current.key}/${sub ?? ""}`}>
+      <main className="min-w-0 flex-1" key={current.key === "agents" && !sub?.endsWith("/edit") ? "agents" : `${current.key}/${sub ?? ""}`}>
         {current.key === "agents" && sub?.endsWith("/edit") ? <BuilderEditor agentId={sub.slice(0, -5)} me={access.user.id} canEdit={can("admin:agents:edit")} canPublish={can("admin:agents:publish")} /> : null}
         {current.key === "users" && <UsersSection can={can} />}
         {current.key === "departments" && <DepartmentsSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
         {current.key === "spaces" && <SpacesSection can={can} />}
-        {current.key === "activity" && <ActivitySection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}

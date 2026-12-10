@@ -2,6 +2,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
@@ -210,5 +211,23 @@ export class AgentsAdminController {
   ) {
     const a = await this.agents.publish(agentId, version, req.user.id);
     return { id: a.id, currentVersion: a.currentVersion };
+  }
+
+  @Delete(':agentId')
+  @Permission({
+    name: 'admin:agents:delete',
+    description: 'Delete agents from the catalog',
+    resource: 'admin',
+  })
+  remove(
+    @Param('agentId') agentId: string,
+    @Body() body: { reason?: unknown } | undefined,
+    @Request() req: { user: User },
+  ) {
+    const reason =
+      typeof body?.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 500)
+        : null;
+    return this.agents.remove(agentId, userRef(req.user.id), reason);
   }
 }

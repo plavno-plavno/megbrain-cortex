@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Bot, ChevronRight, PencilLine, Plus, Upload } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight, PencilLine, Plus, Trash2, Upload } from "lucide-react";
 import { navigate } from "@/lib/nav";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { useList, useOne } from "@/lib/use-list";
 import { Page } from "@/components/page";
 import { Pager } from "@/components/pager";
@@ -12,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Area, Badge, Card, Field, List, Notice, Pills, Row } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
 import { useT } from "@/lib/i18n";
+import { AgentTelemetryTab } from "./agent-telemetry";
+import { RunTraceView } from "./run-trace";
 
 interface AgentRow {
   id: string;
@@ -33,13 +36,75 @@ interface Violation {
   message: string;
 }
 
-/** Список агентов; `openId` — карточка агента по адресу /agents/{id} (прямая ссылка, «назад» браузера). */
+function parseAgentSub(sub?: string): {
+  agentId: string | null;
+  tab: "versions" | "telemetry";
+  runId: string | null;
+} {
+  if (!sub) return { agentId: null, tab: "versions", runId: null };
+  const parts = sub.split("/").filter(Boolean);
+  const agentId = parts[0] ?? null;
+  if (parts[1] === "telemetry") {
+    return {
+      agentId,
+      tab: "telemetry",
+      runId: parts.length > 2 ? parts.slice(2).join("/") : null,
+    };
+  }
+  return { agentId, tab: "versions", runId: null };
+}
+
+function DeleteAgentConfirm({
+  agent,
+  onClose,
+  onDeleted,
+}: {
+  agent: Pick<AgentRow, "id" | "title">;
+  onClose: () => void;
+  onDeleted: (revokedGrants: number) => Promise<void> | void;
+}) {
+  const t = useT();
+  return (
+    <Confirm
+      title={t("Удалить агента?")}
+      object={`${agent.title ?? agent.id} (${agent.id})`}
+      consequences={t(
+        "Агент, все его версии, черновик, привязки к пространствам и права ролей на запуск будут удалены безвозвратно; идущие запуски будут остановлены. Исторические логи запусков сохранятся. Агента, которого вызывает другой опубликованный агент, удалить нельзя.",
+      )}
+      action={t("Удалить")}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        const r = await api<{ revokedGrants: number }>(`/agents/${encodeURIComponent(agent.id)}`, {
+          method: "DELETE",
+          body: { reason },
+        }).catch((e: unknown) => {
+          if (e instanceof ApiError && e.code === "agent_in_use") {
+            throw new ApiError(
+              e.status,
+              e.code,
+              t("Агента вызывает другой опубликованный агент ({agent}). Сначала уберите его из спеки вызывающего агента или остановите.", {
+                agent: e.message.replace(/^.*?:\s*/, ""),
+              }),
+            );
+          }
+          throw e;
+        });
+        await onDeleted(r.revokedGrants);
+      }}
+    />
+  );
+}
+
+/** Список агентов; `openId` — карточка агента по адресу /agents/{id}[/telemetry[/{runId}]]. */
 export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
   const t = useT();
-  const open = openId ?? null;
+  const parsed = parseAgentSub(openId);
+  const open = parsed.agentId;
   const setOpen = (id: string | null) => navigate(id ? `/agents/${encodeURIComponent(id)}` : "/agents");
   const [upload, setUpload] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState<AgentRow | null>(null);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | "active" | "stopped">("");
   const [p, setP] = useState(1);
@@ -53,7 +118,44 @@ export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
     await list.reload();
     await direct.reload();
   };
-  if (agent) return <AgentCard agent={agent} can={can} onBack={() => setOpen(null)} onChanged={reload} />;
+  if (open && !agent && !list.error && !direct.error && (list.page === null || direct.data === null)) {
+    return (
+      <Page testId="agent-card" title={open} lead={t("Загрузка…")}>
+        {null}
+      </Page>
+    );
+  }
+  if (agent) {
+    return (
+      <AgentCard
+        agent={agent}
+        tab={parsed.tab}
+        runId={parsed.runId}
+        can={can}
+        onBack={() => setOpen(null)}
+        onTab={(next) =>
+          navigate(
+            next === "telemetry"
+              ? `/agents/${encodeURIComponent(agent.id)}/telemetry`
+              : `/agents/${encodeURIComponent(agent.id)}`,
+          )
+        }
+        onSelectRun={(rid) =>
+          navigate(
+            rid
+              ? `/agents/${encodeURIComponent(agent.id)}/telemetry/${encodeURIComponent(rid)}`
+              : `/agents/${encodeURIComponent(agent.id)}/telemetry`,
+          )
+        }
+        onChanged={reload}
+        onDeleted={async (name, revokedGrants) => {
+          setOpen(null);
+          await reload();
+          setMsg({ tone: "ok", text: t("Агент {name} удалён; снято прав ролей: {n}.", { name, n: revokedGrants }) });
+        }}
+      />
+    );
+  }
   return (
     <Page
       testId="agents"
@@ -87,10 +189,15 @@ export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
           ]}
         />
       </div>
+      {msg ? (
+        <Notice tone={msg.tone} testId="agents-msg">
+          {msg.text}
+        </Notice>
+      ) : null}
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
       <List testId="agents-list" empty={t("Агентов пока нет.")}>
         {(list.page?.data ?? []).map((a) => (
-          <Row key={a.id} testId="agent-row" onClick={() => setOpen(a.id)}>
+          <Row key={a.id} testId="agent-row" className="group" onClick={() => setOpen(a.id)}>
             <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
               <Bot className="h-4 w-4 text-muted-foreground" />
             </span>
@@ -101,22 +208,84 @@ export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
               </p>
             </div>
             <Badge tone={a.status === "active" ? "ok" : "bad"}>{a.status === "active" ? t("работает") : t("остановлен")}</Badge>
+            {can("admin:agents:delete") ? (
+              <button
+                type="button"
+                title={t("Удалить агента")}
+                aria-label={t("Удалить {name}", { name: a.title ?? a.id })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRemoving(a);
+                }}
+                className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground opacity-60 transition-[opacity,color,background-color] duration-500 hover:bg-red-500/10 hover:text-red-300 group-hover:opacity-100"
+                data-testid="agent-delete"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            ) : null}
             <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
           </Row>
         ))}
       </List>
       <Pager page={list.page as PageOf<unknown> | null} onPage={setP} />
+      {removing ? (
+        <DeleteAgentConfirm
+          agent={removing}
+          onClose={() => setRemoving(null)}
+          onDeleted={async (revokedGrants) => {
+            await reload();
+            setMsg({
+              tone: "ok",
+              text: t("Агент {name} удалён; снято прав ролей: {n}.", {
+                name: removing.title ?? removing.id,
+                n: revokedGrants,
+              }),
+            });
+          }}
+        />
+      ) : null}
     </Page>
   );
 }
 
-function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Can; onBack: () => void; onChanged: () => Promise<void> }) {
+function AgentCard({
+  agent,
+  tab,
+  runId,
+  can,
+  onBack,
+  onTab,
+  onSelectRun,
+  onChanged,
+  onDeleted,
+}: {
+  agent: AgentRow;
+  tab: "versions" | "telemetry";
+  runId: string | null;
+  can: Can;
+  onBack: () => void;
+  onTab: (tab: "versions" | "telemetry") => void;
+  onSelectRun: (runId: string | null) => void;
+  onChanged: () => Promise<void>;
+  onDeleted: (name: string, revokedGrants: number) => Promise<void>;
+}) {
   const t = useT();
   const versions = useOne<Version[]>(`/admin/agents/${encodeURIComponent(agent.id)}/versions`);
   const [shown, setShown] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const id = encodeURIComponent(agent.id);
+  if (tab === "telemetry" && runId) {
+    return (
+      <RunTraceView
+        runId={runId}
+        can={can}
+        onBack={() => onSelectRun(null)}
+        onSelectRun={(next) => onSelectRun(next)}
+      />
+    );
+  }
   const publish = async (v: number) => {
     setMsg(null);
     try {
@@ -169,6 +338,11 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
             {t("Включить")}
           </Button>
         ) : null}
+        {can("admin:agents:delete") ? (
+          <Button variant="outline" onClick={() => setConfirmDelete(true)} data-testid="agent-card-delete">
+            <Trash2 className="h-4 w-4" /> {t("Удалить")}
+          </Button>
+        ) : null}
       </div>
       {agent.description ? <p className="text-sm text-muted-foreground">{agent.description}</p> : null}
       {msg ? (
@@ -176,35 +350,70 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
           {msg.text}
         </Notice>
       ) : null}
-      <List testId="versions" empty={t("Версий нет.")}>
-        {(versions.data ?? []).map((v) => (
-          <li key={v.version} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="version-row">
-            <div className="flex items-center gap-3">
-              <p className="flex-1 text-sm">
-                <span className="font-medium">v{v.version}</span>{" "}
-                <span className="text-xs text-muted-foreground">
-                  {fmt(v.createdAt)} · {v.uploadedBy}
-                </span>
-              </p>
-              <Badge tone="ok">{t("прошла проверку")}</Badge>
-              {agent.currentVersion === v.version ? <Badge tone="ok">{t("текущая")}</Badge> : null}
-              <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setShown(shown === v.version ? null : v.version)} data-testid="version-show">
-                {shown === v.version ? t("Скрыть") : t("Спецификация")}
-              </Button>
-              {can("admin:agents:publish") && agent.currentVersion !== v.version ? (
-                <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => void publish(v.version)} data-testid="version-publish">
-                  {t("Опубликовать")}
+      <div className="flex flex-wrap gap-1.5" data-testid="agent-tabs">
+        <button
+          type="button"
+          data-testid="agent-tab-versions"
+          aria-pressed={tab === "versions"}
+          onClick={() => onTab("versions")}
+          className={cn(
+            "rounded-full border px-3 py-1 text-xs transition-colors duration-500",
+            tab === "versions" ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground",
+          )}
+        >
+          {t("Версии")}
+        </button>
+        <button
+          type="button"
+          data-testid="agent-tab-telemetry"
+          aria-pressed={tab === "telemetry"}
+          onClick={() => onTab("telemetry")}
+          className={cn(
+            "rounded-full border px-3 py-1 text-xs transition-colors duration-500",
+            tab === "telemetry" ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground",
+          )}
+        >
+          {t("Сессии и телеметрия")}
+        </button>
+      </div>
+      {tab === "telemetry" ? (
+        <AgentTelemetryTab
+          agentId={agent.id}
+          versions={(versions.data ?? []).map((v) => v.version)}
+          can={can}
+          onSelectRun={(rid) => onSelectRun(rid)}
+        />
+      ) : (
+        <List testId="versions" empty={t("Версий нет.")}>
+          {(versions.data ?? []).map((v) => (
+            <li key={v.version} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="version-row">
+              <div className="flex items-center gap-3">
+                <p className="flex-1 text-sm">
+                  <span className="font-medium">v{v.version}</span>{" "}
+                  <span className="text-xs text-muted-foreground">
+                    {fmt(v.createdAt)} · {v.uploadedBy}
+                  </span>
+                </p>
+                <Badge tone="ok">{t("прошла проверку")}</Badge>
+                {agent.currentVersion === v.version ? <Badge tone="ok">{t("текущая")}</Badge> : null}
+                <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setShown(shown === v.version ? null : v.version)} data-testid="version-show">
+                  {shown === v.version ? t("Скрыть") : t("Спецификация")}
                 </Button>
+                {can("admin:agents:publish") && agent.currentVersion !== v.version ? (
+                  <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => void publish(v.version)} data-testid="version-publish">
+                    {t("Опубликовать")}
+                  </Button>
+                ) : null}
+              </div>
+              {shown === v.version ? (
+                <pre className="anim-rise mt-3 max-h-96 overflow-auto rounded-xl bg-muted/60 p-4 font-mono text-xs" data-testid="version-spec">
+                  {JSON.stringify(v.spec, null, 2)}
+                </pre>
               ) : null}
-            </div>
-            {shown === v.version ? (
-              <pre className="anim-rise mt-3 max-h-96 overflow-auto rounded-xl bg-muted/60 p-4 font-mono text-xs" data-testid="version-spec">
-                {JSON.stringify(v.spec, null, 2)}
-              </pre>
-            ) : null}
-          </li>
-        ))}
-      </List>
+            </li>
+          ))}
+        </List>
+      )}
       {confirm ? (
         <Confirm
           title={t("Остановить агента?")}
@@ -217,6 +426,13 @@ function AgentCard({ agent, can, onBack, onChanged }: { agent: AgentRow; can: Ca
             await onChanged();
             setMsg({ tone: "ok", text: r.status === "stopped" ? t("Агент остановлен.") : t("Состояние: {status}", { status: r.status }) });
           }}
+        />
+      ) : null}
+      {confirmDelete ? (
+        <DeleteAgentConfirm
+          agent={agent}
+          onClose={() => setConfirmDelete(false)}
+          onDeleted={(revokedGrants) => onDeleted(agent.title ?? agent.id, revokedGrants)}
         />
       ) : null}
     </Page>
