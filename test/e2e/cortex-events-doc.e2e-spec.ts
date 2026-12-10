@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { CortexEvent } from '@megabrain/contracts/cortex';
+import { CortexOutboxEvent } from '../../src/modules/outbox/outbox.service';
 import { RoleEntity } from '../../src/modules/role/entities/role.entity';
 import { OutboxEvent } from '../../src/modules/outbox/outbox-event.entity';
 import { createUser, login, startApp, TestApp, unique } from '../utils/app';
@@ -65,6 +66,6 @@ describe('docs/contracts/cortex-events.md и devices.md', () => {
 
     const rows = await t.app.get(DataSource).getRepository(OutboxEvent).find();
     for (const row of rows)
-      expect(CortexEvent.safeParse(row.payload).success).toBe(true);
+      expect(CortexOutboxEvent.safeParse(row.payload).success).toBe(true);
   });
 });

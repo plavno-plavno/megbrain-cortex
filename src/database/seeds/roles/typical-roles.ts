@@ -29,7 +29,7 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
   {
     name: 'employee',
     description: 'Сотрудник',
-    admin: [],
+    admin: ['space:create'],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
@@ -40,6 +40,7 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
       'admin:agents:upload',
       'admin:agents:edit',
       'admin:agents:publish',
+      'space:create',
     ],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
@@ -51,13 +52,14 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
       'admin:users:read-one',
       'admin:departments:read',
       'admin:devices:read',
+      'space:create',
     ],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
     name: 'client-admin',
     description: 'Администратор клиента',
-    admin: ['*'],
+    admin: ['*', 'space:create'],
     device: { allowRoots: true, allowWrite: false, uploadFileTypes: OFFICE },
   },
   {
@@ -78,6 +80,9 @@ export const TYPICAL_ROLES: readonly TypicalRole[] = [
       'admin:roles:read',
       'admin:tools:read',
       'admin:policy:read',
+      'admin:runs:read',
+      'admin:runs:stop',
+      'admin:spaces:read',
     ],
     device: { allowRoots: false, allowWrite: false, uploadFileTypes: [] },
   },

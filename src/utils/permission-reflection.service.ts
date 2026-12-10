@@ -3,6 +3,7 @@ import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { PermissionExtractor } from './permission-extractor';
 import { ModulesPayloadInterface } from '@config/permission-config';
 import { PERMISSION_KEY } from './decorators/permission.decorator';
+import { CAPABILITY_PERMISSION_KEY } from './decorators/capability-permission.decorator';
 
 /**
  * Global service for generating permissions from controllers using reflection
@@ -177,6 +178,18 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/directory/directory.controller').then(
             (m) => m.DirectoryController,
           ),
+        () =>
+          import('../modules/observability/observability.controller').then(
+            (m) => m.ObservabilityController,
+          ),
+        () =>
+          import('../modules/spaces/spaces.controller').then(
+            (m) => m.SpacesController,
+          ),
+        () =>
+          import('../modules/spaces/admin-spaces.controller').then(
+            (m) => m.AdminSpacesController,
+          ),
       ];
 
       // Load all controllers in parallel
@@ -245,6 +258,14 @@ export class PermissionReflectionService implements OnModuleInit {
    * Check if controller has methods with @Permission decorators
    */
   private hasPermissionDecorators(controllerClass: any): boolean {
+    const capabilityMeta = this.reflector.get(
+      CAPABILITY_PERMISSION_KEY,
+      controllerClass,
+    );
+    if (Array.isArray(capabilityMeta) && capabilityMeta.length > 0) {
+      return true;
+    }
+
     const prototype = controllerClass.prototype;
     const methodNames = Object.getOwnPropertyNames(prototype);
 

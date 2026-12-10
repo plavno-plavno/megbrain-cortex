@@ -61,6 +61,7 @@ export class ShutdownService {
           .update({ id }, { status: { id: StatusEnum.inactive } });
         await m.softDelete(Session, { user: { id } });
         devices = await this.devices.revokeAllOfUser(m, id);
+        await this.transferOwnedSpacesOnDisable(m, id);
         const pv = await this.policy.bump(m);
         await this.outbox.enqueue(m, {
           type: 'user.disabled',
@@ -82,6 +83,117 @@ export class ShutdownService {
         devicesRevoked: devices,
       };
     });
+  }
+
+  private async transferOwnedSpacesOnDisable(
+    m: EntityManager,
+    disabledUserId: number,
+  ): Promise<void> {
+    const soloOwned: { id: string }[] = await m.query(
+      `SELECT DISTINCT s."id"
+         FROM "space" s
+         JOIN "space_member" sm
+           ON sm."space_id" = s."id"
+          AND sm."subject_type" = 'user'
+          AND sm."subject_id" = $1
+          AND sm."role" = 'owner'
+        WHERE s."status" = 'active'
+          AND NOT EXISTS (
+            SELECT 1
+              FROM "space_member" other
+              JOIN "user" u ON u."id" = other."subject_id"
+             WHERE other."space_id" = s."id"
+               AND other."subject_type" = 'user'
+               AND other."subject_id" <> $1
+               AND other."role" = 'owner'
+               AND u."statusId" = $2
+          )
+        ORDER BY s."id" ASC`,
+      [disabledUserId, StatusEnum.active],
+    );
+    if (soloOwned.length === 0) return;
+
+    const successorId = await this.findSuccessorUnitHead(m, disabledUserId);
+    for (const { id: spaceId } of soloOwned) {
+      if (successorId !== null) {
+        await m.query(
+          `UPDATE "space" SET "owner_id" = $2, "orphaned" = false, "updated_at" = now() WHERE "id" = $1`,
+          [spaceId, successorId],
+        );
+        await m.query(
+          `INSERT INTO "space_member" ("space_id", "subject_type", "subject_id", "role", "added_by")
+           VALUES ($1, 'user', $2, 'owner', 'system:shutdown')
+           ON CONFLICT ("space_id", "subject_type", "subject_id") DO UPDATE SET "role" = 'owner'`,
+          [spaceId, successorId],
+        );
+        const pv = await this.policy.bump(m);
+        await this.audit.record(m, {
+          actor: 'system:shutdown',
+          action: 'space.owner_transferred',
+          subjectType: 'space',
+          subjectId: spaceId,
+          details: {
+            fromUserId: userRef(disabledUserId),
+            toUserId: userRef(successorId),
+            trigger: 'user.disable',
+          },
+        });
+        await this.outbox.enqueue(m, {
+          type: 'space.member_role_changed',
+          pv,
+          spaceId,
+          userId: userRef(successorId),
+          role: 'owner',
+        });
+      } else {
+        await m.query(
+          `UPDATE "space" SET "orphaned" = true, "updated_at" = now() WHERE "id" = $1`,
+          [spaceId],
+        );
+        await this.audit.record(m, {
+          actor: 'system:shutdown',
+          action: 'space.orphaned',
+          subjectType: 'space',
+          subjectId: spaceId,
+          details: { disabledOwner: userRef(disabledUserId) },
+        });
+      }
+    }
+  }
+
+  private async findSuccessorUnitHead(
+    m: EntityManager,
+    disabledUserId: number,
+  ): Promise<number | null> {
+    const userRows: { departmentId: number | null }[] = await m.query(
+      `SELECT "departmentId" FROM "user" WHERE "id" = $1`,
+      [disabledUserId],
+    );
+    const deptId = userRows[0]?.departmentId ?? null;
+    if (deptId === null) return null;
+
+    const deptRows: { ancestors: number[] }[] = await m.query(
+      `SELECT "ancestors" FROM "departments" WHERE "id" = $1`,
+      [deptId],
+    );
+    const ancestors = deptRows[0]?.ancestors ?? [];
+    for (const candidateDeptId of [...ancestors].reverse()) {
+      const heads: { id: number }[] = await m.query(
+        `SELECT u."id"
+           FROM "user" u
+           JOIN "effective_user_role" eur ON eur."userId" = u."id"
+           JOIN "role" r ON r."id" = eur."roleId"
+          WHERE u."departmentId" = $1
+            AND u."id" <> $2
+            AND u."statusId" = $3
+            AND r."name" = 'unit-head'
+          ORDER BY u."id" ASC
+          LIMIT 1`,
+        [candidateDeptId, disabledUserId, StatusEnum.active],
+      );
+      if (heads[0]) return heads[0].id;
+    }
+    return null;
   }
 
   /** Обратное включение пользователя: может снова войти, `user.enabled`. Устройства остаются отозванными. */

@@ -4,6 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import {
+  HARNESS_AGENT_ID,
   combineApproval,
   durationToMs,
   parseAgentSpec,
@@ -30,6 +31,10 @@ import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { ToolsService } from '@modules/tools/tools.service';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
+import { SpaceAgent } from '@modules/spaces/entities/space-agent.entity';
+import { SpaceConnection } from '@modules/spaces/entities/space-connection.entity';
+import { SpaceMember } from '@modules/spaces/entities/space-member.entity';
+import { Space } from '@modules/spaces/entities/space.entity';
 import { User } from '@usersModule/entities/user.entity';
 import { parseUserRef, userRef } from '@utils/ids/external-id';
 import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
@@ -94,6 +99,7 @@ export class RunsService {
       agentId: string;
       version: number;
       parentTools?: GrantedTool[];
+      spaceId?: string;
     },
   ): Promise<ComputedGrant> {
     const row = await m
@@ -112,18 +118,47 @@ export class RunsService {
     const policy = await this.tenantPolicy(m);
 
     const available = new Map<string, GrantedTool['risk']>();
-    for (const t of await this.tools.availableTo(
+    for (const t of await this.tools.availableWithQueueTo(
       granted,
       wanted.filter((w) => w.source === 'registry').map((w) => w.key),
       m,
-    ))
+    )) {
+      if (input.spaceId && (t.ref.startsWith('fs.') || t.queue === 'device')) {
+        continue;
+      }
       available.set(t.ref, t.riskClass);
+    }
+    const spaceConnMap = input.spaceId
+      ? new Map(
+          (
+            await m
+              .getRepository(SpaceConnection)
+              .findBy({ spaceId: input.spaceId })
+          ).map((c) => [c.connectionId, c.allowedTools]),
+        )
+      : null;
     for (const t of await this.connections.availableTo(
       granted,
       wanted.filter((w) => w.source === 'mcp').map((w) => w.key),
       m,
-    ))
+    )) {
+      if (spaceConnMap) {
+        const mcp = /^mcp:([^/]+)\/(.+)$/.exec(t.ref);
+        if (!mcp) continue;
+        const [, connId, toolName] = mcp;
+        if (!spaceConnMap.has(connId)) continue;
+        const allowedTools = spaceConnMap.get(connId);
+        if (
+          allowedTools !== null &&
+          allowedTools !== undefined &&
+          !allowedTools.includes(toolName) &&
+          !allowedTools.includes(t.ref)
+        ) {
+          continue;
+        }
+      }
       available.set(t.ref, t.riskClass);
+    }
     const parent = input.parentTools
       ? new Map(input.parentTools.map((t) => [t.key, t]))
       : null;
@@ -215,11 +250,58 @@ export class RunsService {
       );
   }
 
+  /** Проверка членства, активности Space и присутствия агента в ростер Space. */
+  private async admitSpace(
+    m: EntityManager,
+    userId: number,
+    agentId: string,
+    spaceId: string,
+  ): Promise<'owner' | 'editor'> {
+    const space = await m.getRepository(Space).findOneBy({ id: spaceId });
+    if (!space) throw new InternalError(404, 'not_found', 'space not found');
+    if (space.status !== 'active') {
+      throw new InternalError(409, 'conflict', 'space is archived');
+    }
+    const member = await m.getRepository(SpaceMember).findOneBy({
+      spaceId,
+      subjectType: 'user',
+      subjectId: userId,
+    });
+    if (!member) {
+      throw new InternalError(
+        403,
+        'forbidden',
+        'user is not a member of this space',
+      );
+    }
+    if (member.role !== 'owner' && member.role !== 'editor') {
+      throw new InternalError(
+        403,
+        'forbidden',
+        'viewer role cannot start runs in space',
+      );
+    }
+    if (agentId !== HARNESS_AGENT_ID) {
+      const attached = await m
+        .getRepository(SpaceAgent)
+        .findOneBy({ spaceId, agentId });
+      if (!attached) {
+        throw new InternalError(
+          403,
+          'forbidden',
+          'agent is not attached to space',
+        );
+      }
+    }
+    return member.role;
+  }
+
   /** Выдать токен и запомнить выданный набор (задачи 7.4, 7.6, 7.7). */
   private async issue(
     m: EntityManager,
     run: RunGrant,
     grant: ComputedGrant,
+    spaceRole?: 'owner' | 'editor',
   ): Promise<TokenResponse> {
     const c = this.config.getOrThrow('cortex', { infer: true });
     const hash = toolsHash(grant.tools);
@@ -235,7 +317,7 @@ export class RunsService {
     const big =
       Buffer.byteLength(JSON.stringify(grant.tools)) >
       c.toolsHashThresholdBytes;
-    const claims: CapabilityTokenClaims = {
+    const claims = {
       iss: c.issuer,
       iat,
       exp,
@@ -248,7 +330,10 @@ export class RunsService {
       ...(big ? { tools_hash: hash } : { tools: grant.tools }),
       limits: grant.limits,
       pv: await this.policy.current(m),
-    };
+      ...(run.spaceId && spaceRole
+        ? { space_id: `shared:${run.spaceId}`, space_role: spaceRole }
+        : {}),
+    } as CapabilityTokenClaims;
     return {
       token: await this.keys.sign('capability', claims),
       expiresAt: new Date(exp * 1000).toISOString(),
@@ -256,7 +341,9 @@ export class RunsService {
   }
 
   /** Старт запуска (задача 7.3). */
-  async authorize(req: AuthorizeRunRequest): Promise<TokenResponse> {
+  async authorize(
+    req: AuthorizeRunRequest & { spaceId?: string; threadId?: string },
+  ): Promise<TokenResponse> {
     const userId = parseUserRef(req.userId);
     if (!userId) throw new InternalError(404, 'not_found', 'user not found');
     return this.ds.transaction(async (m) => {
@@ -265,9 +352,17 @@ export class RunsService {
       ]);
       const agent = await this.admit(m, userId, req.agentId);
       await this.published(m, agent, req.version);
+      const spaceRole = req.spaceId
+        ? await this.admitSpace(m, userId, req.agentId, req.spaceId)
+        : undefined;
       const runs = m.getRepository(RunGrant);
       const prev = await runs.findOneBy({ runId: req.runId });
-      if (prev && (prev.userId !== userId || prev.agentId !== req.agentId))
+      if (
+        prev &&
+        (prev.userId !== userId ||
+          prev.agentId !== req.agentId ||
+          (prev.spaceId ?? null) !== (req.spaceId ?? null))
+      )
         throw new InternalError(
           409,
           'conflict',
@@ -285,6 +380,7 @@ export class RunsService {
         agentId: req.agentId,
         version: req.version,
         parentTools,
+        spaceId: req.spaceId,
       });
       const run = await runs.save({
         runId: req.runId,
@@ -292,8 +388,10 @@ export class RunsService {
         agentId: req.agentId,
         version: req.version,
         parentRunId: req.parentRunId ?? null,
+        spaceId: req.spaceId ?? null,
+        threadId: req.threadId ?? null,
       });
-      return this.issue(m, run, grant);
+      return this.issue(m, run, grant, spaceRole);
     });
   }
 
@@ -341,15 +439,19 @@ export class RunsService {
       const run = await m.getRepository(RunGrant).findOneBy({ runId });
       if (!run) throw new InternalError(404, 'not_found', 'run not found');
       await this.admit(m, run.userId, run.agentId);
+      const spaceRole = run.spaceId
+        ? await this.admitSpace(m, run.userId, run.agentId, run.spaceId)
+        : undefined;
       const grant = await this.compute(m, {
         userId: run.userId,
         agentId: run.agentId,
         version: claims.agent.version,
         parentTools: await this.parentToolsOf(m, run),
+        spaceId: run.spaceId ?? undefined,
       });
       run.version = claims.agent.version;
       await m.getRepository(RunGrant).save(run);
-      return this.issue(m, run, grant);
+      return this.issue(m, run, grant, spaceRole);
     });
   }
 
@@ -377,11 +479,15 @@ export class RunsService {
           'version must be newer than the run version or the current version of the agent',
         );
       await this.published(m, agent, version);
+      const spaceRole = run.spaceId
+        ? await this.admitSpace(m, run.userId, run.agentId, run.spaceId)
+        : undefined;
       const grant = await this.compute(m, {
         userId: run.userId,
         agentId: run.agentId,
         version,
         parentTools: await this.parentToolsOf(m, run),
+        spaceId: run.spaceId ?? undefined,
       });
       if (grant.dropped.length)
         throw new InternalError(
@@ -391,7 +497,7 @@ export class RunsService {
         );
       run.version = version;
       await m.getRepository(RunGrant).save(run);
-      return this.issue(m, run, grant);
+      return this.issue(m, run, grant, spaceRole);
     });
   }
 

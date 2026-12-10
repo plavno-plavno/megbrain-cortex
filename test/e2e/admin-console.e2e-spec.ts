@@ -21,6 +21,9 @@ import {
   unique,
 } from '../utils/app';
 import { AuthzService } from '../../src/modules/authz/authz.service';
+import { ObservabilityConsumer } from '../../src/modules/observability/observability.consumer';
+import { TemporalService } from '../../src/modules/temporal/temporal.service';
+import { Department } from '../../src/modules/departments/entities/department.entity';
 import { startTestVault, TestVault } from '../utils/test-vault';
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
 import { startFakeAd } from '../utils/fake-ad';
@@ -1764,6 +1767,335 @@ describe('группа 11: консоль администратора', () => {
       );
       await ds().query(`DELETE FROM departments WHERE id = ANY($1)`, [
         [child.id, parent.id],
+      ]);
+    });
+  });
+
+  describe('наблюдаемость агентов (user-agent-observability)', () => {
+    it('меню: client-admin и security-officer видят «Активность» и «Журнал аудита», unit-head — нет', async () => {
+      const { page: admPage } = await admin();
+      await admPage.getByTestId('nav').waitFor();
+      expect(await admPage.getByTestId('nav-activity').count()).toBe(1);
+      expect(await admPage.getByTestId('nav-audit').count()).toBe(1);
+
+      const { page: offPage } = await officer();
+      await offPage.getByTestId('nav').waitFor();
+      expect(await offPage.getByTestId('nav-activity').count()).toBe(1);
+      expect(await offPage.getByTestId('nav-audit').count()).toBe(1);
+
+      const head = await userWith('unit-head');
+      const dep = await ds()
+        .getRepository(Department)
+        .save({ name: unique('nav-dep') });
+      await ds().query(`UPDATE "user" SET "departmentId" = $1 WHERE id = $2`, [
+        dep.id,
+        head.user.id,
+      ]);
+      const headPage = await signIn(head.email, head.password);
+      await headPage.getByTestId('nav').waitFor();
+      expect(await headPage.getByTestId('nav-users').count()).toBe(1);
+      expect(await headPage.getByTestId('nav-activity').count()).toBe(0);
+      expect(await headPage.getByTestId('nav-audit').count()).toBe(0);
+      await ds().query(
+        `UPDATE "user" SET "departmentId" = NULL WHERE id = $1`,
+        [head.user.id],
+      );
+      await ds().query(`DELETE FROM departments WHERE id = $1`, [dep.id]);
+    });
+
+    it('карточка пользователя («Активность и расход»), «Активность», «Стоп», «Ход», «Журнал аудита» и живой журнал конструктора', async () => {
+      const target = await userWith('employee');
+      const { page: offPage } = await officer();
+      const { u: admUser, page: admPage } = await admin();
+      const agId = await publishedAgent(admUser.user.id);
+      const doneRunId = unique('ui-done');
+      const liveRunId = unique('ui-live');
+      const watchId = unique('ui-watch');
+
+      const obs = t.app.get(ObservabilityConsumer);
+      await obs.ingestEvents([
+        {
+          schema: 1,
+          id: `${doneRunId}@1#1`,
+          type: 'run.started',
+          time: '2026-12-10T10:00:00.000Z',
+          tenant: 'acme',
+          user: `user:${target.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: doneRunId,
+          kind: 'harness',
+          model: { provider: 'deepseek', id: 'deepseek-chat' },
+        },
+        {
+          schema: 1,
+          id: `${doneRunId}@1#2`,
+          type: 'tool.called',
+          time: '2026-12-10T10:00:02.000Z',
+          tenant: 'acme',
+          user: `user:${target.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: doneRunId,
+          toolCallId: 'tc_1',
+          tool: 'space.save_artifact',
+          outcome: 'ok',
+          durationMs: 35,
+          artifactPath: `artifacts/${agId}/${doneRunId}/report.md`,
+        },
+        {
+          schema: 1,
+          id: `${doneRunId}@1#3`,
+          type: 'turn.completed',
+          time: '2026-12-10T10:00:05.000Z',
+          tenant: 'acme',
+          user: `user:${target.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: doneRunId,
+          kind: 'harness',
+          turn: 1,
+          steps: 2,
+          usage: { inputTokens: 300, outputTokens: 120, totalTokens: 420 },
+          model: { provider: 'deepseek', id: 'deepseek-chat' },
+        },
+        {
+          schema: 1,
+          id: `${doneRunId}@1#4`,
+          type: 'run.completed',
+          time: '2026-12-10T10:00:06.000Z',
+          tenant: 'acme',
+          user: `user:${target.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: doneRunId,
+          status: 'completed',
+          durationMs: 6000,
+          usage: { inputTokens: 300, outputTokens: 120, totalTokens: 420 },
+        },
+        {
+          schema: 1,
+          id: `${liveRunId}@1#1`,
+          type: 'run.started',
+          time: '2026-12-10T10:10:00.000Z',
+          tenant: 'acme',
+          user: `user:${target.user.id}`,
+          agent: { id: agId, version: 1 },
+          runId: liveRunId,
+          kind: 'farm',
+        },
+        {
+          schema: 1,
+          id: `${watchId}@w#1`,
+          type: 'watch.created',
+          time: '2026-12-10T10:11:00.000Z',
+          tenant: 'acme',
+          user: `user:${target.user.id}`,
+          agent: { id: 'watch', version: 1 },
+          watchId,
+          expiresAt: '2026-12-15T10:11:00.000Z',
+        },
+      ]);
+
+      // 4.2 Вкладка «Активность и расход» в карточке пользователя.
+      await openUser(offPage, target.email);
+      await offPage.getByTestId('user-tab-activity').click();
+      await offPage.getByTestId('user-activity-tab').waitFor();
+      await expect(
+        offPage.getByTestId('user-total-tokens').textContent(),
+      ).resolves.toContain('420');
+      await expect(
+        offPage.getByTestId('user-usage-models').textContent(),
+      ).resolves.toContain('deepseek-chat');
+      await offPage.getByTestId('user-space-summary').waitFor();
+      await expect(
+        offPage.getByTestId('user-watches').textContent(),
+      ).resolves.toContain(watchId);
+      await offPage
+        .getByTestId('user-run-row')
+        .filter({ hasText: doneRunId })
+        .click();
+      await offPage.getByTestId('run-trace').waitFor();
+      await expect(
+        offPage.getByTestId('run-trace-events').textContent(),
+      ).resolves.toContain(`artifacts/${agId}/${doneRunId}/report.md`);
+      await offPage.getByTestId('run-trace-back').click();
+
+      // 4.3 Экран «Активность» + «Стоп» с причиной + «Журнал аудита».
+      const cancelSpy = jest
+        .spyOn(t.app.get(TemporalService), 'cancelRunWorkflow')
+        .mockResolvedValue({
+          signalled: true,
+          alreadyClosed: false,
+          fallbackCancelled: false,
+        });
+      await offPage.getByTestId('nav-activity').click();
+      await offPage.getByTestId('activity').waitFor();
+      await offPage
+        .getByTestId('activity-status')
+        .locator('[data-value=running]')
+        .click();
+      const liveRow = offPage
+        .getByTestId('activity-row')
+        .filter({ hasText: liveRunId });
+      await liveRow.waitFor();
+      await liveRow.getByTestId('run-stop').click();
+      await offPage.getByTestId('confirm-reason').fill('ui cancel test');
+      await offPage.getByTestId('confirm-ok').click();
+      await liveRow.waitFor({ state: 'detached' });
+      expect(cancelSpy).toHaveBeenCalledWith(liveRunId, 'ui cancel test');
+      cancelSpy.mockRestore();
+
+      await offPage.getByTestId('nav-audit').click();
+      await offPage.getByTestId('audit').waitFor();
+      await offPage.getByTestId('audit-action').fill('run.cancelled');
+      await offPage
+        .getByTestId('audit-row')
+        .filter({ hasText: liveRunId })
+        .waitFor();
+
+      // 4.4 Живой «Журнал запусков» в конструкторе агента.
+      await admPage.getByTestId('nav-agents').click();
+      await admPage.getByTestId('agents-search').fill(agId);
+      await admPage.getByTestId('agent-row').filter({ hasText: agId }).click();
+      await admPage.getByTestId('agent-edit').click();
+      await admPage.getByTestId('ci-notice').waitFor();
+      await admPage.getByTestId('builder-adopt').click();
+      await admPage.getByTestId('builder').waitFor();
+      await admPage.getByTestId('bs-journal').click();
+      await admPage.getByTestId('section-journal').waitFor();
+      await admPage
+        .getByTestId('journal-row')
+        .filter({ hasText: doneRunId })
+        .waitFor();
+      const jText = (await admPage.getByTestId('journal').textContent()) ?? '';
+      expect(jText).toContain(doneRunId);
+      expect(jText).not.toContain('PAYMENTS_RECON');
+      await admPage
+        .getByTestId('journal-row')
+        .filter({ hasText: doneRunId })
+        .click();
+      await admPage.getByTestId('run-trace').waitFor();
+      await expect(
+        admPage.getByTestId('run-trace-events').textContent(),
+      ).resolves.toContain('space.save_artifact');
+    });
+  });
+
+  describe('раздел «Пространства» (collaborative-spaces)', () => {
+    it('Пространства: фильтры, карточка состава, передача владения и архивирование; security-officer только просмотр', async () => {
+      const firstOwner = await userWith('employee');
+      const nextOwner = await userWith('employee');
+      const editor = await userWith('employee');
+      const { u: admUser, page: admPage } = await admin();
+      const { page: offPage } = await officer();
+      const agId = await publishedAgent(admUser.user.id);
+
+      const firstTok = (await login(t, firstOwner.email, firstOwner.password))
+        .token;
+      const orphanTitle = `Orphaned Space ${unique('sp')}`;
+      const activeTitle = `Normal Space ${unique('sp')}`;
+
+      const spOrphan = await request(t.url)
+        .post('/api/v1/spaces')
+        .auth(firstTok, { type: 'bearer' })
+        .send({ title: orphanTitle })
+        .expect(201);
+      const orphanId = spOrphan.body.id as string;
+
+      await request(t.url)
+        .post(`/api/v1/spaces/${orphanId}/members`)
+        .auth(firstTok, { type: 'bearer' })
+        .send({ userId: editor.user.id, role: 'editor' })
+        .expect(201);
+      await request(t.url)
+        .put(`/api/v1/spaces/${orphanId}/agents/${agId}`)
+        .auth(firstTok, { type: 'bearer' })
+        .expect(200);
+      await ds().query(`UPDATE "space" SET "orphaned" = true WHERE id = $1`, [
+        orphanId,
+      ]);
+
+      const spNormal = await request(t.url)
+        .post('/api/v1/spaces')
+        .auth(firstTok, { type: 'bearer' })
+        .send({ title: activeTitle })
+        .expect(201);
+      const normalId = spNormal.body.id as string;
+
+      // Офицер безопасности видит «Пространства», но не имеет кнопок управления.
+      await offPage.getByTestId('nav-spaces').click();
+      await offPage.getByTestId('spaces').waitFor();
+      await offPage
+        .getByTestId('spaces-orphaned')
+        .locator('[data-value=true]')
+        .click();
+      await offPage
+        .getByTestId('space-row')
+        .filter({ hasText: activeTitle })
+        .waitFor({ state: 'detached' });
+      await offPage
+        .getByTestId('space-row')
+        .filter({ hasText: orphanTitle })
+        .waitFor();
+      await offPage
+        .getByTestId('space-row')
+        .filter({ hasText: orphanTitle })
+        .click();
+      await offPage.getByTestId('space-card').waitFor();
+      await expect(
+        offPage.getByTestId('space-members-list').textContent(),
+      ).resolves.toContain(editor.email);
+      await expect(
+        offPage.getByTestId('space-agents-list').textContent(),
+      ).resolves.toContain(agId);
+      expect(await offPage.getByTestId('space-transfer-owner').count()).toBe(0);
+      expect(await offPage.getByTestId('space-archive-btn').count()).toBe(0);
+
+      // Администратор с admin:spaces:manage переназначает владельца осиротевшего Space и архивирует Space.
+      await admPage.getByTestId('nav-spaces').click();
+      await admPage.getByTestId('spaces').waitFor();
+      await admPage
+        .getByTestId('spaces-orphaned')
+        .locator('[data-value=true]')
+        .click();
+      await admPage
+        .getByTestId('space-row')
+        .filter({ hasText: orphanTitle })
+        .click();
+      await admPage.getByTestId('space-card').waitFor();
+      await admPage.getByTestId('space-card-orphaned').waitFor();
+
+      await admPage.getByTestId('space-transfer-search').fill(nextOwner.email);
+      await admPage
+        .locator('[data-testid="space-transfer-select"]')
+        .filter({ hasText: nextOwner.email })
+        .waitFor();
+      await admPage.getByTestId('space-transfer-select').click();
+      await admPage
+        .locator(
+          `[data-testid="space-transfer-select-option"][data-value="${nextOwner.user.id}"]`,
+        )
+        .click();
+      await admPage
+        .getByTestId('space-transfer-reason')
+        .fill('assign new owner');
+      await admPage.getByTestId('space-transfer-submit').click();
+      await admPage
+        .getByTestId('space-card-orphaned')
+        .waitFor({ state: 'detached' });
+      await expect(
+        admPage.getByTestId('space-owner').textContent(),
+      ).resolves.toContain(nextOwner.email);
+
+      await admPage.getByTestId('space-archive-btn').click();
+      await admPage.getByTestId('confirm-reason').fill('ui archive test');
+      await admPage.getByTestId('confirm-ok').click();
+      await admPage.getByTestId('confirm').waitFor({ state: 'detached' });
+      await admPage
+        .getByTestId('space-card-status')
+        .filter({ hasText: 'в архиве' })
+        .waitFor();
+
+      // Cleanup созданных Space, чтобы не засорять последующие проверки.
+      await ds().query(`DELETE FROM "space" WHERE id = ANY($1)`, [
+        [orphanId, normalId],
       ]);
     });
   });

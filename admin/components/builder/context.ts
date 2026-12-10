@@ -6,6 +6,7 @@ import type { Risk } from "@/lib/builder/model";
 
 /** Данные вокруг формы: каталог инструментов, модели, роли; в макете — ещё разделы следующих этапов. */
 export interface BuilderEnv {
+  agentId?: string;
   catalog: CatalogGroup[];
   models: { provider: string; id: string; label: string; hint: string }[];
   roles: { id: string; label: string }[];

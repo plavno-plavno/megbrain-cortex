@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Languages, LogOut, Network, PlugZap, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Activity, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -17,6 +17,9 @@ import { AgentsSection } from "./sections/agents";
 import { ToolsSection } from "./sections/tools";
 import { DatabasesSection } from "./sections/databases";
 import { DepartmentsSection } from "./sections/departments";
+import { ActivitySection } from "./sections/activity";
+import { AuditSection } from "./sections/audit";
+import { SpacesSection } from "./sections/spaces";
 
 // Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
 const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });
@@ -64,6 +67,13 @@ const SECTIONS = [
     need: ["admin:roles:list"],
   },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
+  { key: "spaces", label: "Пространства", icon: Layers, need: ["admin:spaces:read"] },
+  {
+    key: "activity",
+    label: "Активность",
+    icon: Activity,
+    need: ["admin:runs:read"],
+  },
   {
     key: "databases",
     label: "Базы данных",
@@ -81,6 +91,12 @@ const SECTIONS = [
     label: "Инструменты",
     icon: Wrench,
     need: ["admin:tools:read"],
+  },
+  {
+    key: "audit",
+    label: "Журнал аудита",
+    icon: ScrollText,
+    need: ["admin:audit:read"],
   },
   {
     key: "settings",
@@ -301,9 +317,12 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         {current.key === "departments" && <DepartmentsSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
+        {current.key === "spaces" && <SpacesSection can={can} />}
+        {current.key === "activity" && <ActivitySection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
+        {current.key === "audit" && <AuditSection />}
         {current.key === "settings" && settingsSub === "language" ? <LanguageSection /> : null}
         {current.key === "settings" && settingsSub === "llm" ? <LlmSettingsSection can={can} /> : null}
         {current.key === "settings" && settingsSub === "mcp" ? <McpAccessSection can={can} /> : null}

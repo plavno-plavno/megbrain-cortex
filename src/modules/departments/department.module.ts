@@ -9,6 +9,7 @@ import { Department } from '@departmentsModule/entities/department.entity';
 import { NovaLogger } from '@logger/nova-logger.service';
 import { DepartmentsAdminController } from './departments-admin.controller';
 import { DepartmentsAdminService } from './departments-admin.service';
+import { UserScopeService } from './user-scope.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Department])],
@@ -18,8 +19,9 @@ import { DepartmentsAdminService } from './departments-admin.service';
     IsNotExist,
     DepartmentService,
     DepartmentsAdminService,
+    UserScopeService,
     NovaLogger,
   ],
-  exports: [DepartmentService, DepartmentsAdminService],
+  exports: [DepartmentService, DepartmentsAdminService, UserScopeService],
 })
 export class DepartmentsModule {}

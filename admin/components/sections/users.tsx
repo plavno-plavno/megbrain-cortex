@@ -1,9 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, ChevronRight, RotateCcw, UserRound } from "lucide-react";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
+import {
+  formatBytes,
+  formatDuration,
+  formatTokens,
+  runStatusMeta,
+  type AgentRunView,
+  type AgentWatchView,
+  type SpaceSummaryView,
+  type UserUsageResponse,
+} from "@/lib/observability";
+import { cn } from "@/lib/utils";
 import { Page } from "@/components/page";
 import { Pager } from "@/components/pager";
 import { Confirm } from "@/components/confirm";
@@ -14,6 +25,7 @@ import { useDepartments, type DepartmentLine } from "@/lib/departments";
 import type { Can } from "@/components/console";
 import { useT } from "@/lib/i18n";
 import { DeviceRows, type DeviceView } from "./devices";
+import { RunTraceView } from "./run-trace";
 
 interface RoleRef {
   id: number;
@@ -129,6 +141,8 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
   const { data: u, error, reload, setData } = useOne<UserCard>(`/admin/users/${id}`);
   const [confirm, setConfirm] = useState<"disable" | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [tab, setTab] = useState<"profile" | "activity">("profile");
+  const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>, ok: (r: never) => string) => {
     setMsg(null);
     try {
@@ -139,6 +153,16 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
       setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось выполнить действие") });
     }
   };
+  if (selectedRun) {
+    return (
+      <RunTraceView
+        runId={selectedRun}
+        can={can}
+        onBack={() => setSelectedRun(null)}
+        onSelectRun={setSelectedRun}
+      />
+    );
+  }
   if (!u)
     return (
       <Page testId="user-card" title={t("Пользователь")} lead={error ?? t("Загрузка…")}>
@@ -211,7 +235,38 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
         </Notice>
       ) : null}
 
-      <Card title={t("Департамент")} testId="user-department">
+      <div className="flex flex-wrap gap-1.5" data-testid="user-tabs">
+        <button
+          type="button"
+          data-testid="user-tab-profile"
+          aria-pressed={tab === "profile"}
+          onClick={() => setTab("profile")}
+          className={cn(
+            "rounded-full border px-3 py-1 text-xs transition-colors duration-500",
+            tab === "profile" ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground",
+          )}
+        >
+          {t("Профиль и устройства")}
+        </button>
+        <button
+          type="button"
+          data-testid="user-tab-activity"
+          aria-pressed={tab === "activity"}
+          onClick={() => setTab("activity")}
+          className={cn(
+            "rounded-full border px-3 py-1 text-xs transition-colors duration-500",
+            tab === "activity" ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground",
+          )}
+        >
+          {t("Активность и расход")}
+        </button>
+      </div>
+
+      {tab === "activity" ? (
+        <UserActivityTab userId={id} onSelectRun={setSelectedRun} />
+      ) : (
+        <>
+          <Card title={t("Департамент")} testId="user-department">
         <div className="flex flex-wrap items-center gap-4">
           <p className="min-w-0 flex-1 text-sm" data-testid="user-department-path">
             {u.departmentPath.length ? u.departmentPath.map((x) => x.name).join(" / ") : <span className="text-muted-foreground">{t("без департамента")}</span>}
@@ -284,9 +339,11 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
         ) : null}
       </Card>
 
-      <Card title={t("Устройства")} testId="user-devices">
-        <DeviceRows devices={u.devices} can={can} onChanged={reload} compact />
-      </Card>
+          <Card title={t("Устройства")} testId="user-devices">
+            <DeviceRows devices={u.devices} can={can} onChanged={reload} compact />
+          </Card>
+        </>
+      )}
 
       {confirm === "disable" ? (
         <Confirm
@@ -303,6 +360,206 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
         />
       ) : null}
     </Page>
+  );
+}
+
+function UserActivityTab({ userId, onSelectRun }: { userId: number; onSelectRun: (runId: string) => void }) {
+  const t = useT();
+  const [period, setPeriod] = useState<"" | "7d" | "30d">("30d");
+  const [status, setStatus] = useState<"" | "running" | "completed" | "failed" | "cancelled">("");
+  const [agentFilter, setAgentFilter] = useState("");
+  const [kindFilter, setKindFilter] = useState<"" | "harness" | "farm" | "space_thread">("");
+  const [page, setPage] = useState(1);
+
+  const fromDate = useMemo(() => {
+    if (!period) return undefined;
+    const days = period === "7d" ? 7 : 30;
+    return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  }, [period]);
+
+  const usageQuery = fromDate ? `?from=${encodeURIComponent(fromDate)}` : "";
+  const usage = useOne<UserUsageResponse>(`/admin/users/${userId}/usage${usageQuery}`);
+  const space = useOne<SpaceSummaryView>(`/admin/users/${userId}/space-summary`);
+  const watches = useList<AgentWatchView>(`/admin/users/${userId}/watches`, { limit: 10 });
+  const runs = useList<AgentRunView>(`/admin/users/${userId}/runs`, {
+    status: status || undefined,
+    agentId: agentFilter.trim() || undefined,
+    kind: kindFilter || undefined,
+    from: fromDate,
+    page,
+    limit: 10,
+  });
+
+  return (
+    <div className="space-y-6" data-testid="user-activity-tab">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs text-muted-foreground">{t("Период")}</span>
+        <Pills
+          value={period}
+          onChange={(v) => (setPeriod(v), setPage(1))}
+          testId="user-usage-period"
+          options={[
+            { value: "7d", label: t("7 дней") },
+            { value: "30d", label: t("30 дней") },
+            { value: "", label: t("всё время") },
+          ]}
+        />
+      </div>
+
+      <Card title={t("Расход токенов")} testId="user-usage-summary">
+        {usage.error ? (
+          <Notice tone="bad">{usage.error}</Notice>
+        ) : !usage.data ? (
+          <p className="text-sm text-muted-foreground">{t("Загрузка…")}</p>
+        ) : (
+          <div className="space-y-4">
+            <dl className="grid gap-4 text-sm sm:grid-cols-4">
+              <div>
+                <dt className="text-xs text-muted-foreground">{t("Всего токенов")}</dt>
+                <dd className="font-mono text-base font-semibold" data-testid="user-total-tokens">
+                  {formatTokens(usage.data.summary.totalTokens)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">{t("Запусков")}</dt>
+                <dd className="font-mono">{usage.data.summary.runsCount}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">{t("Вызовов инструментов")}</dt>
+                <dd className="font-mono">{usage.data.summary.toolCallsCount}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">{t("Отказов политики")}</dt>
+                <dd className="font-mono">{usage.data.summary.deniedCount}</dd>
+              </div>
+            </dl>
+            <List testId="user-usage-models" empty={t("Расход по моделям за период отсутствует.")}>
+              {usage.data.byModel.map((m, idx) => (
+                <Row key={`${m.agentId}-${m.modelId ?? "none"}-${idx}`} testId="user-usage-model-row">
+                  <span className="min-w-0 flex-1 truncate text-sm">
+                    {m.agentId} ·{" "}
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {m.modelId ? `${m.modelProvider ?? ""}/${m.modelId}`.replace(/^\//, "") : t("модель не указана")}
+                    </span>
+                  </span>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {t("шагов {n}", { n: m.turnsCount })}
+                  </span>
+                  <span className="font-mono text-xs">{formatTokens(m.totalTokens)} tok</span>
+                </Row>
+              ))}
+            </List>
+          </div>
+        )}
+      </Card>
+
+      <Card title={t("Личное пространство (сводка)")} testId="user-space-summary">
+        {!space.data ? (
+          <p className="text-sm text-muted-foreground">{t("Загрузка…")}</p>
+        ) : space.data.status === "unavailable" ? (
+          <p className="text-sm text-muted-foreground" data-testid="user-space-unavailable">
+            {t("Сводка личного пространства недоступна.")}
+          </p>
+        ) : (
+          <dl className="grid gap-4 text-sm sm:grid-cols-4">
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("Объём")}</dt>
+              <dd className="font-mono">
+                {formatBytes(space.data.usedBytes)} / {formatBytes(space.data.maxBytes)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("Файлов")}</dt>
+              <dd className="font-mono">{space.data.fileCount}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("Артефактов")}</dt>
+              <dd className="font-mono">{space.data.artifactCount}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("Активных грантов")}</dt>
+              <dd className="font-mono">{space.data.activeGrantCount}</dd>
+            </div>
+          </dl>
+        )}
+      </Card>
+
+      <Card title={t("Наблюдения (watches)")} testId="user-watches">
+        <List empty={t("Наблюдений нет.")}>
+          {(watches.page?.data ?? []).map((w) => (
+            <Row key={w.watchId} testId="user-watch-row">
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {w.agentId} <span className="font-mono text-xs text-muted-foreground">v{w.agentVersion} · {w.watchId}</span>
+              </span>
+              <span className="text-xs text-muted-foreground">{t("проверок: {n}", { n: w.checks })}</span>
+              <Badge tone={w.status === "active" ? "ok" : "muted"}>{w.status}</Badge>
+            </Row>
+          ))}
+        </List>
+      </Card>
+
+      <Card title={t("Запуски пользователя")} testId="user-runs">
+        <div className="mb-4 space-y-3">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label={t("Агент")}
+              value={agentFilter}
+              onChange={(v) => (setAgentFilter(v), setPage(1))}
+              testId="user-runs-agent"
+            />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Pills
+              value={status}
+              onChange={(v) => (setStatus(v), setPage(1))}
+              testId="user-runs-status"
+              options={[
+                { value: "", label: t("все") },
+                { value: "running", label: t("идёт") },
+                { value: "completed", label: t("завершён") },
+                { value: "failed", label: t("ошибка") },
+                { value: "cancelled", label: t("остановлен") },
+              ]}
+            />
+            <Pills
+              value={kindFilter}
+              onChange={(v) => (setKindFilter(v), setPage(1))}
+              testId="user-runs-kind"
+              options={[
+                { value: "", label: t("любой контур") },
+                { value: "harness", label: "harness" },
+                { value: "farm", label: "farm" },
+                { value: "space_thread", label: "space_thread" },
+              ]}
+            />
+          </div>
+        </div>
+        {runs.error ? <Notice tone="bad">{runs.error}</Notice> : null}
+        <List testId="user-runs-list" empty={t("Запусков пока нет.")}>
+          {(runs.page?.data ?? []).map((r) => {
+            const st = runStatusMeta(r.status);
+            return (
+              <Row key={r.runId} testId="user-run-row" onClick={() => onSelectRun(r.runId)}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">
+                    {r.agentId} <span className="font-mono text-xs text-muted-foreground">v{r.agentVersion} · {r.runId}</span>
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {r.kind ?? "—"} · {r.startedAt ? fmt(r.startedAt) : "—"} · {formatDuration(r.durationMs)}
+                  </p>
+                </div>
+                <span className="font-mono text-xs text-muted-foreground">{formatTokens(r.totalTokens)} tok</span>
+                <Badge tone={st.tone}>{t(st.label)}</Badge>
+                <ChevronRight className="h-4 w-4 text-muted-foreground" />
+              </Row>
+            );
+          })}
+        </List>
+        <div className="mt-3">
+          <Pager page={runs.page as PageOf<unknown> | null} onPage={setPage} />
+        </div>
+      </Card>
+    </div>
   );
 }
 

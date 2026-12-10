@@ -25,9 +25,11 @@ export async function startApp(
   port = 0,
 ): Promise<TestApp> {
   // MCP Toolbox из .env разработчика тестам не достаётся: мастер базы писал бы в настоящую папку toolbox.
+  // Фоновый Kafka-консьюмер наблюдаемости в E2E включается только явно, чтобы не читать общий брокер стенда.
   env = {
     CORTEX_TOOLBOX_URL: undefined,
     CORTEX_TOOLBOX_CONFIG_DIR: undefined,
+    CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART: 'false',
     ...env,
   };
   // Настройки читаются при сборке модулей: окружение подменяется только на время сборки.

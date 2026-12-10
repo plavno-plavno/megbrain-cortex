@@ -20,6 +20,11 @@ import {
   RenewRunRequest,
   UpgradeRunRequest,
 } from '@megabrain/contracts/cortex';
+
+export const AuthorizeRunWithSpaceRequest = AuthorizeRunRequest.extend({
+  spaceId: z.string().min(1).max(64).optional(),
+  threadId: z.string().min(1).max(200).optional(),
+});
 import { Permission } from '@utils/decorators/permission.decorator';
 import { userRef } from '@utils/ids/external-id';
 import { User } from '@usersModule/entities/user.entity';
@@ -47,7 +52,7 @@ export class InternalRunsController {
   @HttpCode(200)
   @Internal('internal:runtime')
   authorize(@Body() raw: unknown) {
-    return this.runs.authorize(parse(AuthorizeRunRequest, raw));
+    return this.runs.authorize(parse(AuthorizeRunWithSpaceRequest, raw));
   }
 
   @Post(':runId/renew')

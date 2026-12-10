@@ -75,6 +75,8 @@ const SECTION: Record<string, string> = {
   connections: 'MCP подключения и базы',
   departments: 'Отделы',
   audit: 'Журнал',
+  runs: 'Активность',
+  spaces: 'Пространства',
 };
 
 const RoleAccess = z

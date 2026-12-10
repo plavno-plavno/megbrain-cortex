@@ -72,8 +72,8 @@ interface Check {
   warnings: Issue[];
 }
 
-/** Разделы следующих этапов концепта (триггеры, согласования с условиями, журнал) — на рабочем экране скрыты. */
-const HIDDEN: SectionKey[] = ["launch", "approvals", "journal"];
+/** Разделы следующих этапов концепта (триггеры, согласования с условиями) — на рабочем экране скрыты. */
+const HIDDEN: SectionKey[] = ["launch", "approvals"];
 
 /** Сообщения сервера проверки — по-русски, где они типовые; `{x}` — часть сообщения из скобок выражения. Переводятся через t. */
 const SERVER_MSG: [RegExp, string][] = [
@@ -255,7 +255,7 @@ function Editor({
     () => catalog.groups.map((g) => ({ ref: g.ref, title: g.ref === "registry" ? t("Встроенные") : g.title, subtitle: g.subtitle, tools: g.tools.map((x) => ({ key: x.key, risk: x.riskClass, note: x.description })) })),
     [catalog, t],
   );
-  const env: BuilderEnv = { catalog: groups, models: catalog.models, roles: catalog.roles, agents: catalog.agents ?? [], readOnly, idLocked: true };
+  const env: BuilderEnv = { agentId: summary.id, catalog: groups, models: catalog.models, roles: catalog.roles, agents: catalog.agents ?? [], readOnly, idLocked: true };
   const riskOf = useCallback((k: string) => groups.flatMap((g) => g.tools).find((x) => x.key === k)?.risk ?? null, [groups]);
 
   const refreshChecks = useCallback(async () => {

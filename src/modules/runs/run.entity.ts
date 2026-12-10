@@ -54,6 +54,12 @@ export class RunGrant {
   @Column({ type: 'varchar', length: 200, nullable: true })
   parentRunId: string | null;
 
+  @Column({ name: 'space_id', type: 'varchar', length: 64, nullable: true })
+  spaceId: string | null;
+
+  @Column({ name: 'thread_id', type: 'varchar', length: 200, nullable: true })
+  threadId: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

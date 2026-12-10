@@ -40,10 +40,32 @@ class EnvironmentVariablesValidator {
   @IsOptional()
   @IsString()
   CORTEX_S3_ENDPOINT: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_KAFKA_BROKERS: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_SPACE_URL: string;
+
+  @IsOptional()
+  @IsString()
+  CORTEX_SPACE_TOKEN: string;
+
+  @IsOptional()
+  @Matches(/^(true|false)$/)
+  CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART: string;
 }
 
 const int = (v: string | undefined, d: number) =>
   v === undefined || v === '' ? d : parseInt(v, 10);
+
+const list = (v: string | undefined) =>
+  (v ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 export default registerAs<CortexConfig>('cortex', () => {
   validateConfig(process.env, EnvironmentVariablesValidator);
@@ -100,5 +122,16 @@ export default registerAs<CortexConfig>('cortex', () => {
           taskQueue: process.env.CORTEX_PROVISION_TASK_QUEUE || 'harness',
         }
       : null,
+    kafkaBrokers: list(
+      process.env.CORTEX_KAFKA_BROKERS ?? process.env.KAFKA_BROKERS,
+    ),
+    space: process.env.CORTEX_SPACE_URL?.trim()
+      ? {
+          url: process.env.CORTEX_SPACE_URL.trim().replace(/\/+$/, ''),
+          token: process.env.CORTEX_SPACE_TOKEN?.trim() || null,
+        }
+      : null,
+    observabilityConsumerAutostart:
+      process.env.CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART !== 'false',
   };
 });

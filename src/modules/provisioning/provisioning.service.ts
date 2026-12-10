@@ -1,7 +1,6 @@
 import {
   Injectable,
   Logger,
-  OnModuleDestroy,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -10,7 +9,6 @@ import { DataSource } from 'typeorm';
 import {
   ActivityFailure,
   Client,
-  Connection,
   WorkflowFailedError,
   WorkflowNotFoundError,
 } from '@temporalio/client';
@@ -22,6 +20,7 @@ import {
 } from '@megabrain/contracts/cortex';
 import { AllConfigType } from '@config/config.type';
 import { userLimits } from '@modules/authz/role-limits';
+import { TemporalService } from '@modules/temporal/temporal.service';
 import { userRef } from '@utils/ids/external-id';
 
 export type ProvisioningState =
@@ -44,13 +43,13 @@ export interface ProvisioningStatus {
  * `provisionUserWorkflow` из megabrain-core с детерминированным идентификатором и читает его статус.
  */
 @Injectable()
-export class ProvisioningService implements OnModuleDestroy {
+export class ProvisioningService {
   private readonly log = new Logger(ProvisioningService.name);
-  private client?: Promise<{ client: Client; connection: Connection }>;
 
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly config: ConfigService<AllConfigType>,
+    private readonly temporal: TemporalService,
   ) {}
 
   private get settings() {
@@ -58,28 +57,7 @@ export class ProvisioningService implements OnModuleDestroy {
   }
 
   get enabled(): boolean {
-    return !!this.settings.temporal;
-  }
-
-  private temporal() {
-    const t = this.settings.temporal;
-    if (!t)
-      throw new ServiceUnavailableException({ code: 'provisioning_disabled' });
-    this.client ??= Connection.connect({
-      address: t.address,
-      connectTimeout: '5s',
-    }).then((connection) => ({
-      connection,
-      client: new Client({ connection, namespace: t.namespace }),
-    }));
-    // Неудачное подключение не кэшируем: следующий вызов попробует снова.
-    this.client.catch(() => (this.client = undefined));
-    return this.client;
-  }
-
-  async onModuleDestroy() {
-    const c = await this.client?.catch(() => undefined);
-    await c?.connection.close();
+    return this.temporal.enabled;
   }
 
   /** Квоты: по каждой — наибольшая среди ролей пользователя (задача 8.5). */
@@ -101,7 +79,10 @@ export class ProvisioningService implements OnModuleDestroy {
    * или ошибки повторный запуск допускается — шаги в core идемпотентны и второго пространства не создают.
    */
   async start(userId: number): Promise<ProvisioningStatus> {
-    const { client } = await this.temporal();
+    if (!this.enabled) {
+      throw new ServiceUnavailableException({ code: 'provisioning_disabled' });
+    }
+    const client = await this.temporal.getClient();
     const workflowId = this.workflowId(userId);
     await client.workflow.start(PROVISION_WORKFLOW, {
       taskQueue: (this.settings.temporal as { taskQueue: string }).taskQueue,
@@ -128,7 +109,7 @@ export class ProvisioningService implements OnModuleDestroy {
     if (!this.enabled) return { state: 'unavailable', workflowId };
     let client: Client;
     try {
-      ({ client } = await this.temporal());
+      client = await this.temporal.getClient();
     } catch {
       return { state: 'unavailable', workflowId };
     }

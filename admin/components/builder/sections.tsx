@@ -1,13 +1,17 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Controller, useFieldArray, useFormContext, useWatch } from "react-hook-form";
-import { ArrowDown, ArrowUp, CalendarClock, Lock, Mail, Plus, Trash2 } from "lucide-react";
-import { Area, Badge, Card, Field, List, Pills, Row } from "@/components/ui/fields";
+import { ArrowDown, ArrowUp, CalendarClock, ChevronRight, Lock, Mail, Plus, Trash2 } from "lucide-react";
+import { Area, Badge, Card, Field, List, Notice, Pills, Row } from "@/components/ui/fields";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Pager } from "@/components/pager";
+import { RunTraceView } from "@/components/sections/run-trace";
+import { formatDuration, formatTokens, runStatusMeta, type AgentRunView } from "@/lib/observability";
+import { useList } from "@/lib/use-list";
 import { POLICIES, POLICY_LABEL, RISK_LABEL, RISKS, shortName, type BuilderForm, type Policy, type Risk } from "@/lib/builder/model";
-import { fmt } from "@/lib/api";
+import { fmt, type Page as PageOf } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useT, type T } from "@/lib/i18n";
 import { Choice, Combo, Label, Later } from "./controls";
@@ -586,8 +590,9 @@ export function Starters() {
 }
 
 export function Journal() {
-  const { mock } = useBuilder();
+  const { agentId, mock } = useBuilder();
   const t = useT();
+  if (agentId) return <LiveJournal agentId={agentId} />;
   if (!mock) return null;
   return (
     <div className="space-y-4" data-testid="section-journal">
@@ -606,6 +611,70 @@ export function Journal() {
           </Row>
         ))}
       </List>
+    </div>
+  );
+}
+
+function LiveJournal({ agentId }: { agentId: string }) {
+  const t = useT();
+  const [status, setStatus] = useState<"" | "running" | "completed" | "failed" | "cancelled">("");
+  const [page, setPage] = useState(1);
+  const [selectedRun, setSelectedRun] = useState<string | null>(null);
+  const runs = useList<AgentRunView>(`/admin/agents/${encodeURIComponent(agentId)}/runs`, {
+    status: status || undefined,
+    page,
+    limit: 20,
+  });
+
+  if (selectedRun) {
+    return (
+      <div className="space-y-4" data-testid="section-journal">
+        <RunTraceView
+          runId={selectedRun}
+          embedded
+          onBack={() => setSelectedRun(null)}
+          onSelectRun={setSelectedRun}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4" data-testid="section-journal">
+      <p className="text-sm text-muted-foreground">{t("Реальные запуски агента из журнала наблюдаемости (только метаданные Tier 1).")}</p>
+      <Pills
+        value={status}
+        onChange={(v) => (setStatus(v), setPage(1))}
+        testId="journal-status"
+        options={[
+          { value: "", label: t("все") },
+          { value: "running", label: t("идёт") },
+          { value: "completed", label: t("завершён") },
+          { value: "failed", label: t("ошибка") },
+          { value: "cancelled", label: t("остановлен") },
+        ]}
+      />
+      {runs.error ? <Notice tone="bad">{runs.error}</Notice> : null}
+      <List testId="journal" empty={t("Запусков этого агента пока нет.")}>
+        {(runs.page?.data ?? []).map((r) => {
+          const st = runStatusMeta(r.status);
+          return (
+            <Row key={r.runId} testId="journal-row" onClick={() => setSelectedRun(r.runId)}>
+              <span className="w-32 shrink-0 text-xs text-muted-foreground">{r.startedAt ? fmt(r.startedAt) : "—"}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm">{r.userEmail ?? r.userRef}</p>
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {r.runId} · {formatDuration(r.durationMs)} · {formatTokens(r.totalTokens)} tok
+                </p>
+              </div>
+              <Badge tone={st.tone}>{t(st.label)}</Badge>
+              <span className="w-8 text-right text-xs text-muted-foreground">v{r.agentVersion}</span>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </Row>
+          );
+        })}
+      </List>
+      <Pager page={runs.page as PageOf<unknown> | null} onPage={setPage} />
     </div>
   );
 }

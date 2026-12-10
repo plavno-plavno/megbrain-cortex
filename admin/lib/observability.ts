@@ -1,0 +1,180 @@
+/** Типы и чистые helper-ы наблюдаемости для консоли администратора (Tier 1 метаданные). */
+
+export interface AgentRunView {
+  runId: string;
+  tenant: string;
+  userId: number | null;
+  userRef: string;
+  userEmail: string | null;
+  userName: string | null;
+  departmentId: number | null;
+  agentId: string;
+  agentVersion: number;
+  kind: string | null;
+  parentRunId: string | null;
+  spaceId: string | null;
+  threadId: string | null;
+  conversationId: string | null;
+  modelProvider: string | null;
+  modelId: string | null;
+  status: string;
+  errorCode: string | null;
+  reason: string | null;
+  steps: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  durationMs: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+  liveStatus?: string;
+  stale?: boolean;
+}
+
+export interface AgentRunEventView {
+  eventId: string;
+  seq: number;
+  type: string;
+  at: string;
+  tool: string | null;
+  toolCallId: string | null;
+  outcome: string | null;
+  errorCode: string | null;
+  durationMs: number | null;
+  requestId: string | null;
+  policy: string | null;
+  decision: string | null;
+  decidedBy: string | null;
+  decidedByUserId: string | null;
+  turn: number | null;
+  steps: number | null;
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  } | null;
+  artifactPath: string | null;
+}
+
+export interface GrantedToolView {
+  name: string;
+  riskClass?: string | null;
+  approval?: string;
+}
+
+export interface RunDetailResponse {
+  run: AgentRunView;
+  events: AgentRunEventView[];
+  children: AgentRunView[];
+  grantedTools: GrantedToolView[];
+}
+
+export interface UsageModelRow {
+  agentId: string;
+  modelProvider: string | null;
+  modelId: string | null;
+  runsCount: number;
+  turnsCount: number;
+  toolCallsCount: number;
+  deniedCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface UserUsageResponse {
+  summary: {
+    runsCount: number;
+    turnsCount: number;
+    toolCallsCount: number;
+    deniedCount: number;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+  byModel: UsageModelRow[];
+  daily: (UsageModelRow & { day: string; spaceId: string | null })[];
+}
+
+export interface AgentWatchView {
+  watchId: string;
+  agentId: string;
+  agentVersion: number;
+  status: string;
+  checks: number;
+  reason: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export type SpaceSummaryView =
+  | { status: "unavailable" }
+  | {
+      status: "ok";
+      spaceId: string;
+      usedBytes: number;
+      maxBytes: number;
+      fileCount: number;
+      artifactCount: number;
+      activeGrantCount: number;
+    };
+
+export interface AuditRecordView {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  subjectType: string;
+  subjectId: string;
+  reason: string | null;
+  details: Record<string, unknown>;
+}
+
+export type Tone = "ok" | "warn" | "bad" | "muted";
+
+export function runStatusMeta(status: string): { label: string; tone: Tone } {
+  switch (status) {
+    case "completed":
+      return { label: "завершён", tone: "ok" };
+    case "running":
+      return { label: "идёт", tone: "warn" };
+    case "cancelled":
+      return { label: "остановлен", tone: "muted" };
+    case "failed":
+    case "limit_exceeded":
+    case "timed_out":
+      return { label: "ошибка", tone: "bad" };
+    default:
+      return { label: status, tone: "muted" };
+  }
+}
+
+export function eventOutcomeTone(outcome: string | null): Tone {
+  if (outcome === "ok" || outcome === "approved") return "ok";
+  if (outcome === "rejected" || outcome === "denied" || outcome === "failed") return "bad";
+  return "muted";
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
+  if (ms < 1000) return `${ms} мс`;
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${sec} с`;
+  const min = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem ? `${min} м ${rem} с` : `${min} м`;
+}
+
+export function formatTokens(n: number | null | undefined): string {
+  return Number(n ?? 0).toLocaleString("ru-RU");
+}

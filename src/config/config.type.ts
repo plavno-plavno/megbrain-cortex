@@ -208,6 +208,12 @@ export type CortexConfig = {
     prefix: string;
     region: string;
   } | null;
+  /** Брокеры Kafka/Redpanda для чтения `mb.agent.events` (из `CORTEX_KAFKA_BROKERS` / `KAFKA_BROKERS`). */
+  kafkaBrokers: string[];
+  /** Внутренний адрес и технический токен Space-сервиса для агрегатных сводок; `null` — выключен. */
+  space: { url: string; token: string | null } | null;
+  /** Автозапуск фонового консьюмера `ObservabilityConsumer` (`CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART !== 'false'`). */
+  observabilityConsumerAutostart: boolean;
 };
 
 export interface GrafanaConfig {

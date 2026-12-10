@@ -20,6 +20,7 @@ export interface ToolRefCheck {
   ref: string;
   status: 'ok' | 'unknown' | 'no_risk_class';
   riskClass?: RiskClass;
+  queue?: BuiltinTool['queue'];
 }
 
 /** Реестр встроенных инструментов (tool-registry). */
@@ -128,7 +129,7 @@ export class ToolsService {
       const t = byKey.get(ref);
       if (!t) return { ref, status: 'unknown' };
       if (!t.riskClass) return { ref, status: 'no_risk_class' };
-      return { ref, status: 'ok', riskClass: t.riskClass };
+      return { ref, status: 'ok', riskClass: t.riskClass, queue: t.queue };
     });
   }
 
@@ -141,6 +142,18 @@ export class ToolsService {
     refs: readonly string[],
     m: EntityManager = this.ds.manager,
   ): Promise<{ ref: string; riskClass: RiskClass }[]> {
+    const allowed = await this.availableWithQueueTo(granted, refs, m);
+    return allowed.map(({ ref, riskClass }) => ({ ref, riskClass }));
+  }
+
+  /** То же, что `availableTo`, с очередью выполнения (`device` / серверная очередь) для Space-запусков. */
+  async availableWithQueueTo(
+    granted: readonly string[],
+    refs: readonly string[],
+    m: EntityManager = this.ds.manager,
+  ): Promise<
+    { ref: string; riskClass: RiskClass; queue?: BuiltinTool['queue'] }[]
+  > {
     const checks = await this.check(refs, m);
     return checks
       .filter(
@@ -148,6 +161,6 @@ export class ToolsService {
           c.status === 'ok' &&
           hasGrant(granted, toolUsePermission(c.ref.split('@')[0])),
       )
-      .map((c) => ({ ref: c.ref, riskClass: c.riskClass }));
+      .map((c) => ({ ref: c.ref, riskClass: c.riskClass, queue: c.queue }));
   }
 }

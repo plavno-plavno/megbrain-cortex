@@ -1,0 +1,35 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { KeysModule } from '@modules/keys/keys.module';
+import { Agent } from '@modules/agents/agent.entity';
+import { Connection } from '@modules/connections/connection.entity';
+import { Space } from './entities/space.entity';
+import { SpaceMember } from './entities/space-member.entity';
+import { SpaceAgent } from './entities/space-agent.entity';
+import { SpaceConnection } from './entities/space-connection.entity';
+import { SpacesService } from './spaces.service';
+import { SpacesController } from './spaces.controller';
+import { AdminSpacesController } from './admin-spaces.controller';
+import { InternalSpacesController } from './internal-spaces.controller';
+
+@Module({
+  imports: [
+    KeysModule,
+    TypeOrmModule.forFeature([
+      Space,
+      SpaceMember,
+      SpaceAgent,
+      SpaceConnection,
+      Agent,
+      Connection,
+    ]),
+  ],
+  controllers: [
+    SpacesController,
+    AdminSpacesController,
+    InternalSpacesController,
+  ],
+  providers: [SpacesService],
+  exports: [SpacesService],
+})
+export class SpacesModule {}

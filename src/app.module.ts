@@ -50,6 +50,9 @@ import { LlmModule } from '@modules/llm/llm.module';
 import { AgentsModule } from '@modules/agents/agents.module';
 import { RunsModule } from '@modules/runs/runs.module';
 import { ShutdownModule } from '@modules/shutdown/shutdown.module';
+import { TemporalModule } from '@modules/temporal/temporal.module';
+import { ObservabilityModule } from '@modules/observability/observability.module';
+import { SpacesModule } from '@modules/spaces/spaces.module';
 import { ConsoleModule } from '@modules/console/console.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
@@ -87,6 +90,9 @@ export const ModulesRunning = [
   AgentsModule,
   RunsModule,
   ShutdownModule,
+  TemporalModule,
+  ObservabilityModule,
+  SpacesModule,
   ConsoleModule,
 ];
 

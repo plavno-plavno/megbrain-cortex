@@ -47,15 +47,26 @@ export class RolesSeedService {
       );
     }
     for (const r of TYPICAL_ROLES) {
-      const admin = r.admin.includes('*')
-        ? await this.permissionRepository.find({
-            where: { description: Like('admin:%') },
-          })
-        : r.admin.length
+      let admin: PermissionEntity[] = [];
+      if (r.admin.includes('*')) {
+        const wildcard = await this.permissionRepository.find({
+          where: { description: Like('admin:%') },
+        });
+        const extraNames = r.admin.filter((x) => x !== '*');
+        const extra = extraNames.length
           ? await this.permissionRepository.find({
-              where: { description: In([...r.admin]) },
+              where: { description: In(extraNames) },
             })
           : [];
+        const seen = new Set<number>();
+        admin = [...wildcard, ...extra].filter((p) =>
+          seen.has(p.id) ? false : (seen.add(p.id), true),
+        );
+      } else if (r.admin.length) {
+        admin = await this.permissionRepository.find({
+          where: { description: In([...r.admin]) },
+        });
+      }
       const wanted = [...defaults, ...admin];
       const exists = await this.repository.findOne({
         where: { name: r.name },

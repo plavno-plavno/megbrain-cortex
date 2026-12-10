@@ -40,6 +40,7 @@ import {
   effectiveRolesWithOrigin,
 } from '@departmentsModule/effective-roles';
 import { DepartmentsAdminService } from '@departmentsModule/departments-admin.service';
+import { UserScopeService } from '@departmentsModule/user-scope.service';
 
 const userRow = (u: User) => ({
   id: u.id,
@@ -108,6 +109,7 @@ export class ConsoleController {
     private readonly tools: ToolsService,
     private readonly provisioning: ProvisioningService,
     private readonly departments: DepartmentsAdminService,
+    private readonly userScope: UserScopeService,
   ) {}
 
   @Get('users')
@@ -116,7 +118,10 @@ export class ConsoleController {
     description: 'View users',
     resource: 'admin',
   })
-  async userList(@Query() q: ListQuery) {
+  async userList(@Query() q: ListQuery, @Request() req: { user: User }) {
+    const scope = await this.userScope.resolveScope(req.user);
+    const allowedDepartments =
+      scope.kind === 'departments' ? new Set(scope.departmentIds) : null;
     const all = await this.ds
       .getRepository(User)
       .find({ relations: { roles: true, status: true } });
@@ -131,7 +136,13 @@ export class ConsoleController {
     );
     // Фильтр по департаменту — вместе с вложенными, если не передано `nested=false`.
     const inDepartment = await this.usersInDepartment(q.department, q.nested);
-    return paginate(all.map(userRow), q, {
+    const visible =
+      allowedDepartments === null
+        ? all
+        : all.filter(
+            (u) => !!u.department && allowedDepartments.has(u.department.id),
+          );
+    return paginate(visible.map(userRow), q, {
       search: (r) => [r.email, r.name, r.ref, r.department?.name],
       filters: {
         role: (r, v) => effective.get(r.id)?.includes(v) ?? false,
@@ -153,7 +164,15 @@ export class ConsoleController {
     description: 'View one user',
     resource: 'admin',
   })
-  async userCard(@Param('id', ParseIntPipe) id: number) {
+  async userCard(
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req: { user: User },
+  ) {
+    await this.userScope.assertUserInScope(req.user, id);
+    return this.buildUserCard(id);
+  }
+
+  private async buildUserCard(id: number) {
     const u = await this.ds
       .getRepository(User)
       .findOne({ where: { id }, relations: { roles: true, status: true } });
@@ -221,7 +240,7 @@ export class ConsoleController {
         message: 'unknown role id',
       });
     await this.users.update(id, { roles });
-    return this.userCard(id);
+    return this.buildUserCard(id);
   }
 
   /** Перенос пользователя в департамент (`departmentId: null` — без департамента). */
@@ -242,7 +261,7 @@ export class ConsoleController {
         message: 'departmentId: number | null',
       });
     await this.departments.moveUser(id, b.departmentId, req.user.id);
-    return this.userCard(id);
+    return this.buildUserCard(id);
   }
 
   private async usersInDepartment(
