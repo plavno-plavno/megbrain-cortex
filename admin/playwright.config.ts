@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// Смоук консоли без cortex: экран входа. Сценарии с cortex — test/e2e/admin-console.e2e-spec.ts в корне cortex.
+// Console smoke test without cortex: login screen. Scenarios with cortex are in test/e2e/admin-console.e2e-spec.ts at the cortex root.
 export default defineConfig({
   testDir: "e2e",
   use: { baseURL: "http://127.0.0.1:3299" },

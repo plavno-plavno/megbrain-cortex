@@ -11,7 +11,7 @@ import { localFormLogin } from '../utils/oauth';
 
 const bearer = { type: 'bearer' } as const;
 
-/** directory-sync (active-directory-sync, задачи 2.1–2.6): подключение, синхронизация, отключение, вход паролем AD. */
+/** directory-sync (active-directory-sync, tasks 2.1–2.6): connect, sync, disconnect, AD password login. */
 describe('синхронизация с Active Directory', () => {
   let t: TestApp;
   let ds: DataSource;
@@ -42,7 +42,7 @@ describe('синхронизация с Active Directory', () => {
     admin = (await login(t, u.email, u.password)).token;
   });
   afterAll(async () => {
-    // Другие наборы делят базу: пользователи каталога и настройки отсюда не должны попасть в их синхронизацию.
+    // Other suites share the database: directory users and settings here must not leak into their sync.
     await ds.query(
       `UPDATE "user" SET "directorySource" = NULL, "directoryId" = NULL WHERE "directorySource" = 'ad'`,
     );
@@ -530,7 +530,7 @@ describe('синхронизация с Active Directory', () => {
       const binds = await ad.userBinds();
       for (const login of ['sidorov', 'SIDOROV@corp.local']) {
         const r = await localFormLogin(t, login, 'pw-sidorov');
-        // Возврат в приложение — страница «Вход выполнен» (200), код в ней.
+        // Return to the app — "Sign-in complete" page (200) containing the code.
         expect(r.status).toBe(200);
         expect(r.tokens?.status).toBe(200);
       }

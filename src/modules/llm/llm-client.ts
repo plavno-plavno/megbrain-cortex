@@ -5,7 +5,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
 import type { LlmConnection } from './llm-connection.entity';
 
-/** Модель AI SDK для подключения LLM; ключ передаётся только сюда (как `providerClient` в runtime core). */
+/** AI SDK model for an LLM connection; the key is passed only here (like `providerClient` in runtime core). */
 export function languageModelOf(
   c: Pick<LlmConnection, 'id' | 'kind' | 'baseUrl'>,
   modelId: string,

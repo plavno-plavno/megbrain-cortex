@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import {
@@ -10,20 +10,27 @@ import { AuditService } from '@modules/audit/audit.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { hasGrant } from '@modules/authz/permission';
 import { InternalError } from '@modules/technical-accounts/internal-error';
-import { BuiltinTool, toolKey } from './builtin-tool.entity';
+import {
+  BuiltinTool,
+  toolKey,
+  type ToolAutoAttach,
+} from './builtin-tool.entity';
 
-/** Право на встроенный инструмент: `tool:use:{имя}` — на все версии инструмента (tool-registry, задача 4.3). */
+/** Built-in tool permission: `tool:use:{name}` applies to all versions of the tool (tool-registry, task 4.3). */
 export const toolUsePermission = (name: string) => `tool:use:${name}`;
 
-/** Результат проверки ссылок спеки на реестр: для валидации спеки (agent-catalog, задача 6.3). */
+/** Result of checking spec references against the registry: for spec validation (agent-catalog, task 6.3). */
 export interface ToolRefCheck {
   ref: string;
   status: 'ok' | 'unknown' | 'no_risk_class';
   riskClass?: RiskClass;
   queue?: BuiltinTool['queue'];
+  systemOnly?: boolean;
+  autoAttach?: ToolAutoAttach;
+  managedByPlatform?: boolean;
 }
 
-/** Реестр встроенных инструментов (tool-registry). */
+/** Built-in tool registry (tool-registry). */
 @Injectable()
 export class ToolsService {
   constructor(
@@ -33,8 +40,8 @@ export class ToolsService {
   ) {}
 
   /**
-   * Регистрация релизом воркеров: новые пары добавляются, совпадающие пропускаются, пара с другим классом
-   * очереди — конфликт, и тогда не меняется ничего (вся регистрация в одной транзакции).
+   * Registration by worker release: new pairs are added, matching ones are skipped, a pair with a different
+   * queue class is a conflict and nothing changes (the entire registration runs in a single transaction).
    */
   async register(
     r: ToolRegistration,
@@ -65,6 +72,11 @@ export class ToolsService {
           queue: t.queue,
           description: t.description ?? '',
           riskClass: null,
+          systemOnly: Boolean(t.systemOnly),
+          autoAttach: 'none',
+          managedByPlatform: false,
+          inputSchema: null,
+          outputSchema: null,
           release: r.release,
         });
         registered += 1;
@@ -90,7 +102,7 @@ export class ToolsService {
       .find({ order: { name: 'ASC', version: 'ASC' } });
   }
 
-  /** Класс риска назначает администратор; версия политики растёт — права запуска пересчитываются. */
+  /** Risk class is assigned by an administrator; policy version increments and run permissions are recomputed. */
   async setRiskClass(
     name: string,
     version: number,
@@ -102,6 +114,12 @@ export class ToolsService {
       const repo = m.getRepository(BuiltinTool);
       const t = await repo.findOneBy({ name, version });
       if (!t) return null;
+      if (t.managedByPlatform) {
+        throw new ForbiddenException({
+          code: 'platform_tool_immutable',
+          message: `${toolKey(t)} is managed by the platform and its risk class cannot be changed`,
+        });
+      }
       if (t.riskClass === riskClass) return t;
       const before = t.riskClass;
       t.riskClass = riskClass;
@@ -118,7 +136,7 @@ export class ToolsService {
     });
   }
 
-  /** Ссылки спеки `name@version`: есть ли в реестре и допущены ли (присвоен класс риска). */
+  /** Spec references `name@version`: whether they exist in the registry and are allowed (risk class assigned). */
   async check(
     refs: readonly string[],
     m: EntityManager = this.ds.manager,
@@ -128,14 +146,27 @@ export class ToolsService {
     return refs.map((ref) => {
       const t = byKey.get(ref);
       if (!t) return { ref, status: 'unknown' };
-      if (!t.riskClass) return { ref, status: 'no_risk_class' };
-      return { ref, status: 'ok', riskClass: t.riskClass, queue: t.queue };
+      if (!t.riskClass)
+        return {
+          ref,
+          status: 'no_risk_class',
+          ...(t.systemOnly ? { systemOnly: true } : {}),
+        };
+      return {
+        ref,
+        status: 'ok',
+        riskClass: t.riskClass,
+        queue: t.queue,
+        systemOnly: t.systemOnly,
+        autoAttach: t.autoAttach,
+        managedByPlatform: t.managedByPlatform,
+      };
     });
   }
 
   /**
-   * Встроенные инструменты, доступные пользователю с правами `granted`: допущены (класс риска есть) и
-   * есть право `tool:use:{имя}`. Используется расчётом прав запуска (run-authorization, задача 7.1).
+   * Built-in tools available to a user with `granted` permissions: allowed (risk class assigned) and
+   * `tool:use:{name}` permission is granted. Used by run authorization calculation (run-authorization, task 7.1).
    */
   async availableTo(
     granted: readonly string[],
@@ -146,21 +177,32 @@ export class ToolsService {
     return allowed.map(({ ref, riskClass }) => ({ ref, riskClass }));
   }
 
-  /** То же, что `availableTo`, с очередью выполнения (`device` / серверная очередь) для Space-запусков. */
+  /** Same as `availableTo`, including the execution queue (`device` / server queue) and `systemOnly` flag. */
   async availableWithQueueTo(
     granted: readonly string[],
     refs: readonly string[],
     m: EntityManager = this.ds.manager,
   ): Promise<
-    { ref: string; riskClass: RiskClass; queue?: BuiltinTool['queue'] }[]
+    {
+      ref: string;
+      riskClass: RiskClass;
+      queue?: BuiltinTool['queue'];
+      systemOnly?: boolean;
+    }[]
   > {
     const checks = await this.check(refs, m);
     return checks
       .filter(
         (c): c is ToolRefCheck & { riskClass: RiskClass } =>
           c.status === 'ok' &&
+          !c.systemOnly &&
           hasGrant(granted, toolUsePermission(c.ref.split('@')[0])),
       )
-      .map((c) => ({ ref: c.ref, riskClass: c.riskClass, queue: c.queue }));
+      .map((c) => ({
+        ref: c.ref,
+        riskClass: c.riskClass,
+        queue: c.queue,
+        systemOnly: c.systemOnly,
+      }));
   }
 }

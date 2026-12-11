@@ -47,7 +47,7 @@ describe('spaces-internal: внутренний API /internal/v1/spaces и /inte
       .send({ userId: editor.user.id, role: 'editor' })
       .expect(201);
 
-    // Без технической учётки -> 401.
+    // Without service account -> 401.
     await request(t.url).get(`/internal/v1/spaces/${spaceId}`).expect(401);
 
     // GET /internal/v1/spaces/:id
@@ -90,13 +90,13 @@ describe('spaces-internal: внутренний API /internal/v1/spaces и /inte
       space_role: 'editor',
     });
 
-    // Посторонний -> 403.
+    // Outsider -> 403.
     await request(t.url)
       .get(`/internal/v1/spaces/${spaceId}/members/user:${outsider.user.id}`)
       .auth(rtToken, bearer)
       .expect(403);
 
-    // Отключённый участник -> 403.
+    // Disabled member -> 403.
     await ds().query(`UPDATE "user" SET "statusId" = $1 WHERE id = $2`, [
       StatusEnum.inactive,
       editor.user.id,

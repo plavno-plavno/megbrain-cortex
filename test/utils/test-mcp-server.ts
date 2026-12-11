@@ -4,18 +4,18 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-/** MCP-сервер Streamable HTTP без сессий в процессе теста: список инструментов меняется тестом. */
+/** In-process stateless Streamable HTTP MCP server for tests: tool list is mutated by the test. */
 export interface TestMcpServer {
   readonly url: string;
   tools: { name: string; description?: string }[];
-  /** Отвечать 503 на все запросы. */
+  /** Respond with 503 to all requests. */
   down: boolean;
   close(): Promise<void>;
 }
 
 export async function startTestMcpServer(
   tools: { name: string; description?: string }[] = [],
-  /** Список инструментов по пути запроса (как наборы `/mcp/{toolset}` у MCP Toolbox). */
+  /** Tool list per request path (like `/mcp/{toolset}` toolsets in MCP Toolbox). */
   toolsFor?: (path: string) => { name: string; description?: string }[],
 ): Promise<TestMcpServer> {
   const state = { tools, down: false };

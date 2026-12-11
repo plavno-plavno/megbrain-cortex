@@ -6,8 +6,8 @@ import {
 } from 'typeorm';
 
 /**
- * Техническая учётка внутренних API (runtime, CI, релиз воркеров; design, решение 9д). Токен хранится
- * только хэшем SHA-256; права — в формате `ресурс:действие[:уточнение]`.
+ * Internal API service account (runtime, CI, worker release; design, decision 9d). Token is stored
+ * only as a SHA-256 hash; permissions follow the `resource:action[:qualifier]` format.
  */
 @Entity({ name: 'technical_account' })
 export class TechnicalAccount {

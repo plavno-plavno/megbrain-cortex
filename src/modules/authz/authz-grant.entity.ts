@@ -8,7 +8,7 @@ import {
 } from 'typeorm';
 import { RoleEntity } from '@modules/role/entities/role.entity';
 
-/** Право `ресурс:действие[:уточнение]`, назначенное роли nova (design, решение 2). */
+/** Permission `resource:action[:qualifier]` assigned to a nova role (design, decision 2). */
 @Entity({ name: 'authz_grant' })
 @Index(['role', 'permission'], { unique: true })
 export class AuthzGrant {

@@ -1,4 +1,4 @@
-// e2e cortex: приложение в процессе, база `cortex_test` пересоздаётся в globalSetup.
+// e2e cortex: in-process application, `cortex_test` database is recreated in globalSetup.
 const base = require('../jest.config.js');
 
 module.exports = {

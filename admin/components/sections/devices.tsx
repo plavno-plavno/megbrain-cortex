@@ -22,7 +22,7 @@ export interface DeviceView {
   revokedBy: string | null;
 }
 
-/** Состояние устройства для показа: восстановленное ждёт нового входа пользователя. Подпись — ключ перевода. */
+/** Device display status: restored device is awaiting a new user sign-in. Label is a translation key. */
 export function deviceState(d: DeviceView): { label: string; tone: "ok" | "bad" | "warn" } {
   if (d.status === "revoked") return { label: "отозвано", tone: "bad" };
   if (d.revokedAt && (!d.lastSeenAt || d.lastSeenAt <= d.revokedAt)) return { label: "ожидает входа", tone: "warn" };

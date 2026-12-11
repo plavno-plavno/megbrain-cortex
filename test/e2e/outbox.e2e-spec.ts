@@ -10,7 +10,7 @@ import {
 import { OutboxEvent } from '../../src/modules/outbox/outbox-event.entity';
 import { startApp, TestApp, unique } from '../utils/app';
 
-/** Шина, которую тест «останавливает» и «запускает». */
+/** Bus that the test "stops" and "starts". */
 class SwitchableSink implements EventSink {
   up = false;
   readonly sent: { topic: string; key: string; value: string }[] = [];
@@ -75,7 +75,7 @@ describe('9.1 outbox и публикация в mb.cortex.events', () => {
     const ev = await enqueue('user:43');
     let calls = 0;
     const flaky: EventSink = {
-      // Брокер принял сообщение, но подтверждение потерялось: outbox отправит его ещё раз.
+      // Broker accepted the message, but the ack was lost: outbox will resend it.
       send: (m) => {
         calls++;
         sent.push(...m);

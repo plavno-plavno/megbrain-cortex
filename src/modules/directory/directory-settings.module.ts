@@ -4,8 +4,8 @@ import { DirectoryLoginService } from './directory-login.service';
 import { DirectorySettingsService } from './directory-settings.service';
 
 /**
- * Настройки каталога и вход паролем AD — отдельно от синхронизации: их импортирует SSO, а модуль почты (откуда
- * обычно берётся VaultKv) сам зависит от SSO. VaultKv без состояния, свой экземпляр безопасен.
+ * Directory settings and AD password sign-in are separate from sync: SSO imports them, while the mail module
+ * (where VaultKv normally comes from) itself depends on SSO. VaultKv is stateless, so a dedicated instance is safe.
  */
 @Module({
   providers: [VaultKv, DirectorySettingsService, DirectoryLoginService],

@@ -3,7 +3,7 @@ import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { SpacesService } from './spaces.service';
 
-/** Внутренний API пространств для Gateway и воркеров `megabrain-core`. */
+/** Internal spaces API for Gateway and `megabrain-core` workers. */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1', version: VERSION_NEUTRAL })
 export class InternalSpacesController {

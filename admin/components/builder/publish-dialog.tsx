@@ -8,8 +8,8 @@ import type { Danger } from "@/lib/builder/diff";
 import { useT } from "@/lib/i18n";
 
 /**
- * Публикация черновика (концепт конструктора 7): заметка обязательна. Если стало опаснее —
- * черновик уходит на проверку другому человеку с правом публикации.
+ * Draft publication (builder concept 7): a note is required. If risk increased,
+ * the draft goes for review to another user with publish permission.
  */
 export function PublishDialog({ open, onOpenChange, dangers, nextVersion, onSubmit }: { open: boolean; onOpenChange: (v: boolean) => void; dangers: Danger[]; nextVersion: number; onSubmit: (note: string) => Promise<void> }) {
   const t = useT();

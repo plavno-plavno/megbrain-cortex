@@ -229,8 +229,7 @@ export class ObservabilityController {
 
   @Get('agents/:id/runs')
   @ApiOperation({
-    summary:
-      'Сессии и запуски агента со сверкой Temporal и фильтрами (Tier 1)',
+    summary: 'Сессии и запуски агента со сверкой Temporal и фильтрами (Tier 1)',
   })
   @ApiParam({ name: 'id', type: String })
   @ApiQuery({ name: 'userId', required: false })

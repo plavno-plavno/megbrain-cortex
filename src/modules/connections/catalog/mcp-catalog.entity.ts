@@ -6,7 +6,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
-/** Заголовок, который просит удалённый MCP-сервер (из реестра MCP), например `Authorization`. */
+/** Header requested by the remote MCP server (from the MCP registry), e.g., `Authorization`. */
 export interface CatalogHeader {
   name: string;
   description?: string;
@@ -15,16 +15,16 @@ export interface CatalogHeader {
 }
 
 /**
- * Запись каталога MCP-серверов: удалённые серверы (streamable HTTP) из официального реестра MCP
- * (registry.modelcontextprotocol.io). Каталог — справочник для мастера подключения; подключением запись
- * становится только после проверки администратором.
+ * MCP server catalog entry: remote servers (streamable HTTP) from the official MCP registry
+ * (registry.modelcontextprotocol.io). The catalog is a directory for the connection wizard; an entry
+ * becomes a connection only after administrator verification.
  */
 @Entity({ name: 'mcp_catalog_entry' })
 export class McpCatalogEntry {
   @PrimaryGeneratedColumn()
   id: number;
 
-  /** Имя в реестре, например `io.github.owner/server`. */
+  /** Registry name, e.g., `io.github.owner/server`. */
   @Index('IDX_mcp_catalog_entry_name', { unique: true })
   @Column({ type: 'varchar', length: 300 })
   name: string;
@@ -41,16 +41,16 @@ export class McpCatalogEntry {
   @Column({ type: 'varchar', length: 1000, nullable: true })
   websiteUrl: string | null;
 
-  /** Категория (выводится при загрузке по ключевым словам; см. catalog-classify). */
+  /** Category (derived on load from keywords; see catalog-classify). */
   @Index('IDX_mcp_catalog_entry_category', ['category', 'official'])
   @Column({ type: 'varchar', length: 30, default: 'other' })
   category: string;
 
-  /** Сервер на домене самого сервиса. */
+  /** Server on the service's own domain. */
   @Column({ type: 'boolean', default: false })
   official: boolean;
 
-  /** Иконка из реестра (https); в консоль отдаётся через cortex. */
+  /** Icon from the registry (https); served to the console via cortex. */
   @Column({ type: 'varchar', length: 1000, nullable: true })
   iconUrl: string | null;
 
@@ -60,7 +60,7 @@ export class McpCatalogEntry {
   @Column({ type: 'varchar', length: 100, nullable: true })
   version: string | null;
 
-  /** Откуда запись: `registry` — официальный реестр MCP. */
+  /** Entry source: `registry` — official MCP registry. */
   @Column({ type: 'varchar', length: 30, default: 'registry' })
   source: string;
 

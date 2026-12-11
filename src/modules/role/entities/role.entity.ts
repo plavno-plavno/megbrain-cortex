@@ -26,36 +26,36 @@ export class RoleEntity extends EntityHelper {
   @Column('text')
   description: string;
 
-  /** Политика устройства (device-registry): можно ли открывать папки. */
+  /** Device policy (device-registry): whether opening folders is allowed. */
   @Column({ type: 'boolean', default: false })
   allowRoots: boolean;
 
-  /** Разрешена ли запись (инструментов записи на этапе 1 нет, значение хранится и отдаётся). */
+  /** Whether write access is allowed (no write tools in stage 1; value is stored and returned). */
   @Column({ type: 'boolean', default: false })
   allowWrite: boolean;
 
-  /** Расширения файлов для отправки в пространство (без точки, нижний регистр); `*` — любые. */
+  /** Allowed file extensions for uploading to a space (no leading dot, lowercase); `*` for any. */
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   uploadFileTypes: string[];
 
-  /** Лимиты запуска роли (agent-catalog «Единая валидация спеки», run-authorization «Лимиты»). */
+  /** Role run limits (agent-catalog "Unified spec validation", run-authorization "Limits"). */
   @Column({ type: 'int', default: 200 })
   maxSteps: number;
 
   @Column({ type: 'int', default: 5_000_000 })
   maxTokens: number;
 
-  /** Предельная длительность запуска, секунды. */
+  /** Maximum run duration, in seconds. */
   @Column({ type: 'int', default: 14_400 })
   maxRunSeconds: number;
 
-  /** Квота объёма личного пространства, байты (user-provisioning, «Квоты по роли»). */
+  /** Personal space storage quota, in bytes (user-provisioning, "Role-based quotas"). */
   @Column({ type: 'bigint', default: 5_368_709_120 })
   spaceQuotaBytes: string;
 
   /**
-   * Права по умолчанию, которые сид типовых ролей уже выдал этой роли. Новые права (маршрут появился в
-   * следующей версии) сид досыпает, а снятое администратором не возвращает.
+   * Default permissions already granted to this role by the built-in roles seed. Newly added permissions
+   * (from routes introduced in a newer version) are backfilled by the seed, while permissions revoked by an admin are not restored.
    */
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   seededPermissions: string[];

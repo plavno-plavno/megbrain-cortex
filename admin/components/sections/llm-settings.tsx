@@ -61,7 +61,7 @@ export const probeError = (t: T, e?: string) => (e ? (PROBE_ERRORS[e] ? t(PROBE_
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-/** Настройки системы → подключения к LLM: провайдеры моделей для агентов, ключи — в vault. */
+/** System Settings → LLM connections: model providers for agents; keys are stored in vault. */
 export function LlmSettingsSection({ can }: { can: Can }) {
   const t = useT();
   const list = useOne<ListResponse>("/admin/settings/llm");
@@ -149,7 +149,7 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState(false);
 
-  // Смена провайдера в новом подключении: адрес, название и идентификатор по умолчанию.
+  // Provider change in a new connection: default URL, name, and identifier.
   const pickKind = (k: LlmKind) => {
     setKind(k);
     if (!isNew) return;
@@ -162,14 +162,14 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
     setProbe(null);
   };
 
-  // Модели списка: выбранные плюс найденные проверкой, без повторов.
+  // Listed models: selected ones plus those discovered by verification, deduplicated.
   const all = useMemo(() => {
     const seen = new Map<string, Model>();
     for (const m of [...models, ...offered]) if (!seen.has(m.id)) seen.set(m.id, m);
     return [...seen.values()];
   }, [models, offered]);
   const selected = new Set(models.map((m) => m.id));
-  // Модель по умолчанию — из выбранных; снятая с выбора заменяется первой.
+  // Default model is chosen from selected ones; deselecting it falls back to the first.
   const effDefault = selected.has(defaultModel) ? defaultModel : (models[0]?.id ?? "");
 
   const toggle = (m: Model, on: boolean) => setModels((cur) => (on ? [...cur, m] : cur.filter((x) => x.id !== m.id)));
@@ -195,7 +195,7 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
       setProbe(r);
       if (r.ok) {
         setOffered(r.models);
-        // Первое подключение: если модели ещё не выбраны, берём все найденные (их обычно немного).
+        // First connection: if no models are selected yet, take all discovered ones (usually only a few).
         if (!models.length && r.models.length <= 6) setModels(r.models);
       }
     } catch (e) {
@@ -390,7 +390,7 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
   );
 }
 
-/** Модель встроенного помощника cortex (помощник конструктора агентов): из открытых подключений или по умолчанию. */
+/** Built-in cortex assistant model (agent builder assistant): from open connections or default. */
 function HarnessModel({ items, edit, onSaved }: { items: LlmView[]; edit: boolean; onSaved: (text: string) => void }) {
   const t = useT();
   const cur = useOne<{ model: { provider: string; id: string } | null; source: "setting" | "default" | null }>("/admin/settings/llm/harness");

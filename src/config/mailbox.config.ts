@@ -2,7 +2,7 @@ import { registerAs } from '@nestjs/config';
 
 export type MailProviderId = 'google' | 'microsoft';
 
-/** OAuth-приложение почтового провайдера (спека `notification-channels`). */
+/** Mail provider OAuth app (`notification-channels` spec). */
 export interface MailProviderConfig {
   readonly id: MailProviderId;
   readonly clientId: string;
@@ -10,14 +10,14 @@ export interface MailProviderConfig {
   readonly authorizeUrl: string;
   readonly tokenUrl: string;
   readonly scopes: string;
-  /** Дополнительные параметры адреса входа: offline-доступ и повторное согласие. */
+  /** Extra login URL parameters: offline access and re-consent. */
   readonly extraParams: Record<string, string>;
 }
 
 export type MailboxConfig = {
-  /** Настроенные провайдеры; без настроек провайдер пользователю не предлагается. */
+  /** Configured providers; unconfigured providers are not offered to the user. */
   providers: Partial<Record<MailProviderId, MailProviderConfig>>;
-  /** Хранилище refresh-токенов (API Vault, на стенде — OpenBao), движок KV v2. */
+  /** Refresh token storage (Vault API, OpenBao on the dev stack), KV v2 engine. */
   vault: { address: string; token: string; mount: string } | null;
 };
 

@@ -25,7 +25,7 @@ import { TechnicalAccount } from '@modules/technical-accounts/technical-account.
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { ToolsService } from './tools.service';
 
-/** Регистрация встроенных инструментов релизом воркеров (tool-registry, задача 4.1). */
+/** Registration of built-in tools by a worker release (tool-registry, task 4.1). */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/tools', version: VERSION_NEUTRAL })
 export class InternalToolsController {
@@ -42,7 +42,7 @@ export class InternalToolsController {
   }
 }
 
-/** Реестр инструментов для администратора клиента (задача 4.2). */
+/** Tool registry for client administrator (task 4.2). */
 @ApiBearerAuth()
 @ApiTags('Tools')
 @Controller({ path: 'tools', version: '1' })

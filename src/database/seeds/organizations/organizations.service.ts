@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Organization } from '@organizationsModule/entities/organization.entity';
 import { Repository } from 'typeorm';
 
-/** Одна организация — клиент установки (design: один клиент на установку). */
+/** Single organization — the installation tenant (design: one client per installation). */
 @Injectable()
 export class OrganizationSeedService {
   constructor(

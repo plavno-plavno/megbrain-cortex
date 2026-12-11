@@ -17,6 +17,7 @@ import { DataSource } from 'typeorm';
 import { z } from 'zod';
 import {
   AuthorizeRunRequest,
+  DelegatedDataSourcePath,
   RenewRunRequest,
   UpgradeRunRequest,
 } from '@megabrain/contracts/cortex';
@@ -24,6 +25,8 @@ import {
 export const AuthorizeRunWithSpaceRequest = AuthorizeRunRequest.extend({
   spaceId: z.string().min(1).max(64).optional(),
   threadId: z.string().min(1).max(200).optional(),
+  clientFacing: z.boolean().optional(),
+  dataSources: z.array(DelegatedDataSourcePath).max(100).optional(),
 });
 import { Permission } from '@utils/decorators/permission.decorator';
 import { userRef } from '@utils/ids/external-id';
@@ -32,6 +35,7 @@ import { AuditService } from '@modules/audit/audit.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
+import { BuiltinTool, toolKey } from '@modules/tools/builtin-tool.entity';
 import { TenantPolicy } from './run.entity';
 import { RunsService } from './runs.service';
 
@@ -42,7 +46,7 @@ const parse = <T>(schema: z.ZodType<T>, raw: unknown): T => {
   return r.data;
 };
 
-/** Выдача и продление токенов полномочий для runtime (run-authorization; задачи 7.3–7.6b). */
+/** Capability token issuance and renewal for runtime (run-authorization; tasks 7.3-7.6b). */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/runs', version: VERSION_NEUTRAL })
 export class InternalRunsController {
@@ -88,7 +92,7 @@ const PolicyBody = z
   })
   .strict();
 
-/** Минимальная политика клиента (задача 7.2). */
+/** Minimal tenant policy (task 7.2). */
 @ApiBearerAuth()
 @ApiTags('Policy')
 @Controller({ path: 'policy', version: '1' })
@@ -125,6 +129,30 @@ export class PolicyAdminController {
         message: r.error.message,
       });
     return this.ds.transaction(async (m) => {
+      const protectedTools = await m
+        .getRepository(BuiltinTool)
+        .findBy({ managedByPlatform: true });
+      const blocked = r.data.deniedTools.filter((entry) => {
+        const norm = entry.startsWith('registry:')
+          ? entry.slice('registry:'.length)
+          : entry;
+        return protectedTools.some((t) => {
+          const key = toolKey(t);
+          if (norm === key || norm === t.name) return true;
+          if (norm.endsWith('*')) {
+            const prefix = norm.slice(0, -1);
+            return key.startsWith(prefix) || t.name.startsWith(prefix);
+          }
+          return false;
+        });
+      });
+      if (blocked.length > 0) {
+        throw new UnprocessableEntityException({
+          code: 'platform_tool_protected',
+          message: `platform-managed tools cannot be denied in tenant policy: ${blocked.join(', ')}`,
+          tools: blocked,
+        });
+      }
       const repo = m.getRepository(TenantPolicy);
       const before = await this.runs.tenantPolicy(m);
       const saved = await repo.save({ id: 1, ...r.data });

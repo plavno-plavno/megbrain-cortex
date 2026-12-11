@@ -17,7 +17,7 @@ class SetGrantsDto {
   permissions: string[];
 }
 
-/** Права `ресурс:действие[:уточнение]` роли — административная операция. */
+/** Role `resource:action[:qualifier]` permissions — administrative operation. */
 @ApiBearerAuth()
 @ApiTags('Authz')
 @Controller({ path: 'roles/:roleId/grants', version: '1' })

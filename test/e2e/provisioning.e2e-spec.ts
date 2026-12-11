@@ -19,8 +19,8 @@ import {
 import { ssoLogin } from '../utils/oauth';
 import { startTestIdp, TestIdp } from '../utils/test-idp';
 
-// Группа 8: подготовка пользователя через настоящий Temporal и настоящий provisionUserWorkflow из megabrain-core
-// (тестовый воркер core с заглушками activity). Нужен Temporal на CORTEX_TEST_TEMPORAL_ADDRESS (127.0.0.1:7233).
+// Group 8: user provisioning via real Temporal and real provisionUserWorkflow from megabrain-core
+// (core test worker with stubbed activities). Requires Temporal at CORTEX_TEST_TEMPORAL_ADDRESS (127.0.0.1:7233).
 const ADDRESS = process.env.CORTEX_TEST_TEMPORAL_ADDRESS ?? '127.0.0.1:7233';
 const NAMESPACE = 'cortex-test';
 const WORKER = join(
@@ -44,7 +44,7 @@ async function ensureNamespace() {
       namespace: NAMESPACE,
       workflowExecutionRetentionPeriod: { seconds: 86_400 as never },
     });
-    await new Promise((r) => setTimeout(r, 12_000)); // namespace расходится по кэшам сервера
+    await new Promise((r) => setTimeout(r, 12_000)); // namespace propagates across server caches
   } finally {
     await c.close();
   }
@@ -75,7 +75,7 @@ describe('группа 8: подготовка пользователя', () => 
       await new Promise((r) => setTimeout(r, 300));
     }
   };
-  // При OIDC локальный вход закрыт: токен — через тестовый провайдер по e-mail пользователя.
+  // With OIDC, local login is disabled: token is obtained via the test provider using the user's e-mail.
   const tokenOf = async (email: string) => {
     idp.login({ sub: unique('sub'), email, groups: [] });
     return (await ssoLogin(t)).body.access_token as string;

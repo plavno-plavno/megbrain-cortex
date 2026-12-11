@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Старые маршруты отделов (`/api/v1departments…`) убраны из кода, но их права остались в таблице с `isDefault`,
- * и сид ролей снова выдавал каждой роли создание и удаление отделов. Права и их выдачи удаляются.
+ * Legacy department routes (`/api/v1departments…`) were removed from code, but their permissions remained in the table with `isDefault`,
+ * causing the role seed to grant department creation and deletion to every role again. Delete these permissions and their grants.
  */
 export class DropOrphanDepartmentPermissions1796718175693
   implements MigrationInterface
@@ -16,6 +16,6 @@ export class DropOrphanDepartmentPermissions1796718175693
   }
 
   public async down(): Promise<void> {
-    // Права удалённых маршрутов не возвращаются.
+    // Permissions for removed routes are not restored.
   }
 }

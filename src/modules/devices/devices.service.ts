@@ -43,7 +43,7 @@ export const deviceView = (d: Device): DeviceView => ({
   revokedBy: d.revokedBy ?? null,
 });
 
-/** Реестр устройств (device-registry; задачи 10.1–10.6). */
+/** Device registry (device-registry; tasks 10.1–10.6). */
 @Injectable()
 export class DevicesService {
   constructor(
@@ -54,9 +54,9 @@ export class DevicesService {
   ) {}
 
   /**
-   * Регистрация устройства при входе: устройство привязывается к пользователю сессии, создаётся
-   * сессия устройства. Повтор тем же пользователем — то же устройство; чужой `deviceId` — 409 без
-   * раскрытия владельца; отозванный — 403 `device_revoked`.
+   * Device registration on sign-in: binds the device to the session user and creates
+   * a device session. Repeat by the same user returns the same device; another user's `deviceId` returns 409
+   * without disclosing the owner; a revoked device returns 403 `device_revoked`.
    */
   async register(
     userId: number,
@@ -124,7 +124,7 @@ export class DevicesService {
     });
   }
 
-  /** Политика устройства пользователя по его ролям (задача 10.3). */
+  /** User device policy derived from their roles (task 10.3). */
   async policyFor(
     userId: number,
     m: EntityManager = this.ds.manager,
@@ -166,8 +166,8 @@ export class DevicesService {
   }
 
   /**
-   * Отзыв (задача 10.6): состояние «отозвано», сессии устройства отозваны, `device.revoked` через
-   * outbox, запись аудита — одной транзакцией.
+   * Revocation (task 10.6): sets status to revoked, revokes device sessions, emits `device.revoked`
+   * via outbox, and writes an audit record in a single transaction.
    */
   async revoke(
     deviceId: string,
@@ -193,7 +193,7 @@ export class DevicesService {
     });
   }
 
-  /** Отзыв всех активных устройств пользователя (отключение пользователя, задача 9.2). */
+  /** Revoke all active devices of a user (user deactivation, task 9.2). */
   async revokeAllOfUser(m: EntityManager, userId: number): Promise<number> {
     const devices = await m.find(Device, {
       where: { user: { id: userId }, status: 'active' },
@@ -213,7 +213,7 @@ export class DevicesService {
       const d = await this.lockDevice(m, deviceId);
       if (d.status === 'revoked') {
         d.status = 'active';
-        // `revokedAt` сохраняется: токены после восстановления выпускаются позже него.
+        // `revokedAt` is preserved: tokens after restoration are issued later than it.
         await m.save(Device, d);
       }
       await this.audit.record(m, {
@@ -261,7 +261,7 @@ export class DevicesService {
     });
   }
 
-  /** Устройство сессии для проверки при обновлении токена. */
+  /** Session device to verify on token refresh. */
   async ofSession(sessionId: number): Promise<Device | null> {
     const s = await this.ds.getRepository(Session).findOne({
       where: { id: sessionId },

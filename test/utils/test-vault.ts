@@ -1,7 +1,7 @@
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 
-/** Хранилище с API Vault KV v2 в памяти процесса теста: только `data` и `metadata` выбранного движка. */
+/** In-memory Vault KV v2 API store for tests: only `data` and `metadata` of the selected engine. */
 export interface TestVault {
   readonly address: string;
   readonly token: string;

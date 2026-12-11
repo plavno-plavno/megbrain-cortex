@@ -3,9 +3,9 @@ import { RoleEntity } from '@modules/role/entities/role.entity';
 import type { User } from '@usersModule/entities/user.entity';
 
 /**
- * Итоговые роли пользователя (org-structure, «Итоговые роли пользователя»; design, решение 1): прямые роли и роли
- * департамента пользователя и всех его предков. Источник истины — представление `effective_user_role`; все расчёты
- * прав читают его, а не `user_role`.
+ * User effective roles (org-structure, "User effective roles"; design, decision 1): direct roles plus roles
+ * of the user's department and all its ancestors. Source of truth is the `effective_user_role` view;
+ * all permission checks read it instead of `user_role`.
  */
 export const EFFECTIVE_USER_ROLE = 'effective_user_role';
 
@@ -14,7 +14,7 @@ export interface RoleOrigin {
   departmentId: number | null;
 }
 
-/** Роли, пришедшие пользователю от департаментов (без прямых), с правами nova. */
+/** Roles inherited by the user from departments (excluding direct roles), including nova permissions. */
 export async function departmentRolesOf(
   m: EntityManager,
   userId: number,
@@ -31,8 +31,8 @@ export async function departmentRolesOf(
 }
 
 /**
- * Заполняет `user.effectiveRoles`: прямые роли (как загружены) плюс роли департаментов. `hasPermission` и
- * признак оператора читают именно их. Пользователь без департамента — без лишнего запроса.
+ * Populates `user.effectiveRoles`: direct roles (as loaded) plus department roles. `hasPermission` and
+ * the operator flag read from these. Skips the extra query for users without a department.
  */
 export async function attachEffectiveRoles(
   m: EntityManager,
@@ -50,7 +50,7 @@ export async function attachEffectiveRoles(
   return user;
 }
 
-/** Имена итоговых ролей — для claim `roles` сессионного токена. */
+/** Effective role names — for the session token's `roles` claim. */
 export async function effectiveRoleNames(
   m: EntityManager,
   userId: number,
@@ -63,7 +63,7 @@ export async function effectiveRoleNames(
   return rows.map((r) => r.name);
 }
 
-/** Номера итоговых ролей по возрастанию — чтобы понять, изменились ли права. */
+/** Sorted effective role IDs in ascending order — used to detect permission changes. */
 export async function effectiveRoleIds(
   m: EntityManager,
   userId: number,
@@ -75,7 +75,7 @@ export async function effectiveRoleIds(
   return rows.map((r) => r.roleId);
 }
 
-/** Итоговые роли с источниками — для карточки пользователя (org-structure, «Происхождение ролей»). */
+/** Effective roles with provenance — for the user card (org-structure, "Role provenance"). */
 export async function effectiveRolesWithOrigin(
   m: EntityManager,
   userId: number,

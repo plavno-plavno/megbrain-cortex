@@ -15,7 +15,7 @@ interface Settings {
   rtl: string[];
 }
 
-/** Название языка на нём самом и по-русски. */
+/** Language name in its own script and in Russian. */
 export const LANGUAGE_NAMES: Record<string, { native: string; ru: string }> = {
   ru: { native: "Русский", ru: "русский" },
   en: { native: "English", ru: "английский" },
@@ -28,7 +28,7 @@ export const LANGUAGE_NAMES: Record<string, { native: string; ru: string }> = {
   ur: { native: "اردو", ru: "урду" },
 };
 
-/** Настройки системы → язык: личная настройка текущего пользователя, права не нужны. */
+/** System Settings → Language: personal setting for the current user, no permissions required. */
 export function LanguageSection() {
   const { t, setLanguage } = useI18n();
   const s = useOne<Settings>("/me/settings");

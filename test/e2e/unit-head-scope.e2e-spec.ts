@@ -105,7 +105,7 @@ describe('unit-head-scope: изоляция поддерева Department.ancest
     expect(ids).toContain(depSubordinateId);
     expect(ids).not.toContain(depSiblingId);
 
-    // Своё поддерево — 200 по всем эндпоинтам.
+    // Own subtree — 200 across all endpoints.
     await request(t.url)
       .get(`/api/v1/admin/users/${depSubordinateId}`)
       .auth(headToken, bearer)
@@ -121,7 +121,7 @@ describe('unit-head-scope: изоляция поддерева Department.ancest
       .auth(headToken, bearer)
       .expect(200);
 
-    // Соседний департамент — 403 по всем эндпоинтам.
+    // Sibling department — 403 across all endpoints.
     await request(t.url)
       .get(`/api/v1/admin/users/${depSiblingId}`)
       .auth(headToken, bearer)

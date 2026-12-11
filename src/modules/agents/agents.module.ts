@@ -23,6 +23,7 @@ import {
   CiAgentsController,
   InternalAgentsController,
 } from './agents.controller';
+import { PlatformAgentsBootstrapService } from './platform/platform-agents-bootstrap.service';
 
 @Module({
   imports: [
@@ -44,8 +45,9 @@ import {
     AgentsService,
     BuilderService,
     BuilderAssistantService,
+    PlatformAgentsBootstrapService,
     {
-      // Хранилище текстов агентов: S3 из CORTEX_S3_*, без настроек — публикация из конструктора выключена.
+      // Agent text storage: S3 from CORTEX_S3_*; if unconfigured, publishing from the builder is disabled.
       provide: BLOB_STORE,
       inject: [ConfigService],
       useFactory: (config: ConfigService<AllConfigType>) => {
@@ -54,6 +56,6 @@ import {
       },
     },
   ],
-  exports: [AgentsService],
+  exports: [AgentsService, PlatformAgentsBootstrapService],
 })
 export class AgentsModule {}

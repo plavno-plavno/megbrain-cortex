@@ -7,7 +7,7 @@ import {
   EXAMPLE_CAPABILITY_CLAIMS_LIST,
 } from '@megabrain/contracts/cortex';
 
-// Задача 7.8: пример из docs/contracts/capability-token.md проходит проверку подписи и схему контракта.
+// Task 7.8: the example from docs/contracts/capability-token.md passes signature verification and the contract schema.
 const doc = readFileSync(
   join(__dirname, '../../../docs/contracts/capability-token.md'),
   'utf8',

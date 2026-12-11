@@ -2,8 +2,8 @@ import { z } from 'zod';
 import type { DbEngine } from './connection.entity';
 
 /**
- * Движки, которые мастер подключения умеет настроить в MCP Toolbox (googleapis/mcp-toolbox): тип источника,
- * поля формы и типы инструментов «список таблиц» и «SQL-запрос». Поля источников — как в prebuilt-конфигах toolbox.
+ * Engines supported by the connection wizard in MCP Toolbox (googleapis/mcp-toolbox): source type,
+ * form fields, and tool types for "list tables" and "SQL query". Source fields match toolbox prebuilt configs.
  */
 export type WizardField =
   | 'host'
@@ -19,12 +19,12 @@ export type WizardField =
 export interface ToolboxEngine {
   source: string;
   fields: WizardField[];
-  /** Обязательные поля (пароль бывает пустым у локальных баз). */
+  /** Required fields (password may be empty for local databases). */
   required: WizardField[];
   port?: number;
   tables?: string;
   sql: string;
-  /** Как источник сам запрещает запись в режиме «чтение»; без этого запрет держится на правах учётки базы. */
+  /** How the source itself disallows writes in read-only mode; otherwise enforcement relies on database account permissions. */
   readOnly?: (src: Record<string, unknown>) => void;
   write?: (src: Record<string, unknown>) => void;
   extra?: Record<string, unknown>;
@@ -42,7 +42,7 @@ export const TOOLBOX_ENGINES: Partial<Record<DbEngine, ToolboxEngine>> = {
     tables: 'postgres-list-tables',
     sql: 'postgres-execute-sql',
     readOnly: (s) => {
-      // pgx передаёт незнакомые параметры строки подключения как параметры сессии.
+      // pgx passes unrecognized connection string parameters as session parameters.
       s.queryParams = { default_transaction_read_only: 'on' };
     },
   },
@@ -162,9 +162,9 @@ export const DatabaseWizardInput = z
 export type DatabaseWizardInput = z.infer<typeof DatabaseWizardInput>;
 
 /**
- * Документы toolbox для подключения: источник, «список таблиц», «SQL-запрос» и набор `{id}`
- * (имена инструментов в toolbox общие на все наборы, поэтому с префиксом подключения).
- * Возвращается JSON по документу через `---` — JSON является YAML, отдельная библиотека не нужна.
+ * Toolbox documents for a connection: source, "list tables", "SQL query", and toolset `{id}`
+ * (tool names in toolbox are global across all toolsets, so they use the connection prefix).
+ * Returns JSON documents separated by `---` — JSON is valid YAML, so no separate library is needed.
  */
 export function toolboxConfig(
   input: DatabaseWizardInput,

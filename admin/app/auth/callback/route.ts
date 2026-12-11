@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PKCE, publicUrl, redirectUri, toSession, tokenRequest, writeSession } from "@/lib/server/session";
 
-/** Возврат с входа: обмен кода на сессию cortex, запись в cookie HttpOnly. */
+/** Login callback: exchanges the code for a cortex session and stores it in an HttpOnly cookie. */
 export async function GET(req: NextRequest) {
   const fail = (reason: string) => {
     const res = NextResponse.redirect(`${publicUrl(req)}/?error=${encodeURIComponent(reason)}`);

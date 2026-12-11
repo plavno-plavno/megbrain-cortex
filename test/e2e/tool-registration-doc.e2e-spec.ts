@@ -4,7 +4,7 @@ import request from 'supertest';
 import { TechnicalAccountsService } from '../../src/modules/technical-accounts/technical-accounts.service';
 import { startApp, TestApp, unique } from '../utils/app';
 
-// Задача 4.4: запрос из docs/contracts/tool-registration.md выполняется против сервиса.
+// Task 4.4: request from docs/contracts/tool-registration.md executes against the service.
 const doc = readFileSync(
   join(__dirname, '../../docs/contracts/tool-registration.md'),
   'utf8',
@@ -33,7 +33,7 @@ describe('docs/contracts/tool-registration.md', () => {
         .send(block('request') as object);
     const first = await send();
     expect(first.status).toBe(200);
-    // Инструменты примера могли зарегистрировать другие тесты: сумма — всегда два.
+    // Example tools could have been registered by other tests: the total is always two.
     expect(first.body.registered + first.body.unchanged).toBe(2);
     const again = await send();
     expect(again.body).toEqual({ registered: 0, unchanged: 2 });

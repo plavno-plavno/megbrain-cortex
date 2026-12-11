@@ -5,9 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { guidToBuffer, normalizeDn } from '../../src/modules/directory/ldap';
 
 /**
- * LDAP-сервер (отдельный процесс node, `fake-ad-server.cjs`) с атрибутами Active Directory (active-directory-sync, тест-план «Данные и
- * стенды»): bind учётной записью чтения и пользователями, поиск по фильтру, бинарный `objectGUID`,
- * `userAccountControl`. Тест меняет каталог между запусками.
+ * LDAP server (separate node process, `fake-ad-server.cjs`) with Active Directory attributes (active-directory-sync, "Data and
+ * Environments" test plan): bind with read account and users, filter search, binary `objectGUID`,
+ * `userAccountControl`. Tests modify the directory between runs.
  */
 export interface FakeAdEntry {
   dn: string;
@@ -21,9 +21,9 @@ export interface FakeAd {
   readonly password: string;
   readonly baseDn: string;
   readonly entries: Map<string, FakeAdEntry>;
-  /** Отправить текущий каталог серверу: вызывать после изменений, перед синхронизацией. */
+  /** Push the current directory to the server: call after changes, before sync. */
   flush(): Promise<void>;
-  /** Сколько раз пользователи (не учётная запись чтения) делали bind — проверка входа. */
+  /** How many times users (excluding the read account) performed a bind — login verification. */
   userBinds(): Promise<number>;
   addOu(path: string[]): FakeAdEntry;
   addUser(

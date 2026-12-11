@@ -18,18 +18,25 @@ JWT, подпись **ES256** ключом назначения `capability` (о
 | `tools_hash` | `sha256:…` канонического вида набора (`toolsHash` из contracts), если перечень больше `CORTEX_TOOLS_HASH_THRESHOLD_BYTES` (8 КБ) |
 | `limits` | `{maxSteps, maxTokens, timeout}` — наименьшие из спеки, ролей пользователя и политики клиента |
 | `pv` | версия политики клиента на момент выдачи |
+| `space_id`, `space_role` | *(опционально, для Space)* `shared:{spaceId}` и роль (`owner`, `editor`, либо `agent` для системного `page-builder`) |
+| `can_run_agents` | *(опционально)* делегируемые системные цели (например `["page-builder"]` на клиентских запусках с автоподключённым `page.create@1`) |
+| `space_access` | *(опционально, для `page-builder`)* суженная область доступа к Space: `{read: string[], writePrefix: "artifacts/page-builder/{runId}/"}` |
 
 `key` — `web.fetch@1` для инструментов реестра, `mcp:erp/stock.get` для инструментов подключений. Секретов подключений и ссылок на них в токене нет.
 
 ## Как считаются права
 
-Пересечение трёх наборов: инструменты спеки версии; инструменты, доступные пользователю (класс риска назначен, право `tool:use:{имя}` или `connection:use:{подключение}:{инструмент}`, подключение открыто, инструмент есть на сервере); не запрещённые политикой клиента (`deniedTools`, `mcp:erp/*` — всё подключение). Для дочернего запуска — ещё и не шире набора инициатора. `approval` — политика класса риска («чтение» — `never`, остальные — `always`), ужесточённая значением спеки по таблице `combineApproval`.
+Пересечение трёх наборов: инструменты спеки версии; инструменты, доступные пользователю (класс риска назначен, право `tool:use:{имя}` или `connection:use:{подключение}:{инструмент}`, подключение открыто, инструмент есть на сервере); не запрещённые политикой клиента (`deniedTools`, `mcp:erp/*` — всё подключение). Для обычного дочернего запуска — ещё и не шире набора инициатора (`narrowToParent`). `approval` — политика класса риска («чтение» — `never`, остальные — `always`), ужесточённая значением спеки по таблице `combineApproval`.
+
+**Клиентские запуски и автоподключение `page.create@1`:** для клиентского запуска (`clientFacing = true`, либо `harness` / Space-запуска при отсутствии явного флага), который сам не является системным агентом `page-builder` и пока `page-builder` активен, cortex автоматически добавляет `{key: "page.create@1", approval: "never", risk: "read"}` и включает `"page-builder"` в claim `can_run_agents` без требования `tool:use:page.create`. При `clientFacing = false` (watch/CI/headless), для самого `page-builder` и при остановке `page-builder` инструмент не добавляется. Признак `clientFacing` сохраняется в `run_grant` и пересчитывается на каждом `/renew` и `/upgrade`.
+
+**Делегирование системного агента `page-builder` (контролируемое исключение из `narrowToParent`):** при вызове `POST /internal/v1/runs` для `page-builder` с `parentRunId` cortex проверяет, что родитель принадлежит тому же пользователю, сам не является системным агентом, имеет `page.create@1` в текущем наборе прав, `page-builder` активен, а при `spaceId` совпадает пространство и пользователь имеет роль `owner | editor` (без требования `SpaceAgent`). Вместо пересечения с инструментами родителя выдаётся суженный токен ровно с 7 системными инструментами `page.*@1` (`approval: "never"`, `risk: "read"`, строго без `page.create@1`, `space.*`, `fs.*`/`device`, `mcp:*`, `web.fetch`), с `space_access: {read: dataSources, writePrefix: "artifacts/page-builder/{runId}/"}` и `space_role: "agent"` в Space. Прямой запуск `page-builder` без `parentRunId` допускается только при `clientFacing = true` (headless отклоняется с `403 forbidden`).
 
 ## Внутренний API
 
 Токен технической учётки с правом `internal:runtime`.
 
-- `POST /internal/v1/runs` `{runId, userId, agentId, version, parentRunId?}` → `{token, expiresAt}`. Отказы: `403 forbidden` — нет `agent:run`; `403 user_disabled`; `403 agent_stopped`; `404 version_not_found`; `409 version_not_published`; `409 conflict` — `runId` занят другим запуском.
+- `POST /internal/v1/runs` `{runId, userId, agentId, version, parentRunId?, spaceId?, threadId?, clientFacing?, dataSources?}` → `{token, expiresAt}`. Каждый путь `dataSources` (до 100 шт.) проверяется по правилам `SpacePath` (`inbox/|docs/|artifacts/`, без `..`, ведущего `/`, управляющих символов и `.derived/`). Отказы: `400 invalid_request`; `403 forbidden` — нет `agent:run`, рекурсия `page-builder`, отсутствие `page.create@1` у родителя, подмена `spaceId` или headless-вызов `page-builder`; `403 user_disabled`; `403 agent_stopped`; `404 not_found` / `version_not_found`; `409 version_not_published`; `409 conflict` — `runId` занят другим запуском или Space архивирован.
 - `POST /internal/v1/runs/{runId}/renew` `{token}` → новый токен на версии из `token`, права пересчитаны. Токен принимается до часа после истечения. Отказы — как при выдаче, плюс `401` для чужого или поддельного токена.
 - `POST /internal/v1/runs/{runId}/upgrade` `{token, version}` → токен для более новой опубликованной версии. Если пользователю недоступен инструмент новой версии — `403 forbidden` с перечнем; продление прежней версии остаётся возможным.
 - `GET /internal/v1/runs/{runId}/permissions?hash=sha256:…` → `{hash, tools}` — набор, выданный с этим хэшем. Набора с таким хэшем нет — `409 permissions_outdated`; другой набор не отдаётся никогда.

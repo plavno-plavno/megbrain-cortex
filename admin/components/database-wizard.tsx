@@ -28,7 +28,7 @@ const FIELD: Record<FieldKey, { label: string; hint?: string; type?: string }> =
   schema: { label: "Схема" },
 };
 
-/** Где запрет записи держит сам toolbox, а где — только права учётки базы. */
+/** Where write restriction is enforced by toolbox itself vs. only by database account privileges. */
 const ENFORCED_READ_ONLY = new Set(["postgres", "cockroachdb"]);
 
 const TRANSLIT: Record<string, string> = {
@@ -75,7 +75,7 @@ const slugOf = (title: string) => {
 };
 const ID = /^[a-z][a-z0-9_]{1,40}$/;
 
-/** Мастер подключения базы через MCP Toolbox: движок → подключение → название и доступ → проверка. */
+/** Database connection wizard via MCP Toolbox: engine → connection → name and access → test. */
 export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => void; onDone: (id: string) => void; onManual: () => void }) {
   const t = useT();
   const [specs, setSpecs] = useState<Record<string, Spec> | null>(null);
@@ -92,7 +92,7 @@ export function DatabaseWizard({ onBack, onDone, onManual }: { onBack: () => voi
   useEffect(() => {
     api<{ engines: Record<string, Spec> }>("/connections/databases/engines")
       .then((r) => setSpecs(r.engines))
-      // Пустая строка — ошибка без текста от API; запасной текст подставляется при показе.
+      // Empty string means an error without an API message; a fallback message is used on display.
       .catch((e) => setLoadError(e instanceof ApiError ? e.message : ""));
   }, []);
 

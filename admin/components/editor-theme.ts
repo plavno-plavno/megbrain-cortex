@@ -2,7 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
-/** Тема редактора под консоль: фон карточки, моноширинный шрифт, фиолетовый акцент. */
+/** Console-matched editor theme: card background, monospace font, purple accent. */
 export const editorTheme = EditorView.theme(
   {
     "&": { backgroundColor: "transparent", color: "var(--foreground)", fontSize: "13px" },

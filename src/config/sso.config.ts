@@ -2,16 +2,16 @@ import { registerAs } from '@nestjs/config';
 import { IsOptional, IsString, IsUrl } from 'class-validator';
 import validateConfig from 'src/utils/validate-config';
 
-/** Публичный клиент OAuth cortex: десктоп-клиент, консоль администратора. */
+/** Public OAuth client of cortex: desktop client, admin console. */
 export interface OAuthClient {
   readonly id: string;
   readonly redirectUris: readonly string[];
 }
 
 export type SsoConfig = {
-  /** Внешний адрес cortex: на него OIDC-провайдер возвращает пользователя (`/oauth/callback`). */
+  /** External cortex URL: where the OIDC provider redirects the user back (`/oauth/callback`). */
   publicUrl: string;
-  /** OIDC-провайдер клиента; без него вход — локальный (только для первичной настройки и стенда). */
+  /** Client OIDC provider; without it, login is local (only for initial setup and dev stack). */
   oidc: {
     issuer: string;
     clientId: string;
@@ -19,9 +19,9 @@ export type SsoConfig = {
     scopes: string;
     groupsClaim: string;
   } | null;
-  /** Отображение групп каталога клиента на роли cortex: `группа → [роли]`. */
+  /** Mapping of client directory groups to cortex roles: `group → [roles]`. */
   groupRoles: Record<string, string[]>;
-  /** Роль сотрудника, у которого ни одна группа не отображена. */
+  /** Role for an employee with no mapped groups. */
   defaultRole: string;
   clients: OAuthClient[];
 };

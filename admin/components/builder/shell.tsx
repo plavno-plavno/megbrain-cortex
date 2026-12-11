@@ -14,12 +14,12 @@ const STATE_ICON: Record<SectionState, ReactNode> = {
   error: <CircleAlert className="h-3.5 w-3.5 text-destructive" />,
   none: <span className="h-3.5 w-3.5" />,
 };
-/** Подписи состояний — ключи перевода. */
+/** Status labels are translation keys. */
 const STATE_LABEL: Record<SectionState, string> = { ok: "готов", warn: "предупреждение", error: "ошибка", none: "" };
 
 /**
- * Экран конструктора (концепт конструктора 4): разделы с состоянием слева, форма раздела в центре,
- * панель справа, строка внизу с состоянием черновика и публикацией.
+ * Builder screen (builder concept 4): sections with status on the left, section form in the center,
+ * panel on the right, and bottom bar with draft status and publish action.
  */
 export function BuilderShell({
   title,
@@ -92,7 +92,7 @@ export function BuilderShell({
   );
 }
 
-/** Вкладки правой колонки. */
+/** Right column tabs. */
 export function PanelTabs({ value, onChange, tabs }: { value: string; onChange: (v: string) => void; tabs: { key: string; label: string; content: ReactNode; keep?: boolean }[] }) {
   const t = useT();
   return (
@@ -110,7 +110,7 @@ export function PanelTabs({ value, onChange, tabs }: { value: string; onChange: 
         ))}
       </Tabs.List>
       {tabs.map((tab) => (
-        // keep — вкладка не размонтируется при переключении (разговор с помощником не теряется).
+        // keep — tab stays mounted when switching (assistant conversation is preserved).
         <Tabs.Content
           key={tab.key}
           value={tab.key}

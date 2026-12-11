@@ -31,8 +31,8 @@ export function authorizeUrl(
 }
 
 /**
- * Адрес, на который ответ отправляет браузер: заголовок `location` или, для возврата в приложение
- * по своей схеме, адрес страницы «Вход выполнен» (meta refresh).
+ * URL to which the response redirects the browser: `location` header or, for returning to the app
+ * via custom scheme, the "Sign-in complete" page URL (meta refresh).
  */
 export async function nextUrl(res: Response): Promise<string | null> {
   const loc = res.headers.get('location');
@@ -44,7 +44,7 @@ export async function nextUrl(res: Response): Promise<string | null> {
   return m ? (m[1] as string).replace(/&amp;/g, '&') : null;
 }
 
-/** Пройти переадресации до адреса клиента `megabrain://…`; вернуть его параметры. */
+/** Follow redirects until the client URL `megabrain://…`; return its parameters. */
 export async function followToClient(start: string): Promise<URLSearchParams> {
   let url = start;
   for (let i = 0; i < 10; i++) {
@@ -77,7 +77,7 @@ export async function tokenRequest(
   return { status: res.status, body: (await res.json()) as any };
 }
 
-/** Полный вход через провайдер: токены cortex. */
+/** Full sign-in via provider: cortex tokens. */
 export async function ssoLogin(t: TestApp) {
   const { verifier, challenge } = pkce();
   const state = randomBytes(8).toString('hex');
@@ -93,7 +93,7 @@ export async function ssoLogin(t: TestApp) {
   });
 }
 
-/** Вход через локальную форму `/oauth/login`. */
+/** Sign-in via local `/oauth/login` form. */
 export async function localFormLogin(
   t: TestApp,
   email: string,

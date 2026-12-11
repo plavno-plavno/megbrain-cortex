@@ -1,7 +1,8 @@
 /**
- * Секреты не проходят через MCP (cortex-mcp-server, «Секреты не проходят через MCP»): всё, что попадает в
- * разговор с ассистентом, уходит внешнему поставщику модели. Вход с такими полями отклоняется, на выходе
- * такие поля вырезаются — страховка поверх admin API, который секретов и так не отдаёт.
+ * Secrets never pass through MCP (cortex-mcp-server, "Secrets do not pass through MCP"): anything
+ * entering an assistant conversation goes to an external model provider. Inputs with such fields are
+ * rejected, and outputs have them stripped — a safeguard on top of the admin API, which does not
+ * expose secrets anyway.
  */
 const SECRET_KEYS = new Set(
   [
@@ -26,7 +27,7 @@ const SECRET_KEYS = new Set(
 
 export const isSecretKey = (k: string) => SECRET_KEYS.has(k.toLowerCase());
 
-/** Пути полей-секретов во входе: `["apiKey", "auth.password"]`. */
+/** Secret field paths in input: `["apiKey", "auth.password"]`. */
 export function secretPaths(v: unknown, at = ''): string[] {
   if (Array.isArray(v))
     return v.flatMap((x, i) => secretPaths(x, `${at}[${i}]`));
@@ -39,7 +40,7 @@ export function secretPaths(v: unknown, at = ''): string[] {
   });
 }
 
-/** Копия без полей-секретов на любой глубине. */
+/** Copy with secret fields removed at any nesting depth. */
 export function stripSecrets<T>(v: T): T {
   if (Array.isArray(v)) return v.map(stripSecrets) as T;
   if (!v || typeof v !== 'object' || v instanceof Date) return v;

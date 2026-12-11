@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Категория и признак «официальный» записи каталога MCP — для фильтров мастера. */
+/** Category and "official" flag of an MCP catalog entry — for wizard filters. */
 export class McpCatalogCategory1796718175696 implements MigrationInterface {
   name = 'McpCatalogCategory1796718175696';
 

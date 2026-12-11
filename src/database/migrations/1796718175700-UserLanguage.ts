@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Язык системы, выбранный пользователем; null — по умолчанию (русский). */
+/** System language selected by the user; null means default (Russian). */
 export class UserLanguage1796718175700 implements MigrationInterface {
   name = 'UserLanguage1796718175700';
 

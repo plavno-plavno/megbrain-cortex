@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { CLIENT_ID, PKCE, cortexPublicUrl, pkce, publicUrl, redirectUri } from "@/lib/server/session";
 
-/** Начало входа: PKCE и переадресация на вход cortex (через OIDC клиента). */
+/** Login initiation: PKCE and redirect to cortex login (via OIDC client). */
 export function GET(req: NextRequest) {
   const p = pkce();
   const q = new URLSearchParams({
@@ -12,7 +12,7 @@ export function GET(req: NextRequest) {
     code_challenge: p.challenge,
     code_challenge_method: "S256",
   });
-  // Язык страницы входа — язык консоли в этом браузере (OIDC `ui_locales`); без него cortex смотрит Accept-Language.
+  // Login page language matches the console language in this browser (OIDC `ui_locales`); without it, cortex checks Accept-Language.
   const lang = req.cookies.get("mb_lang")?.value;
   if (lang && /^[a-z]{2}$/.test(lang)) q.set("ui_locales", lang);
   const res = NextResponse.redirect(`${cortexPublicUrl()}/oauth/authorize?${q}`);

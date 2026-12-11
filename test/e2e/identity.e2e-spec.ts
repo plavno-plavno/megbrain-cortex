@@ -133,7 +133,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
       });
       expect(wrong.status).toBe(400);
       expect(wrong.body.code).toBe('invalid_grant');
-      // Неудачная попытка гасит код: перебор верификатора невозможен.
+      // Failed attempt invalidates the code: brute-forcing the verifier is impossible.
       const again = await tokenRequest(
         t,
         { ...base, code_verifier: verifier },
@@ -229,7 +229,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ client_id: DESKTOP.clientId, state: s }),
       });
-    // Вход ещё не завершён.
+    // Sign-in is not completed yet.
     const early = await handoff(state);
     expect(early.status).toBe(400);
     expect((await early.json()).error).toBe('authorization_pending');
@@ -248,13 +248,13 @@ describe('группа 3: вход через OIDC, роли, обновлени
         password: OPERATOR.password(),
       }).toString(),
     });
-    // Чужой state ничего не получает.
+    // Foreign state receives nothing.
     expect((await handoff('other-state-0123456789')).status).toBe(400);
     const res = await handoff(state);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { code: string; state: string };
     expect(body.state).toBe(state);
-    // Повторно код не выдаётся.
+    // Code is not re-issued.
     expect((await handoff(state)).status).toBe(400);
     const tok = await tokenRequest(t, {
       grant_type: 'authorization_code',
@@ -281,7 +281,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
     const ru = await html('&ui_locales=xx', { 'accept-language': 'fr' });
     expect(ru).toContain('<html lang="ru" dir="ltr">');
     expect(ru).toContain('Вход в организацию');
-    // Неверный пароль — ошибка на языке формы.
+    // Invalid password — error in the form language.
     const login = await fetch(`${t.url}/oauth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -371,7 +371,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
     });
 
     it('офицер безопасности не может загружать и публиковать версии агентов', async () => {
-      // Маршрут загрузки появится в группе 6 (6.4); здесь — состав прав роли по умолчанию.
+      // Upload route will be added in group 6 (6.4); here we check default role permissions.
       const officer = await t.app
         .get(DataSource)
         .getRepository(RoleEntity)
@@ -408,7 +408,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
       const admin = await createUser(t, {
         roles: [await roleByName(t, 'client-admin')],
       });
-      // Локальный вход администратору закрыт при OIDC — токен через провайдер.
+      // Local admin login is disabled when OIDC is active — obtain token via the provider.
       idp.login({ sub: unique('sub'), email: admin.email, groups: [] });
       const r = await ssoLogin(t);
       const role = await roleByName(t, 'unit-head');
@@ -451,7 +451,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
       const c = claimsOf(ref.body.access_token);
       expect(c.roles).toEqual(['agent-author']);
       expect(c.pv).toBeGreaterThan(claimsOf(r.body.access_token).pv);
-      // Тот же путь у API nova.
+      // Same path for the nova API.
       const nova = await request(t.url)
         .post('/api/v1/auth/refresh')
         .auth(ref.body.refresh_token, { type: 'bearer' });
@@ -551,7 +551,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
         mailbox: null,
       });
 
-      // Номер — только через подтверждение кодом (change notification-setup-wizard).
+      // Phone number can only be set via code verification (change notification-setup-wizard).
       const direct = await request(t.url)
         .put('/api/v1/me/notifications')
         .auth(r.body.access_token, auth)
@@ -592,7 +592,7 @@ describe('группа 3: вход через OIDC, роли, обновлени
         preferredChannel: 'whatsapp',
         mailbox: null,
       });
-      // Контакты не попадают в токены.
+      // Contacts are excluded from tokens.
       const ref = await tokenRequest(t, {
         grant_type: 'refresh_token',
         refresh_token: r.body.refresh_token,

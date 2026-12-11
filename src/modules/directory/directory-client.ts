@@ -2,7 +2,7 @@ import { Client, Entry, InvalidCredentialsError } from 'ldapts';
 import { DirOu, DirUser, DirectorySnapshot } from './directory-plan';
 import { guidToString, isDisabledUac, normalizeDn } from './ldap';
 
-/** Параметры подключения к каталогу: настройки плюс пароль из vault (в памяти на время операции). */
+/** Directory connection parameters: settings plus password from vault (kept in memory for the operation). */
 export interface DirectoryConnection {
   url: string;
   startTls: boolean;
@@ -13,11 +13,11 @@ export interface DirectoryConnection {
   userFilter: string;
   searchOus: string[];
   departmentAttribute: string;
-  /** Подразделения нужны только при источнике «подразделения». */
+  /** Organizational units are only required when using the OU source. */
   readOus: boolean;
 }
 
-/** Ошибка каталога с кодом API; текст не содержит пароля. */
+/** Directory error with an API code; message does not contain the password. */
 export class DirectoryError extends Error {
   constructor(
     readonly code:
@@ -53,7 +53,7 @@ const str = (e: Entry, attr: string): string | null => {
 const guidOf = (e: Entry): string | null => {
   const v = e.objectGUID;
   const b = Array.isArray(v) ? v[0] : v;
-  // ArrayBuffer.isView, а не Buffer.isBuffer: буфер может прийти из другого realm (так бывает под jest).
+  // ArrayBuffer.isView rather than Buffer.isBuffer: the buffer may come from another realm (as happens under jest).
   if (!b || typeof b === 'string' || !ArrayBuffer.isView(b)) return null;
   const buf = Buffer.from(b.buffer, b.byteOffset, b.byteLength);
   return buf.length === 16 ? guidToString(buf) : null;
@@ -92,7 +92,7 @@ async function open(
   }
 }
 
-/** Снимок каталога: пользователи по фильтру и (при источнике «подразделения») OU под корнями поиска. */
+/** Directory snapshot: users matching the filter and (for the OU source) OUs under the search roots. */
 export async function readDirectory(
   c: DirectoryConnection,
 ): Promise<DirectorySnapshot> {
@@ -168,13 +168,13 @@ export async function readDirectory(
   }
 }
 
-/** Проверка пароля сотрудника bind'ом его учётной записи. Пароль не сохраняется и не логируется. */
+/** Verify employee password by binding with their account. Password is never stored or logged. */
 export async function verifyPassword(
   c: Omit<DirectoryConnection, 'password'>,
   userDn: string,
   password: string,
 ): Promise<boolean> {
-  // Пустой пароль в LDAP — анонимный bind, который «успешен»: не допускается.
+  // An empty password in LDAP triggers an anonymous bind that "succeeds": not allowed.
   if (!password) return false;
   try {
     const ldap = await open({ ...c, password: '' }, userDn, password);

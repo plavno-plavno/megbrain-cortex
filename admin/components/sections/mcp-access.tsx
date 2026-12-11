@@ -36,7 +36,7 @@ interface McpSettings {
 
 type Pending = { kind: "client"; client: ClientView } | { kind: "session"; client: ClientView; session: SessionView };
 
-/** Настройки системы → доступ через MCP: Claude и другие MCP-клиенты управляют cortex от имени пользователя. */
+/** System Settings → MCP access: Claude and other MCP clients manage cortex on behalf of the user. */
 export function McpAccessSection({ can }: { can: Can }) {
   const t = useT();
   const s = useOne<McpSettings>("/admin/settings/mcp");

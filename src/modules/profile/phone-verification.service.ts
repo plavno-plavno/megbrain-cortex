@@ -36,8 +36,8 @@ export class VerificationError extends Error {
 }
 
 /**
- * Подтверждение номера WhatsApp одноразовым кодом (спека `notification-channels`). Код и номер живут в Redis
- * не дольше 10 минут; в событие для megabrain-core попадает только идентификатор проверки.
+ * WhatsApp phone verification via one-time code (spec `notification-channels`). The code and phone
+ * live in Redis for at most 10 minutes; only the verification ID is included in the event for megabrain-core.
  */
 @Injectable()
 export class PhoneVerificationService {
@@ -95,7 +95,7 @@ export class PhoneVerificationService {
     };
   }
 
-  /** Номер и код для отправки в WhatsApp — только megabrain-core по внутреннему API. */
+  /** Phone number and code for sending via WhatsApp — for megabrain-core over the internal API only. */
   async forDelivery(
     userId: number,
     verificationId: string,

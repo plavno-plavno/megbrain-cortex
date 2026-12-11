@@ -15,7 +15,7 @@ export class RolesSeedService {
   ) {}
 
   async run() {
-    // Оператор платформы получает все права при каждом запуске сида.
+    // Platform operator receives all permissions on every seed run.
     await this.repository
       .createQueryBuilder()
       .insert()
@@ -29,12 +29,12 @@ export class RolesSeedService {
       { reload: false },
     );
 
-    // Типовые роли: на чистой базе создаются с правами по умолчанию; в существующих сид досыпает только права,
-    // которых раньше не выдавал (новые маршруты), и не возвращает снятые администратором.
+    // Built-in roles: created with default permissions on a fresh DB; for existing ones, the seed only adds permissions
+    // it had not granted before (new routes), without restoring those revoked by an admin.
     const defaults = await this.permissionRepository.find({
       where: { isDefault: true },
     });
-    // База, засеянная до cortex, несёт роль nova `normal` — это сотрудник: переименовать, сохранив связи.
+    // A DB seeded before cortex has the nova `normal` role — that is employee: rename it while preserving relations.
     const legacy = await this.repository.findOne({ where: { name: 'normal' } });
     if (
       legacy &&

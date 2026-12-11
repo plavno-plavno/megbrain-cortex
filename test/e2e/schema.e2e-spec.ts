@@ -4,7 +4,7 @@ import { AppDataSource } from '../../src/database/data-source';
 import { SeedModule } from '../../src/database/seeds/seed.module';
 import { runSeeds } from '../../src/database/seeds/run-seed';
 
-// Задачи 1.2 и 1.4: схема без таблиц убранных модулей, сиды дают одну организацию и оператора.
+// Tasks 1.2 and 1.4: schema without tables of removed modules, seeds provide one organization and an operator.
 describe('схема и сиды', () => {
   let ds: DataSource;
   beforeAll(async () => {
@@ -90,5 +90,68 @@ describe('схема и сиды', () => {
     expect(n).toBe(1);
     const ops = await ds.query('SELECT email FROM "user"');
     expect(ops).toEqual([{ email: process.env.CORTEX_OPERATOR_EMAIL }]);
+  });
+
+  it('generic-page-agent: 8 платформенных инструментов в builtin_tool и триггер agent_system_no_delete', async () => {
+    const rows: {
+      name: string;
+      version: number;
+      queue: string;
+      riskClass: string;
+      systemOnly: boolean;
+      autoAttach: string;
+      managedByPlatform: boolean;
+      inputSchema: unknown;
+      outputSchema: unknown;
+    }[] = await ds.query(
+      `SELECT name, version, queue, "riskClass", "systemOnly", "autoAttach", "managedByPlatform", "inputSchema", "outputSchema"
+         FROM "builtin_tool"
+        WHERE "managedByPlatform" = true
+        ORDER BY name ASC`,
+    );
+    expect(rows).toHaveLength(8);
+    const create = rows.find((r) => r.name === 'page.create');
+    expect(create).toMatchObject({
+      version: 1,
+      queue: 'system',
+      riskClass: 'read',
+      systemOnly: false,
+      autoAttach: 'client-facing',
+      managedByPlatform: true,
+    });
+    expect(create?.inputSchema).toBeTruthy();
+    expect(create?.outputSchema).toBeTruthy();
+
+    const sysTools = rows.filter((r) => r.name !== 'page.create');
+    expect(sysTools).toHaveLength(7);
+    expect(sysTools.every((t) => t.systemOnly && t.riskClass === 'read')).toBe(
+      true,
+    );
+    expect(
+      sysTools
+        .filter((t) => t.queue === 'sandbox')
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual([
+      'page.behave',
+      'page.build',
+      'page.check',
+      'page.load_data',
+      'page.snapshot',
+      'page.write_files',
+    ]);
+    expect(sysTools.find((t) => t.name === 'page.review')?.queue).toBe('llm');
+
+    // Ensure a system agent row exists (after migration revert+run above, before seeds) so FOR EACH ROW trigger fires.
+    await ds.query(
+      `INSERT INTO "agent" (id, title, description, origin, kind, source, "ownerId", status)
+       VALUES ('page-builder', 'Конструктор страниц', '', 'platform', 'system', 'platform', NULL, 'active')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+
+    // Direct SQL DELETE of system agent `page-builder` MUST be blocked by trigger `agent_system_no_delete`.
+    await expect(
+      ds.query(`DELETE FROM "agent" WHERE id = 'page-builder'`),
+    ).rejects.toThrow(/system agent cannot be deleted/i);
   });
 });

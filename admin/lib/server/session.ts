@@ -2,9 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 
 /**
- * Сессия консоли (admin-console, задача 11.2). Токены cortex живут только в cookie `HttpOnly` и в сервере Next:
- * скрипты страницы их не видят. Изменяющие запросы защищены двойной отправкой CSRF-токена
- * (cookie `mb_csrf` + заголовок `x-csrf-token`) и проверкой `Origin`.
+ * Console session (admin-console, task 11.2). cortex tokens live only in `HttpOnly` cookies and on the Next server:
+ * page scripts cannot access them. Mutating requests are protected by double-submit CSRF token
+ * (`mb_csrf` cookie + `x-csrf-token` header) and `Origin` verification.
  */
 export const CLIENT_ID = "megabrain-admin";
 export const SESSION = "mb_session";
@@ -12,7 +12,7 @@ export const CSRF = "mb_csrf";
 export const PKCE = "mb_pkce";
 
 export const cortexUrl = () => (process.env.CORTEX_URL ?? "http://127.0.0.1:3000").replace(/\/+$/, "");
-/** Адрес cortex, видимый браузеру (для переадресации на вход). */
+/** Browser-visible cortex URL (for login redirects). */
 export const cortexPublicUrl = () => (process.env.CORTEX_PUBLIC_URL ?? cortexUrl()).replace(/\/+$/, "");
 export const publicUrl = (req: NextRequest) => (process.env.ADMIN_PUBLIC_URL ?? req.nextUrl.origin).replace(/\/+$/, "");
 export const redirectUri = (req: NextRequest) => `${publicUrl(req)}/auth/callback`;
@@ -20,7 +20,7 @@ export const redirectUri = (req: NextRequest) => `${publicUrl(req)}/auth/callbac
 export interface Session {
   access: string;
   refresh: string;
-  /** Время истечения access-токена, мс. */
+  /** Access token expiration time, ms. */
   exp: number;
 }
 
@@ -77,7 +77,7 @@ export async function tokenRequest(body: Record<string, string>): Promise<{ ok: 
 
 export const toSession = (t: TokenResponse): Session => ({ access: t.access_token, refresh: t.refresh_token, exp: Date.now() + t.expires_in * 1000 });
 
-/** Изменяющий запрос пришёл со страницы консоли: совпадают CSRF-токены и Origin. */
+/** Mutating request originated from the console page: CSRF tokens and Origin match. */
 export function csrfOk(req: NextRequest): boolean {
   const cookie = req.cookies.get(CSRF)?.value;
   const header = req.headers.get("x-csrf-token");

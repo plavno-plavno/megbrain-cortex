@@ -7,8 +7,8 @@ import { ApiError } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 
 /**
- * Подтверждение останавливающего действия (задача 11.10): называет объект и последствия, просит основание.
- * Ошибка API показывается в диалоге; состояние на экране обновляет вызывающий только по ответу сервера.
+ * Confirmation for a stopping action (task 11.10): names the target and impact, requires a reason.
+ * API errors are shown in the dialog; the caller updates UI state only from the server response.
  */
 export function Confirm({ title, object, consequences, action, onConfirm, onClose }: { title: string; object: string; consequences: string; action: string; onConfirm: (reason: string) => Promise<void>; onClose: () => void }) {
   const t = useT();

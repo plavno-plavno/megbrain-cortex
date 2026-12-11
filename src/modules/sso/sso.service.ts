@@ -29,20 +29,20 @@ import {
 import { McpSettingsService } from './mcp-settings.service';
 import { MCP_CHANNEL, mcpResource, publicBase } from './mcp-resource';
 
-/** Право подключаться к cortex через MCP (cortex-mcp-server, «Право на доступ через MCP»). */
+/** Permission to connect to cortex via MCP (cortex-mcp-server, "MCP Access Permission"). */
 export const MCP_USE_PERMISSION = 'admin:mcp:use';
 
-/** Ошибка OAuth в ответе `/oauth/token`: `error` по RFC 6749 и `code` для клиента. */
+/** OAuth error in `/oauth/token` response: `error` per RFC 6749 and `code` for the client. */
 export class OAuthError extends HttpException {
   constructor(status: number, error: string, code: string, message: string) {
     super({ error, code, message, error_description: message }, status);
   }
 }
 
-/** Ошибка запроса авторизации до проверки `redirect_uri`: переадресовать клиента нельзя. */
+/** Authorization request error before `redirect_uri` validation: cannot redirect the client. */
 export class AuthorizeRequestError extends Error {}
 
-/** Ошибка запроса после проверки `redirect_uri`: клиента переадресуют с `error` (например, `invalid_target`). */
+/** Request error after `redirect_uri` validation: client is redirected with `error` (e.g., `invalid_target`). */
 export class AuthorizeRedirect extends Error {
   constructor(readonly url: string) {
     super('authorize redirect');
@@ -56,7 +56,7 @@ export interface AuthorizeParams {
   state?: string;
   code_challenge?: string;
   code_challenge_method?: string;
-  /** Ресурс (RFC 8707): для MCP-клиентов — адрес `/mcp`. */
+  /** Resource (RFC 8707): for MCP clients, the `/mcp` URL. */
   resource?: string;
 }
 
@@ -67,7 +67,7 @@ interface Pending {
   codeChallenge: string;
   rpVerifier?: string;
   nonce?: string;
-  /** Динамически зарегистрированный MCP-клиент: нужно право и согласие, токен — только для `/mcp`. */
+  /** Dynamically registered MCP client: requires permission and consent; token is scoped to `/mcp` only. */
   dynamic?: boolean;
   clientName?: string;
 }
@@ -80,7 +80,7 @@ interface IssuedCode {
   dynamic?: boolean;
 }
 
-/** Ожидающее согласие: запрос входа и уже проверенный пользователь. */
+/** Pending consent: login request and already authenticated user. */
 type PendingConsent = Pending & { userId: number };
 
 const PENDING_TTL = 600;
@@ -89,7 +89,7 @@ const CHALLENGE = /^[A-Za-z0-9_-]{43,128}$/;
 const LOGIN_MAX_FAILURES = 10;
 const LOGIN_WINDOW_SEC = 15 * 60;
 
-/** Слишком много неудачных попыток входа формой для этого логина. */
+/** Too many failed form login attempts for this username. */
 export class LoginThrottledError extends Error {
   constructor() {
     super('Слишком много попыток входа. Попробуйте через 15 минут.');
@@ -97,9 +97,9 @@ export class LoginThrottledError extends Error {
 }
 
 /**
- * Вход сотрудника (identity-access; задачи 3.1–3.3). Для десктоп-клиента и консоли cortex —
- * сервер авторизации (code + PKCE), перед OIDC-провайдером клиента — проверяющая сторона.
- * Без настроенного OIDC — локальная форма входа (первичная настройка и стенд).
+ * Employee login (identity-access; tasks 3.1–3.3). Acts as authorization server (code + PKCE) for
+ * desktop client and cortex console, and as relying party facing the customer's OIDC provider.
+ * When OIDC is not configured, falls back to local login form (initial setup and staging).
  */
 @Injectable()
 export class SsoService {
@@ -136,7 +136,7 @@ export class SsoService {
     return this.sso.clients.find((c) => c.id === id);
   }
 
-  /** Проверить запрос авторизации; ошибка до проверки `redirect_uri` — `AuthorizeRequestError`. */
+  /** Validate authorization request; error before `redirect_uri` check throws `AuthorizeRequestError`. */
   async validate(p: AuthorizeParams): Promise<Pending> {
     const fixed = this.client(p.client_id);
     const dyn = fixed ? null : await this.dynamic.find(p.client_id);
@@ -170,7 +170,7 @@ export class SsoService {
       codeChallenge: p.code_challenge,
       ...(dyn ? { dynamic: true, clientName: dyn.name } : {}),
     };
-    // Ресурс: MCP-клиенту — только `/mcp` этого cortex (RFC 8707); встроенным клиентам параметр не нужен.
+    // Resource: MCP client must target only this cortex's `/mcp` (RFC 8707); built-in clients do not need it.
     if (
       dyn &&
       p.resource !== undefined &&
@@ -182,7 +182,7 @@ export class SsoService {
     return pending;
   }
 
-  /** Начать вход у провайдера: адрес, на который переадресовать браузер. */
+  /** Start provider login: URL to redirect the browser to. */
   async startOidc(pending: Pending): Promise<string> {
     const o = this.sso.oidc;
     if (!o) throw new Error('OIDC is not configured');
@@ -196,13 +196,13 @@ export class SsoService {
     return a.url;
   }
 
-  /** Источники CSP `form-action` для адресов возврата клиентов: схема для `megabrain://`, адрес для http(s). */
+  /** CSP `form-action` sources for client redirect URIs: scheme for `megabrain://`, origin/URL for http(s). */
   formActionSources(pending?: {
     redirectUri: string;
     dynamic?: boolean;
   }): string[] {
     const out = new Set<string>();
-    // Адрес возврата MCP-клиента известен только из запроса (порт петлевого адреса — любой).
+    // MCP client redirect URI is only known from the request (loopback port can be any).
     if (pending?.dynamic) out.add(pending.redirectUri);
     for (const c of this.sso.clients) {
       for (const u of c.redirectUris) {
@@ -213,12 +213,12 @@ export class SsoService {
     return [...out];
   }
 
-  /** Запрос локальной формы без изъятия — для CSP повторного показа формы. */
+  /** Peek local form request without consuming it — used for CSP when re-rendering the form. */
   peekLocal(id: string) {
     return this.store.peek<Pending>('local', id);
   }
 
-  /** Запомнить запрос для локальной формы; возвращает её идентификатор. */
+  /** Store request for the local login form; returns its identifier. */
   async startLocal(pending: Pending): Promise<string> {
     const id = b64url(randomBytes(24));
     await this.store.put('local', id, pending, PENDING_TTL);
@@ -226,8 +226,8 @@ export class SsoService {
   }
 
   /**
-   * Возврат от провайдера. Любая ошибка провайдера или проверки ответа даёт клиенту `access_denied`
-   * без раскрытия причины (сценарий «Провайдер отклонил вход»); причина — только в журнале cortex.
+   * Provider callback. Any provider or response validation error returns `access_denied` to the client
+   * without disclosing the reason ("Provider rejected login" scenario); reason is logged in cortex only.
    */
   async callback(q: {
     code?: string;
@@ -251,7 +251,7 @@ export class SsoService {
         nonce: pending.nonce as string,
       });
       const { user, created } = await this.provisioning.fromIdentity(identity);
-      // Окружение нового пользователя готовит core; вход его не ждёт (user-provisioning).
+      // New user workspace is provisioned by core; login does not wait for it (user-provisioning).
       if (created) this.environment.startInBackground(user.id);
       return this.redirectWithCode(pending, user.id);
     } catch (e) {
@@ -262,7 +262,7 @@ export class SsoService {
     }
   }
 
-  /** Локальная форма: e-mail и пароль. `null` — неверные данные, форму показать снова. */
+  /** Local login form: email and password. `null` means invalid credentials, re-render the form. */
   async localLogin(
     id: string,
     email: string,
@@ -273,7 +273,7 @@ export class SsoService {
       throw new AuthorizeRequestError(
         'Запрос входа устарел или уже использован. Начните вход заново в приложении.',
       );
-    // Ограничение частоты: не больше LOGIN_MAX_FAILURES неудачных попыток на логин за LOGIN_WINDOW_SEC.
+    // Rate limit: at most LOGIN_MAX_FAILURES failed attempts per username within LOGIN_WINDOW_SEC.
     const failKey = `login-fail:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
     if (Number(await this.redis.get(failKey)) >= LOGIN_MAX_FAILURES) {
       await this.store.put('local', id, pending, PENDING_TTL);
@@ -286,21 +286,21 @@ export class SsoService {
         .incr(failKey)
         .expire(failKey, LOGIN_WINDOW_SEC)
         .exec();
-      // Форма показывается снова с тем же запросом.
+      // Form is rendered again with the same request.
       await this.store.put('local', id, pending, PENDING_TTL);
       return null;
     }
     return this.redirectWithCode(pending, userId);
   }
 
-  /** Включён ли вход паролем AD: форма тогда принимает логин, а не только e-mail. */
+  /** Whether AD password login is enabled: the form then accepts a username, not only an email. */
   directoryLoginEnabled(): Promise<boolean> {
     return this.directory.enabled();
   }
 
   /**
-   * Проверка пароля формы: пользователь каталога — bind'ом в AD (directory-sync, «Вход паролем каталога»),
-   * остальные — локальным паролем. Возвращает номер пользователя или null.
+   * Form password verification: directory users via AD bind (directory-sync, "Directory password login"),
+   * others via local password. Returns the user ID or null.
    */
   private async checkPassword(
     login: string,
@@ -310,7 +310,7 @@ export class SsoService {
     try {
       fromDirectory = await this.directory.verify(login, password);
     } catch (e) {
-      // Каталог недоступен: вход отклоняется; в лог — только код, без логина и пароля.
+      // Directory unavailable: login is rejected; log only the code, without username or password.
       this.log.warn(
         `directory login unavailable: ${(e as { code?: string }).code ?? 'error'}`,
       );
@@ -398,7 +398,7 @@ export class SsoService {
     };
   }
 
-  /** Токен MCP-клиента: сессия с каналом `mcp`, аудитория — ресурс `/mcp`; вход пишется в журнал. */
+  /** MCP client token: session with `mcp` channel, audience is `/mcp` resource; login is recorded in the audit log. */
   private async issueMcp(
     issued: IssuedCode,
     user: NonNullable<Awaited<ReturnType<UsersService['findOne']>>>,
@@ -471,7 +471,7 @@ export class SsoService {
       }
       throw e;
     }
-    // Сессия MCP-клиента обновляется только им самим и пока клиент не отозван.
+    // MCP client session is refreshed only by itself and only while the client is not revoked.
     if (
       r.session.channel === MCP_CHANNEL &&
       (b.client_id !== r.session.clientId ||
@@ -518,7 +518,7 @@ export class SsoService {
     return this.issueCode(p, userId);
   }
 
-  /** Экран согласия: кто просит доступ (запрос не изымается). */
+  /** Consent screen: who is requesting access (request is not consumed). */
   async consentRequest(id: string) {
     const c = await this.store.peek<PendingConsent>('consent', id);
     if (!c)
@@ -531,7 +531,7 @@ export class SsoService {
     };
   }
 
-  /** Решение на экране согласия: «Разрешить» — код и запомненное согласие, «Отклонить» — `access_denied`. */
+  /** Consent screen decision: "Allow" issues a code and remembers consent, "Deny" returns `access_denied`. */
   async consentDecide(id: string, allow: boolean): Promise<string> {
     const c = await this.store.take<PendingConsent>('consent', id);
     if (!c)
@@ -572,8 +572,8 @@ export class SsoService {
   }
 
   /**
-   * Передача результата входа приложению без перехода по ссылке схемы (`megabrain://`): браузер не всегда
-   * открывает приложение. Ключ — хэш `client_id` и `state`; код без PKCE-верификатора приложения бесполезен.
+   * Handoff of login result to the app without following a custom scheme link (`megabrain://`): the browser
+   * does not always open the app. Key is the hash of `client_id` and `state`; the code is useless without the app's PKCE verifier.
    */
   private async handOver(
     p: Pending,
@@ -588,7 +588,7 @@ export class SsoService {
     );
   }
 
-  /** `POST /oauth/handoff`: результат входа по `state` — один раз; пока вход не завершён — `authorization_pending`. */
+  /** `POST /oauth/handoff`: login result by `state` (single-use); returns `authorization_pending` until login completes. */
   async handoff(body: Record<string, unknown>) {
     const clientId = body.client_id;
     const state = body.state;

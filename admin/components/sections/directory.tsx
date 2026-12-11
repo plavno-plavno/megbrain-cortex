@@ -14,7 +14,7 @@ import { useT, type T } from "@/lib/i18n";
 type RunStatus = "running" | "ok" | "partial" | "aborted" | "failed";
 interface Run {
   id: number;
-  /** `schedule` или актор ручного запуска (`user:{id}`). */
+  /** `schedule` or manual trigger actor (`user:{id}`). */
   trigger: string;
   status: RunStatus;
   reason: string | null;
@@ -66,7 +66,7 @@ const ROW_ERRORS: Record<string, string> = {
   email_taken: "e-mail занят другим пользователем каталога",
 };
 
-/** Строка итогов запуска: только ненулевые числа. */
+/** Run summary line: non-zero counts only. */
 function summary(t: T, c: Run["counts"]) {
   const parts: [number | undefined, string][] = [
     [c.found, "найдено: {n}"],
@@ -86,7 +86,7 @@ function summary(t: T, c: Run["counts"]) {
     .join(" · ");
 }
 
-/** Настройки системы → Active Directory (directory-sync): подключение, проверка, синхронизация, история. */
+/** System Settings → Active Directory (directory-sync): connection, verification, synchronization, history. */
 export function DirectorySection({ can }: { can: Can }) {
   const t = useT();
   const s = useOne<Settings>("/admin/directory");
@@ -138,7 +138,7 @@ export function DirectorySection({ can }: { can: Can }) {
       setBusy(null);
     }
   };
-  /** Запуск в фоне (202) и опрос отчёта по номеру, пока идёт. */
+  /** Background launch (202) and polling the report by ID while in progress. */
   const sync = async (confirm = false) => {
     setBusy("sync");
     setMsg(null);

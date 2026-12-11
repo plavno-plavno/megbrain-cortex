@@ -7,9 +7,9 @@ import { RoleEnum } from '@modules/role/roles.enum';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
 
 /**
- * Оператор платформы — единственная локальная учётная запись (design: «локальный вход остаётся только
- * для оператора платформы при первичной настройке»). Адрес и пароль задаёт установка; без пароля
- * оператор не создаётся, паролей по умолчанию нет.
+ * Platform operator — the only local account (design: "local login remains only
+ * for the platform operator during initial setup"). Email and password are provided by the installation; without a password,
+ * the operator is not created, and there are no default passwords.
  */
 @Injectable()
 export class UserSeedService {

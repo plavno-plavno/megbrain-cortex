@@ -82,7 +82,7 @@ export class AuthService {
       );
     }
 
-    // У пользователей каталога (AD) нет локального пароля: они входят через форму входа паролем каталога.
+    // Directory (AD) users have no local password: they sign in via the login form with their directory password.
     const isValidPassword =
       typeof user.password === 'string' &&
       (await bcrypt.compare(loginDto.password, user.password));
@@ -374,8 +374,8 @@ export class AuthService {
    * @throws UnauthorizedException if the session is invalid.
    */
   /**
-   * Локальный вход (пароль, код на почту) при настроенном OIDC клиента разрешён только оператору
-   * платформы — роли `superuser` (задача 3.2; design, решение 2а).
+   * Local sign-in (password, email code) when client OIDC is configured is allowed only for the platform
+   * operator — the `superuser` role (task 3.2; design, decision 2a).
    */
   localLoginAllowed(user: User): boolean {
     const sso = this.configService.get('sso', { infer: true });
@@ -408,9 +408,9 @@ export class AuthService {
   }
 
   /**
-   * Обновление сессионного токена (identity-access, «Обновление сессионного токена»; задачи 3.7, 10.2):
-   * актуальные роли и версия политики; отказ, если сессия отозвана, пользователь отключён, устройство
-   * сессии отозвано или клиент назвал другое устройство.
+   * Session token refresh (identity-access, "Session token refresh"; tasks 3.7, 10.2):
+   * current roles and policy version; denied if the session is revoked, user is disabled, session device
+   * is revoked, or the client specified a different device.
    */
   async refreshSession(
     sessionId: number,
@@ -456,7 +456,7 @@ export class AuthService {
       isTwoFAAuthenticated: session.isTwoFAAuthenticated,
       deviceId: device?.deviceId,
       deviceRevokedAt: device?.revokedAt,
-      // Сессия MCP-клиента продлевается токеном той же аудитории (cortex-mcp-server).
+      // MCP client session is extended with a token of the same audience (cortex-mcp-server).
       audience:
         session.channel === MCP_CHANNEL
           ? mcpResource(this.configService)
@@ -503,7 +503,7 @@ export class AuthService {
         revokedAt: data.deviceRevokedAt,
         audience: data.audience,
       }),
-      // Токен обновления остаётся внутренним токеном cortex (HS256): его проверяет только cortex.
+      // The refresh token remains an internal cortex token (HS256): only cortex verifies it.
       this.jwtService.signAsync(
         { sessionId: data.sessionId },
         {

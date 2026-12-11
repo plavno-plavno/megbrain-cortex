@@ -4,7 +4,7 @@ import { hasGrant } from '@modules/authz/permission';
 import { TechnicalAccountsService } from './technical-accounts.service';
 import { InternalError } from './internal-error';
 
-/** Проверка технической учётки и её права на маршрут внутреннего API (задача 2.5). */
+/** Verification of service account and its permission for an internal API route (task 2.5). */
 @Injectable()
 export class TechnicalAccountGuard implements CanActivate {
   constructor(

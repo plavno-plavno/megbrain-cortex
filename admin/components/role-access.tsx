@@ -37,7 +37,7 @@ export interface Access {
 }
 
 const RISK: Record<string, string> = { read: "чтение", write: "запись", external: "внешнее", irreversible: "необратимое" };
-/** Подписи каталога прав строятся на клиенте по ключам и значениям прав — сервер присылает их только как запасной вариант. */
+/** Permission catalog labels are built client-side from permission keys and values — the server sends them only as a fallback. */
 const CATEGORY: Record<string, string> = { agents: "Агенты", builtin: "Встроенные инструменты", databases: "Базы данных", mcp: "MCP подключения", console: "Консоль и API" };
 const ACTION: Record<string, string> = {
   read: "просмотр",
@@ -81,7 +81,7 @@ export function localizeCatalog(cats: Category[], t: T): Category[] {
         title,
         items: g.items.map((i) => {
           const [res, , action] = i.value.split(":");
-          // Действие — из значения права: `agent:run:x`, `admin:users:read`; инструменты и прочие права API — как есть.
+          // Action comes from the permission value: `agent:run:x`, `admin:users:read`; tools and other API permissions are kept as is.
           const act = res === "agent" ? i.value.split(":")[1] : res === "admin" ? action : null;
           return act && ACTION[act] ? { ...i, label: t(ACTION[act]) } : i;
         }),
@@ -90,11 +90,11 @@ export function localizeCatalog(cats: Category[], t: T): Category[] {
   }));
 }
 const sorted = (s: Iterable<string>) => [...new Set(s)].sort();
-/** Переведённая фраза с вставками-элементами на месте `{имя}`. */
+/** Translated phrase with element slots at `{name}` placeholders. */
 const rich = (text: string, parts: Record<string, ReactNode>) => text.split(/\{(\w+)\}/).map((s, i) => <Fragment key={i}>{i % 2 ? (parts[s] ?? `{${s}}`) : s}</Fragment>);
 const toJson = (a: Access) => JSON.stringify({ grants: sorted(a.grants), console: sorted(a.console) }, null, 2);
 
-/** Разбор JSON-документа прав; ошибка — текст для администратора. */
+/** Parse permissions JSON document; returns a user-friendly error message for the admin. */
 export function parseAccess(text: string, t: T): { access: Access } | { error: string } {
   let raw: unknown;
   try {
@@ -129,7 +129,7 @@ function GroupIcon({ g }: { g: Group }) {
   );
 }
 
-/** Права роли: визуально (категории и чекбоксы) или JSON — один и тот же набор, как политика в AWS IAM. */
+/** Role permissions: visual (categories and checkboxes) or JSON — the same set, like an AWS IAM policy. */
 export function RoleAccessEditor({ roleId, roleName, initial, canEdit, onSaved }: { roleId: number; roleName: string; initial: Access; canEdit: boolean; onSaved: () => Promise<void> }) {
   const t = useT();
   const [catalog, setCatalog] = useState<Category[] | null>(null);

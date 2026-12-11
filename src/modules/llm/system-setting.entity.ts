@@ -1,6 +1,6 @@
 import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
-/** Настройка системы «ключ → значение JSON». */
+/** System setting "key → JSON value". */
 @Entity({ name: 'system_setting' })
 export class SystemSetting {
   @PrimaryColumn({ type: 'varchar', length: 100 })

@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Public } from '@utils/decorators/public-route.decorator';
 import { KeysService } from './keys.service';
 
-/** `GET /.well-known/jwks.json` — открытые ключи подписи (требование «Публикация открытых ключей»). */
+/** `GET /.well-known/jwks.json` — public signing keys (requirement "Public key publication"). */
 @ApiTags('Keys')
 @Controller({ path: '.well-known', version: VERSION_NEUTRAL })
 export class JwksController {

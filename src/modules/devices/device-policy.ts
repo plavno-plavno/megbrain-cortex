@@ -1,4 +1,4 @@
-/** Политика устройства — как её ждёт десктоп-клиент. */
+/** Device policy — in the format expected by the desktop client. */
 export interface DevicePolicy {
   allowRoots: boolean;
   allowWrite: boolean;
@@ -6,8 +6,8 @@ export interface DevicePolicy {
 }
 
 /**
- * Политика для нескольких ролей (задача 10.3): булевы — «хотя бы одна роль разрешает»,
- * типы файлов — объединение; `*` поглощает остальные.
+ * Policy across multiple roles (task 10.3): booleans use "at least one role allows",
+ * file types use union; `*` subsumes all others.
  */
 export function mergeDevicePolicy(
   roles: readonly Partial<DevicePolicy>[],
@@ -24,7 +24,7 @@ export function mergeDevicePolicy(
 
 const EXT = /^(\*|[a-z0-9]{1,20})$/;
 
-/** Нормализовать список типов: без точки, нижний регистр, без повторов; `undefined` — неверное значение. */
+/** Normalize type list: strip leading dot, lowercase, deduplicate; `undefined` indicates an invalid value. */
 export function normalizeFileTypes(
   list: readonly string[],
 ): string[] | undefined {

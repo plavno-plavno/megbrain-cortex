@@ -1,8 +1,8 @@
 import request from 'supertest';
 import { OPERATOR, startApp, TestApp } from '../utils/app';
 
-// Задачи 1.1 и 1.3: урезанная nova стартует, регистрации и входа через соцсети нет,
-// локальный вход оператора платформы работает.
+// Tasks 1.1 and 1.3: stripped-down nova starts up, no registration or social login,
+// local login for the platform operator works.
 describe('урезанная nova', () => {
   let t: TestApp;
   beforeAll(async () => {

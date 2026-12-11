@@ -27,24 +27,24 @@ export class Session extends EntityHelper {
   })
   isTwoFAAuthenticated: boolean;
 
-  /** Устройство сессии (design, решение 9б): отзыв устройства отзывает его сессии. */
+  /** Session device (design, decision 9b): revoking a device revokes its sessions. */
   @ManyToOne(() => Device, { nullable: true, eager: true, onDelete: 'CASCADE' })
   @Index()
   device?: Device | null;
 
-  /** OAuth-клиент, получивший сессию; задан для сессий MCP-клиентов (cortex-mcp-server). */
+  /** OAuth client that obtained the session; set for MCP client sessions (cortex-mcp-server). */
   @Column({ type: 'varchar', length: 64, nullable: true })
   clientId?: string | null;
 
-  /** Канал сессии: `mcp` — токен действует только на `/mcp`; пусто — обычная сессия. */
+  /** Session channel: `mcp` — token is valid only on `/mcp`; empty — regular session. */
   @Column({ type: 'varchar', length: 16, nullable: true })
   channel?: string | null;
 
-  /** Последнее обращение (обновляется для сессий MCP не чаще раза в минуту). */
+  /** Last access timestamp (updated for MCP sessions at most once per minute). */
   @Column({ type: 'timestamptz', nullable: true })
   lastSeenAt?: Date | null;
 
-  // timestamptz: без пояса значение из базы (UTC) читалось как местное время процесса.
+  // timestamptz: without timezone, DB values (UTC) were read as the process local time.
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

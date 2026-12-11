@@ -30,7 +30,7 @@ import {
 } from './directory-plan';
 import { DirectorySettingsService } from './directory-settings.service';
 
-/** Актор действий синхронизации в журнале (directory-sync, «Отключение и включение по каталогу»). */
+/** Actor for sync actions in the audit log (directory-sync, "Deactivation and activation by directory"). */
 export const DIRECTORY_ACTOR = 'directory:ad';
 const LOCK = 'directory:sync';
 const LOCK_TTL_SEC = 30 * 60;
@@ -81,9 +81,9 @@ const zeroCounts = (): RunCounts => ({
 });
 
 /**
- * Синхронизация с AD (active-directory-sync, задачи 2.3–2.5; design, решение 4): чтение каталога → план →
- * пороги → применение. Одновременно — один запуск (блокировка в Redis); по расписанию и вручную; отчёт в
- * `directory_sync_run` и запись `directory.sync` в журнале.
+ * AD sync (active-directory-sync, tasks 2.3–2.5; design, decision 4): read directory -> plan ->
+ * thresholds -> apply. One run at a time (Redis lock); scheduled and manual; report in
+ * `directory_sync_run` and `directory.sync` entry in the audit log.
  */
 @Injectable()
 export class DirectorySyncService {
@@ -101,8 +101,8 @@ export class DirectorySyncService {
   ) {}
 
   /**
-   * Запуск. Возвращает номер запуска сразу; `wait` — дождаться отчёта (для MCP). Если запуск уже идёт —
-   * 409 `directory_sync_running`.
+   * Start sync. Returns the run ID immediately; `wait` awaits the report (for MCP). If a run is already
+   * in progress, returns 409 `directory_sync_running`.
    */
   async start(
     trigger: string,
@@ -147,7 +147,7 @@ export class DirectorySyncService {
   }
 
   private async release(token: string): Promise<void> {
-    // Снимается только своя блокировка.
+    // Release only our own lock.
     await this.redis.eval(
       `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`,
       1,
@@ -156,7 +156,7 @@ export class DirectorySyncService {
     );
   }
 
-  /** Раз в минуту: пора ли запускать по интервалу. На тестах — выключено (`CORTEX_DIRECTORY_SCHEDULE=off`). */
+  /** Runs every minute to check if the sync interval has elapsed. Disabled in tests (`CORTEX_DIRECTORY_SCHEDULE=off`). */
   @Interval('directory-sync', 60_000)
   async tick(): Promise<SyncRun | null> {
     if (process.env.CORTEX_DIRECTORY_SCHEDULE === 'off') return null;
@@ -214,7 +214,7 @@ export class DirectorySyncService {
     return r;
   }
 
-  /** «Проверить подключение»: bind и поиск без изменений — числа и до 10 примеров. */
+  /** "Test connection": read-only bind and search — counts and up to 10 sample entries. */
   async test(): Promise<{
     users: number;
     departments: number;
@@ -335,7 +335,7 @@ export class DirectorySyncService {
     });
   }
 
-  /** Текущее состояние: департаменты каталога и все пользователи (для привязки по e-mail). */
+  /** Current state: directory departments and all users (for e-mail linking). */
   private async known(): Promise<{
     departments: KnownDepartment[];
     users: KnownUser[];
@@ -368,7 +368,7 @@ export class DirectorySyncService {
       });
     const organization = await installationOrganization(this.ds.manager);
 
-    // Итоговые роли всех пользователей до изменений: после — сообщить runtime о тех, у кого они поменялись.
+    // Effective roles of all users before changes: afterwards, notify runtime of those whose roles changed.
     const everyone = (
       (await this.ds.query(
         'SELECT id FROM "user" WHERE "deletedAt" IS NULL',
@@ -376,7 +376,7 @@ export class DirectorySyncService {
     ).map((r) => r.id);
     const before = await this.departments.snapshot(this.ds.manager, everyone);
 
-    // Департаменты: восстановление, создание и изменение сверху вниз.
+    // Departments: restore, create, and update top-down.
     for (const d of plan.departments.restore)
       await this.ds
         .query(
@@ -411,7 +411,7 @@ export class DirectorySyncService {
           (e) => fail(`department:${d.name}`, e),
         );
 
-    // Пользователи.
+    // Users.
     const defaultRole = await this.ds.getRepository(RoleEntity).findOneBy({
       name: this.config.get('sso.defaultRole', { infer: true }) ?? 'employee',
     });
@@ -518,7 +518,7 @@ export class DirectorySyncService {
       }
     }
 
-    // Архивирование — после переноса пользователей: роли архивного департамента сохраняются.
+    // Archiving runs after moving users: archived department roles are preserved.
     for (const d of plan.departments.archive)
       await this.ds
         .query(`UPDATE departments SET "archivedAt" = now() WHERE id = $1`, [
@@ -530,7 +530,7 @@ export class DirectorySyncService {
         );
 
     await this.ds.transaction((m) => this.departments.notifyChanged(m, before));
-    // Окружение новых сотрудников готовит core, как при первом входе (user-provisioning).
+    // Core provisions the environment for new employees, just like on first sign-in (user-provisioning).
     for (const id of created) this.provisioning.startInBackground(id);
   }
 

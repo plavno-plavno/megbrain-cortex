@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { clearSession, cortexUrl, csrfOk, readSession, toSession, tokenRequest, writeSession, type Session } from "@/lib/server/session";
 
 /**
- * Прокси к админ-API cortex: `/api/<путь>` → `${CORTEX_URL}/api/v1/<путь>` с токеном из cookie.
- * Права проверяет cortex; консоль лишь скрывает недоступное. 401 от cortex — сессия кончилась: cookie стираются.
+ * Proxy to the cortex admin API: `/api/<path>` -> `${CORTEX_URL}/api/v1/<path>` with the cookie token.
+ * Permissions are enforced by cortex; the console only hides unavailable items. 401 from cortex means session expired: cookies are cleared.
  */
 async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
@@ -28,7 +28,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
     headers: { authorization: `Bearer ${s.access}`, ...(body ? { "content-type": "application/json" } : {}) },
     body,
   });
-  // Тело — байтами: через прокси идут и картинки (иконки каталога MCP).
+  // Body as raw bytes: images (MCP catalog icons) also pass through the proxy.
   const body2 = await upstream.arrayBuffer();
   const headers: Record<string, string> = { "content-type": upstream.headers.get("content-type") ?? "application/json" };
   for (const h of ["cache-control", "content-security-policy", "x-content-type-options"]) {

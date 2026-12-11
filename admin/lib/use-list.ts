@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type Page } from "./api";
 import { useT } from "./i18n";
 
-/** Список админ-API с параметрами (поиск, фильтры, страница). */
+/** Admin API list query with parameters (search, filters, page). */
 export function useList<T>(path: string, params: Record<string, string | number | undefined>) {
   const t = useT();
   const [page, setPage] = useState<Page<T> | null>(null);
@@ -28,7 +28,7 @@ export function useList<T>(path: string, params: Record<string, string | number 
   return { page, error, reload };
 }
 
-/** Одна запись админ-API (карточка). */
+/** Single admin API record (card). */
 export function useOne<T>(path: string | null) {
   const t = useT();
   const [data, setData] = useState<T | null>(null);

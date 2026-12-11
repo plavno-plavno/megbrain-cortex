@@ -32,8 +32,12 @@ import { User } from '@usersModule/entities/user.entity';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
 import { parseUserRef, userRef } from '@utils/ids/external-id';
 import { Agent, AgentVersion } from './agent.entity';
+import {
+  assertMutableAgent,
+  assertNotReservedAgentId,
+} from './platform/guards';
 
-/** Нарушение спеки: путь поля, текст и, если относится к инструменту, его ключ. */
+/** Spec violation: field path, message, and tool key if related to a tool. */
 export interface SpecViolation {
   path: string;
   message: string;
@@ -46,14 +50,14 @@ export class InvalidSpecError extends UnprocessableEntityException {
   }
 }
 
-/** Право публикации агента (design, решение 10). */
+/** Agent publish permission (design, decision 10). */
 export const agentPublishPermission = (agentId: string) =>
   `agent:publish:${agentId}`;
 
-/** Право маршрута nova, без которого пользователь не может быть автором загружаемой версии. */
+/** Nova route permission required for a user to author an uploaded version. */
 export const UPLOAD_PERMISSION = 'admin:agents:upload';
 
-/** Каталог агентов (agent-catalog). */
+/** Agent catalog (agent-catalog). */
 @Injectable()
 export class AgentsService {
   constructor(
@@ -68,8 +72,8 @@ export class AgentsService {
   ) {}
 
   /**
-   * Единая валидация спеки (задача 6.3): схема contracts, реестр инструментов, подключения и права автора,
-   * лимиты роли автора. Возвращает все нарушения сразу.
+   * Unified spec validation (task 6.3): contracts schema, tool registry, author connections and permissions,
+   * author role limits. Returns all violations at once.
    */
   async validate(
     raw: unknown,
@@ -79,7 +83,7 @@ export class AgentsService {
     const parsed = parseAgentSpec(raw);
     if (!parsed.ok) {
       const tools = (raw as { tools?: { ref?: unknown }[] } | null)?.tools;
-      // Ошибка объединения `ToolRef` приходит на весь элемент `tools.N`: для `mcp:` уточняем схемой McpToolRef.
+      // `ToolRef` union errors apply to the whole `tools.N` item: for `mcp:`, refine with the McpToolRef schema.
       const expanded: { path: string; message: string }[] = [];
       const done = new Set<string>();
       for (const e of parsed.errors) {
@@ -163,6 +167,13 @@ export class AgentsService {
           tool: `registry:${c.ref}`,
           message: 'tool is not in the registry',
         });
+      else if (c.systemOnly)
+        errors.push({
+          path: 'tools',
+          tool: `registry:${c.ref}`,
+          message:
+            'tool is system-only and can only be assigned to system agents',
+        });
       else if (c.status === 'no_risk_class')
         errors.push({
           path: 'tools',
@@ -216,8 +227,8 @@ export class AgentsService {
   }
 
   /**
-   * Загрузка версии (задача 6.4). `authorId` — автор, от имени которого идёт загрузка; должен иметь право
-   * загрузки. Номер — следующий; первая загрузка создаёт агента с владельцем из спеки.
+   * Upload a version (task 6.4). `authorId` is the author on whose behalf the upload is made; must have upload
+   * permission. Version number increments; the first upload creates the agent with the owner from the spec.
    */
   async upload(
     input: { spec: unknown; title?: string; description?: string },
@@ -225,6 +236,17 @@ export class AgentsService {
     actor: string,
   ): Promise<{ agentId: string; version: number }> {
     return this.ds.transaction(async (m) => {
+      const rawId =
+        typeof (input.spec as { id?: unknown } | null)?.id === 'string'
+          ? (input.spec as { id: string }).id
+          : null;
+      if (rawId) {
+        assertNotReservedAgentId(rawId);
+        const existingTarget = await m
+          .getRepository(Agent)
+          .findOneBy({ id: rawId });
+        assertMutableAgent(existingTarget);
+      }
       if (!(await userHasRoutePermission(m, authorId, UPLOAD_PERMISSION)))
         throw new ForbiddenException({
           code: 'forbidden',
@@ -232,12 +254,14 @@ export class AgentsService {
         });
       const { spec, errors } = await this.validate(input.spec, authorId, m);
       if (!spec || errors.length) throw new InvalidSpecError(errors);
+      assertNotReservedAgentId(spec.id);
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `agent:${spec.id}`,
       ]);
       const agents = m.getRepository(Agent);
       let agent = await agents.findOneBy({ id: spec.id });
-      // Агента ведёт конструктор: загрузка из CI затёрла бы его версии (agent-builder, design 6).
+      assertMutableAgent(agent);
+      // Agent is managed by the builder: a CI upload would overwrite its versions (agent-builder, design 6).
       if (agent?.source === 'builder')
         throw new ConflictException({
           code: 'agent_managed_by_builder',
@@ -250,7 +274,10 @@ export class AgentsService {
             title: input.title?.trim() || spec.id,
             description: input.description ?? '',
             owner: { id: parseUserRef(spec.owner.createdBy) },
+            origin: 'tenant',
+            kind: 'custom',
             status: 'active',
+            source: 'ci',
             currentVersion: null,
           }),
         );
@@ -287,7 +314,7 @@ export class AgentsService {
     });
   }
 
-  /** Публикация (задача 6.5): перенос указателя «текущая». Право — владелец или `agent:publish:{id}`. */
+  /** Publish (task 6.5): move the "current" pointer. Requires owner or `agent:publish:{id}`. */
   async publish(
     agentId: string,
     version: number,
@@ -302,8 +329,9 @@ export class AgentsService {
           code: 'not_found',
           message: 'agent not found',
         });
+      assertMutableAgent(agent);
       const allowed =
-        agent.owner.id === userId ||
+        agent.owner?.id === userId ||
         hasGrant(
           await this.authz.permissionsOfUser(userId, m),
           agentPublishPermission(agentId),
@@ -343,7 +371,7 @@ export class AgentsService {
       : null;
   }
 
-  /** Спека версии строкой, как сохранена. */
+  /** Version spec as a raw string, as stored. */
   async versionSpec(agentId: string, version: number): Promise<string | null> {
     const v = await this.ds
       .getRepository(AgentVersion)
@@ -351,7 +379,7 @@ export class AgentsService {
     return v?.spec ?? null;
   }
 
-  /** Опубликованные активные агенты, на запуск которых у пользователя есть `agent:run:{id}` (задача 6.6). */
+  /** Published active agents that the user may run, plus active platform system agents (task 6.6, generic-page-agent). */
   async availableTo(userId: number): Promise<AvailableAgents> {
     const granted = await this.authz.permissionsOfUser(userId);
     const agents = await this.ds.getRepository(Agent).find({
@@ -363,15 +391,25 @@ export class AgentsService {
         .filter(
           (a) =>
             a.currentVersion !== null &&
-            hasGrant(granted, agentRunPermission(a.id)),
+            (a.kind === 'system' ||
+              hasGrant(granted, agentRunPermission(a.id))),
         )
         .map((a) => ({
           id: a.id,
           title: a.title,
           description: a.description,
           version: a.currentVersion as number,
+          origin: a.origin,
+          kind: a.kind,
         })),
     };
+  }
+
+  /** Verifies that the target agent (if present) is not a platform system agent. */
+  async assertMutableById(agentId: string): Promise<void> {
+    assertNotReservedAgentId(agentId);
+    const agent = await this.ds.getRepository(Agent).findOneBy({ id: agentId });
+    assertMutableAgent(agent);
   }
 
   async list(): Promise<Agent[]> {
@@ -389,9 +427,9 @@ export class AgentsService {
   }
 
   /**
-   * Полное удаление агента: запись, версии (CASCADE), черновик/чат (CASCADE), привязки
-   * к пространствам (CASCADE) и права ролей на запуск/публикацию. Запрещено, если агента
-   * вызывает другой опубликованный агент (`agent:<id>`). Исторические логи запусков сохраняются.
+   * Hard-delete agent: record, versions (CASCADE), draft/chat (CASCADE), space bindings
+   * (CASCADE), and role run/publish permissions. Forbidden if the agent is called
+   * by another published agent (`agent:<id>`). Historical run logs are preserved.
    */
   async remove(agentId: string, actor: string, reason: string | null) {
     return this.ds.transaction(async (m) => {
@@ -406,6 +444,7 @@ export class AgentsService {
           message: `agent ${agentId} not found`,
         });
       }
+      assertMutableAgent(agent);
       const callers: { id: string }[] = await m.query(
         `SELECT a.id FROM agent a JOIN agent_version v ON v."agentId" = a.id AND v.version = a."currentVersion"
           WHERE a.id <> $1

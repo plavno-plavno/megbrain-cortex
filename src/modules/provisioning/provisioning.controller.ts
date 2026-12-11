@@ -16,7 +16,7 @@ import { User } from '@usersModule/entities/user.entity';
 import { AuditService } from '@modules/audit/audit.service';
 import { ProvisioningService } from './provisioning.service';
 
-/** Статус подготовки своего окружения (сценарий «Вход до завершения подготовки»). */
+/** Provisioning status of the current user's environment ("Login before provisioning completes" scenario). */
 @ApiBearerAuth()
 @ApiTags('Provisioning')
 @Controller({ path: 'me/provisioning', version: '1' })
@@ -29,7 +29,7 @@ export class MyProvisioningController {
   }
 }
 
-/** Подготовка пользователей для администратора: статус и повторный запуск (задача 8.3). */
+/** Admin user provisioning endpoints: status and retry (task 8.3). */
 @ApiBearerAuth()
 @ApiTags('Provisioning')
 @Controller({ path: 'users', version: '1' })

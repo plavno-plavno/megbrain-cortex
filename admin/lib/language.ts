@@ -1,7 +1,7 @@
-/** Языки с письмом справа налево. */
+/** Right-to-left (RTL) languages. */
 export const RTL = ["ar", "ur"];
 
-/** Язык страницы и направление письма (арабский и урду — справа налево). */
+/** Page language and text direction (Arabic and Urdu are right-to-left). */
 export function applyLanguage(lang: string) {
   document.documentElement.lang = lang;
   document.documentElement.dir = RTL.includes(lang) ? "rtl" : "ltr";

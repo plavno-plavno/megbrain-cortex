@@ -1,4 +1,4 @@
-// Окружение e2e: переменные из `.env`, но своя база (по умолчанию `cortex_test`) — рабочая не трогается.
+// e2e environment: variables from `.env`, but uses its own database (defaults to `cortex_test`) — working DB is untouched.
 import dotenv from 'dotenv';
 
 dotenv.config({ quiet: true } as dotenv.DotenvConfigOptions);
@@ -10,5 +10,5 @@ process.env.CORTEX_KEY_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString(
   'base64',
 );
 process.env.NODE_ENV ??= 'test';
-// Синхронизация с AD по расписанию в тестах не запускается: тесты вызывают её явно.
+// Scheduled AD sync does not run in tests: tests invoke it explicitly.
 process.env.CORTEX_DIRECTORY_SCHEDULE = 'off';

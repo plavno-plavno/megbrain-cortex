@@ -1,4 +1,4 @@
-// Перед прогоном: чистая схема тестовой базы, все миграции, сиды. Так каждый прогон проверяет и миграции, и сиды.
+// Before the run: clean test database schema, all migrations, seeds. This way each run verifies both migrations and seeds.
 import 'tsconfig-paths/register';
 import './env';
 import { NestFactory } from '@nestjs/core';
@@ -21,7 +21,7 @@ export default async function globalSetup(): Promise<void> {
   await runSeeds(ctx);
   await ctx.close();
 
-  // Номера пользователей начинаются заново: ключи Redis по номеру пользователя от прошлого прогона мешали бы.
+  // User IDs start over: Redis keys by user ID from a previous run would interfere.
   const redis = process.env.REDIS_HOST
     ? new Redis(process.env.REDIS_HOST)
     : new Redis();

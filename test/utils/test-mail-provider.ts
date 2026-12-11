@@ -3,18 +3,18 @@ import { AddressInfo } from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 
 /**
- * Тестовый OAuth-провайдер почты (вместо Google и Microsoft): вход без формы, код + PKCE, refresh-токены,
- * отзыв доступа. Для тестов и ручной проверки на стенде; с настоящими пользователями не работает.
+ * Test mail OAuth provider (replaces Google and Microsoft): formless login, code + PKCE, refresh tokens,
+ * access revocation. For tests and manual verification on a test environment; does not work with real users.
  */
 export interface TestMailProvider {
   readonly url: string;
-  /** Чей ящик «войдёт» на следующем `/authorize`; `null` — пользователь отказал в доступе. */
+  /** Whose mailbox will "sign in" on the next `/authorize`; `null` — user denied access. */
   login(address: string | null): void;
-  /** Не выдавать refresh-токен (пользователь не дал offline-доступ). */
+  /** Do not issue a refresh token (user did not grant offline access). */
   withholdRefresh(on: boolean): void;
-  /** Отозвать доступ: обновление токена отвечает `invalid_grant`. */
+  /** Revoke access: token refresh responds with `invalid_grant`. */
   revokeAll(): void;
-  /** Сколько раз обновлялись токены. */
+  /** Number of times tokens were refreshed. */
   readonly refreshes: number;
   close(): Promise<void>;
 }

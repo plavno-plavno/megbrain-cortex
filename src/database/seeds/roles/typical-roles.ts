@@ -1,10 +1,10 @@
 /**
- * Типовые роли установки (identity-access, «Типовые роли»; задача 3.4). Сид создаёт их на чистой базе
- * и не трогает уже существующие: после установки состав прав меняет администратор клиента.
+ * Built-in installation roles (identity-access, "Built-in roles"; task 3.4). The seed creates them on a fresh DB
+ * and leaves existing ones untouched: after installation, the client admin manages their permissions.
  *
- * `admin` — имена `@Permission` маршрутов админ-API; права, которых ещё нет в таблице `permission`
- * (маршрут появится в следующих группах), подхватываются повторным запуском сида только для ролей,
- * созданных этим запуском. `superuser` — оператор платформы, получает все права.
+ * `admin` — `@Permission` names of admin-API routes; permissions not yet in the `permission` table
+ * (route added in later groups) are picked up on a subsequent seed run only for roles
+ * created by this run. `superuser` — platform operator, receives all permissions.
  */
 export interface TypicalRole {
   name: string;

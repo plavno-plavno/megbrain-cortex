@@ -1,4 +1,4 @@
-// Консоль администратора: сервер Next держит сессию в cookie HttpOnly и проксирует админ-API cortex.
+// Admin console: Next server stores the session in an HttpOnly cookie and proxies the cortex admin API.
 /** @type {import('next').NextConfig} */
 const config = {
   output: "standalone",

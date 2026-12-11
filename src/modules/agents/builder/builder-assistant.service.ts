@@ -10,15 +10,19 @@ import { z } from 'zod';
 import { AuditService } from '@modules/audit/audit.service';
 import { LlmService } from '@modules/llm/llm.service';
 import { userRef } from '@utils/ids/external-id';
+import {
+  assertMutableAgent,
+  assertNotReservedAgentId,
+} from '../platform/guards';
 import { BuilderService } from './builder.service';
 import { shortToolName } from './sections';
 
 const POLICY = z.enum(['never', 'once', 'always', 'auto', 'steered']);
 
 /**
- * Инструменты помощника — правки формы конструктора. Исполняет их экран (форма, проверка и автосохранение — те же,
- * что при ручной правке), поэтому здесь только описания и схемы, без `execute`: модель делает шаг, экран применяет
- * правки и присылает результат следующим запросом.
+ * Assistant tools — builder form edits. They are executed by the UI (the same form, validation, and autosave
+ * as manual editing), so only descriptions and schemas are defined here without `execute`: the model takes a step,
+ * the UI applies the edits, and sends the result in the next request.
  */
 export const ASSISTANT_TOOLS = {
   set_basics: tool({
@@ -90,9 +94,9 @@ export const ASSISTANT_TOOLS = {
 };
 
 const Body = z.object({
-  /** Разговор в формате сообщений AI SDK; экран хранит его у себя и присылает целиком. */
+  /** Conversation in AI SDK message format; the UI stores it locally and sends it in full. */
   messages: z.array(z.any()).min(1).max(80),
-  /** Текущее состояние формы и замечания проверки — как их видит экран. */
+  /** Current form state and validation issues as seen by the UI. */
   form: z.record(z.string(), z.unknown()),
   issues: z
     .array(
@@ -103,7 +107,7 @@ const Body = z.object({
   lang: z.string().max(5).default('ru'),
 });
 
-/** Сохранённый разговор: сообщения для модели и лента, как её видит экран. */
+/** Saved conversation: messages for the model and the feed as seen by the UI. */
 const History = z.object({
   messages: z.array(z.any()).max(400),
   lines: z
@@ -130,7 +134,7 @@ const LANGUAGE_NAME: Record<string, string> = {
   ur: 'Urdu',
 };
 
-/** Помощник конструктора агентов: модель из настроек LLM («модель встроенного помощника cortex»). */
+/** Agent builder assistant: model from LLM settings ("built-in cortex assistant model"). */
 @Injectable()
 export class BuilderAssistantService {
   constructor(
@@ -140,7 +144,7 @@ export class BuilderAssistantService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Разговор администратора с помощником по агенту; пустой, если его ещё не было. */
+  /** Admin conversation with the assistant about an agent; empty if none exists yet. */
   async history(agentId: string, userId: number) {
     await this.ensureAgent(agentId);
     const [row] = (await this.ds.query(
@@ -150,9 +154,9 @@ export class BuilderAssistantService {
     return row ?? { messages: [], lines: [], updatedAt: null };
   }
 
-  /** Сохраняет разговор целиком (экран присылает его после каждого шага); пустой — удаляет. */
+  /** Saves the entire conversation (sent by the UI after each step); deletes it if empty. */
   async saveHistory(agentId: string, raw: unknown, userId: number) {
-    await this.ensureAgent(agentId);
+    await this.ensureMutableAgent(agentId);
     const h = History.safeParse(raw);
     if (!h.success)
       throw new UnprocessableEntityException({
@@ -184,17 +188,31 @@ export class BuilderAssistantService {
   }
 
   private async ensureAgent(agentId: string) {
-    const [a] = (await this.ds.query(`SELECT 1 FROM agent WHERE id = $1`, [
-      agentId,
-    ])) as unknown[];
+    const [a] = (await this.ds.query(
+      `SELECT id, kind, origin FROM agent WHERE id = $1`,
+      [agentId],
+    )) as {
+      id: string;
+      kind: 'custom' | 'system';
+      origin: 'tenant' | 'platform';
+    }[];
     if (!a)
       throw new NotFoundException({
         code: 'agent_not_found',
         message: `agent ${agentId} not found`,
       });
+    return a;
+  }
+
+  private async ensureMutableAgent(agentId: string) {
+    assertNotReservedAgentId(agentId);
+    const a = await this.ensureAgent(agentId);
+    assertMutableAgent(a);
+    return a;
   }
 
   async step(agentId: string, raw: unknown, userId: number) {
+    await this.ensureMutableAgent(agentId);
     const b = Body.safeParse(raw);
     if (!b.success)
       throw new UnprocessableEntityException({
@@ -237,7 +255,7 @@ export class BuilderAssistantService {
           e instanceof Error ? e.message.slice(0, 300) : 'model call failed',
       });
     }
-    // В журнал — факт, модель и объём; тексты разговора и черновика не пишутся.
+    // Log only the event, model, and size; conversation and draft texts are not logged.
     await this.audit.record(this.ds.manager, {
       actor: userRef(userId),
       action: 'agent.builder_assist',

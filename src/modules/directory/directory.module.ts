@@ -7,7 +7,7 @@ import { DirectoryController } from './directory.controller';
 import { DirectorySettingsModule } from './directory-settings.module';
 import { DirectorySyncService } from './directory-sync.service';
 
-/** Интеграция с Active Directory (change active-directory-sync). */
+/** Active Directory integration (change active-directory-sync). */
 @Module({
   imports: [
     ScheduleModule.forRoot(),

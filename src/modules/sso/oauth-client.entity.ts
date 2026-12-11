@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, PrimaryColumn } from 'typeorm';
 
-/** Динамически зарегистрированный публичный OAuth-клиент (RFC 7591): MCP-клиенты вроде Claude Code. */
+/** Dynamically registered public OAuth client (RFC 7591): MCP clients like Claude Code. */
 @Entity({ name: 'oauth_client' })
 export class OAuthClientEntity {
   @PrimaryColumn({ type: 'varchar', length: 64 })
@@ -22,7 +22,7 @@ export class OAuthClientEntity {
   revokedAt: Date | null;
 }
 
-/** Согласие пользователя на доступ клиента: запоминается, экран не показывается повторно. */
+/** User consent for client access: persisted so the consent screen is not shown again. */
 @Entity({ name: 'oauth_consent' })
 export class OAuthConsentEntity {
   @PrimaryColumn({ type: 'varchar', length: 64 })

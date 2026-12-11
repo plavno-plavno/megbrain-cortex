@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { CurrentAccount, Internal } from './internal.decorator';
 import { TechnicalAccount } from './technical-account.entity';
 
-/** Проверка учётки внутреннего API: кто я и какие у меня права. */
+/** Internal API service account check: who I am and what permissions I have. */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1', version: VERSION_NEUTRAL })
 export class InternalPingController {

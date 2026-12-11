@@ -165,4 +165,71 @@ describe('группа 4: реестр встроенных инструмент
       ).toEqual([{ ref: `${a}@1`, riskClass: 'read' }]);
     });
   });
+
+  describe('generic-page-agent: платформенные инструменты и очередь sandbox', () => {
+    it('принимает queue=sandbox и systemOnly, сохраняет флаги при повторной регистрации', async () => {
+      const n = name();
+      const created = await register([
+        { name: n, version: 1, queue: 'sandbox', systemOnly: true },
+      ]);
+      expect(created.status).toBe(200);
+      expect(created.body).toEqual({ registered: 1, unchanged: 0 });
+      expect((await rows(n))[0]).toMatchObject({
+        queue: 'sandbox',
+        systemOnly: true,
+        managedByPlatform: false,
+      });
+
+      const reReg = await register([
+        {
+          name: 'page.build',
+          version: 1,
+          queue: 'sandbox',
+          description: 'updated by worker',
+          systemOnly: true,
+        },
+      ]);
+      expect(reReg.status).toBe(200);
+      expect(reReg.body).toEqual({ registered: 0, unchanged: 1 });
+      const pb = (await rows('page.build'))[0];
+      expect(pb).toMatchObject({
+        queue: 'sandbox',
+        riskClass: 'read',
+        systemOnly: true,
+        managedByPlatform: true,
+      });
+
+      const conflict = await register([
+        { name: 'page.build', version: 1, queue: 'system' },
+      ]);
+      expect(conflict.status).toBe(409);
+      expect(conflict.body.code).toBe('tool_conflict');
+    });
+
+    it('отклоняет смену класса риска платформенного инструмента с 403 platform_tool_immutable', async () => {
+      const token = await admin();
+      const r = await request(t.url)
+        .put('/api/v1/tools/page.create/1/risk-class')
+        .auth(token, bearer)
+        .send({ riskClass: 'write' });
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe('platform_tool_immutable');
+      expect((await rows('page.create'))[0].riskClass).toBe('read');
+    });
+
+    it('отклоняет добавление платформенного инструмента в tenant_policy.deniedTools с 422 platform_tool_protected', async () => {
+      const token = await admin();
+      const r = await request(t.url)
+        .put('/api/v1/policy')
+        .auth(token, bearer)
+        .send({
+          deniedTools: ['page.create@1'],
+          maxSteps: null,
+          maxTokens: null,
+          maxRunSeconds: null,
+        });
+      expect(r.status).toBe(422);
+      expect(r.body.code).toBe('platform_tool_protected');
+    });
+  });
 });

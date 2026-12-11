@@ -8,7 +8,7 @@ import { DirectoryConnection } from './directory-client';
 import { parseDn } from './ldap';
 
 const KEY = 'directory.ad';
-/** Пароль учётной записи чтения — только в vault (directory-sync, «Подключение к каталогу»). */
+/** Read-only bind account password — stored only in vault (directory-sync, "Directory connection"). */
 export const DIRECTORY_SECRET_PATH = 'megabrain/directory/ad';
 export const DEFAULT_USER_FILTER =
   '(&(objectCategory=person)(objectClass=user))';
@@ -23,7 +23,7 @@ const dn = z
     'distinguished name',
   );
 
-/** Хранимые настройки подключения (без пароля). */
+/** Stored connection settings (without password). */
 export const DirectorySettings = z.object({
   enabled: z.boolean().default(false),
   url: z
@@ -67,7 +67,7 @@ export const DirectorySettings = z.object({
 });
 export type DirectorySettings = z.infer<typeof DirectorySettings>;
 
-/** Изменение настроек: любые поля, пароль — только на запись. */
+/** Update settings: any fields; password is write-only. */
 const Update = DirectorySettings.omit({ hasPassword: true })
   .partial()
   .extend({
@@ -77,7 +77,7 @@ const Update = DirectorySettings.omit({ hasPassword: true })
   })
   .strict();
 
-/** `ldap://` без StartTLS разрешён только на стенде разработки (`CORTEX_DIRECTORY_ALLOW_PLAIN=true`). */
+/** `ldap://` without StartTLS is only allowed in development environments (`CORTEX_DIRECTORY_ALLOW_PLAIN=true`). */
 const plainAllowed = () => process.env.CORTEX_DIRECTORY_ALLOW_PLAIN === 'true';
 
 const invalid = (code: string, message: string) =>
@@ -100,7 +100,7 @@ export class DirectorySettingsService {
     return parsed.success ? parsed.data : DirectorySettings.parse({});
   }
 
-  /** Сохранение настроек; пароль уходит в vault, в журнале — только список изменённых полей. */
+  /** Save settings; password goes to vault, and only the list of changed fields is recorded in the audit log. */
   async update(input: unknown, actor: string): Promise<DirectorySettings> {
     const r = Update.safeParse(input);
     if (!r.success)
@@ -110,7 +110,7 @@ export class DirectorySettingsService {
           .map((i) => `${i.path.join('.')}: ${i.message}`)
           .join('; '),
       );
-    // В zod 4 `.partial()` подставляет значения по умолчанию: в изменение идут только переданные поля.
+    // In zod 4 `.partial()` injects defaults: only explicitly passed fields are included in the update.
     const given = new Set(Object.keys(input as object));
     const { password, ...parsed } = r.data;
     const patch = Object.fromEntries(
@@ -172,8 +172,8 @@ export class DirectorySettingsService {
   }
 
   /**
-   * Подключение для проверки или синхронизации: настройки и пароль из vault. `override` — несохранённые
-   * поля формы для «Проверить подключение» (без пароля).
+   * Connection for testing or syncing: settings and password from vault. `override` contains unsaved
+   * form fields for "Test connection" (without password).
    */
   async connection(settings?: DirectorySettings): Promise<DirectoryConnection> {
     const s = settings ?? (await this.get());

@@ -8,7 +8,7 @@ import { b64url } from './oidc-client';
 import { McpSettingsService } from './mcp-settings.service';
 import { OAuthClientEntity, OAuthConsentEntity } from './oauth-client.entity';
 
-/** Ошибка регистрации клиента по RFC 7591: `error` и `error_description`. */
+/** Client registration error per RFC 7591: `error` and `error_description`. */
 export class RegistrationError extends HttpException {
   constructor(error: string, description: string, status = 400) {
     super({ error, error_description: description }, status);
@@ -28,7 +28,7 @@ const Metadata = z.object({
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
-/** Петлевой адрес `http://127.0.0.1|localhost|[::1]:<порт>/…` (RFC 8252, 7.3). */
+/** Loopback address `http://127.0.0.1|localhost|[::1]:<port>/…` (RFC 8252, 7.3). */
 export function isLoopback(uri: string): boolean {
   try {
     const u = new URL(uri);
@@ -38,7 +38,7 @@ export function isLoopback(uri: string): boolean {
   }
 }
 
-/** Совпадение адреса возврата: точное, а для петлевых — без сравнения порта (RFC 8252). */
+/** Redirect URI match: exact, or ignoring port for loopback addresses (RFC 8252). */
 export function redirectMatches(registered: string, actual: string): boolean {
   if (registered === actual) return true;
   if (!isLoopback(registered) || !isLoopback(actual)) return false;
@@ -52,8 +52,8 @@ export function redirectMatches(registered: string, actual: string): boolean {
 }
 
 /**
- * Динамически зарегистрированные публичные клиенты (RFC 7591; cortex-mcp-server, задачи 2.2–2.4) и их
- * согласия. Клиенты из конфигурации (клиент megabrain, консоль) здесь не хранятся.
+ * Dynamically registered public clients (RFC 7591; cortex-mcp-server, tasks 2.2–2.4) and their
+ * consents. Configured clients (megabrain client, console) are not stored here.
  */
 @Injectable()
 export class DynamicClientsService {
@@ -138,7 +138,7 @@ export class DynamicClientsService {
     };
   }
 
-  /** Неиспользованные клиенты старше 30 дней удаляются вместе с согласиями. */
+  /** Unused clients older than 30 days are deleted along with their consents. */
   private async cleanup() {
     const before = new Date(Date.now() - UNUSED_DAYS * 86_400_000);
     await this.clients.delete({
@@ -147,7 +147,7 @@ export class DynamicClientsService {
     });
   }
 
-  /** Действующий (не отозванный) клиент. */
+  /** Active (non-revoked) client. */
   async find(id: string | undefined): Promise<OAuthClientEntity | null> {
     if (!id || !id.startsWith('mcp-')) return null;
     const c = await this.clients.findOneBy({ id });
@@ -170,7 +170,7 @@ export class DynamicClientsService {
       .upsert({ clientId, userId }, ['clientId', 'userId']);
   }
 
-  /** Все клиенты для экрана консоли — с отозванными, новые сверху. */
+  /** All clients for the console screen — including revoked ones, newest first. */
   list() {
     return this.clients.find({ order: { createdAt: 'DESC' } });
   }

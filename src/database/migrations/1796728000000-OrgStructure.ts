@@ -1,11 +1,11 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Оргструктура и каталог (active-directory-sync, задача 1.1):
- * - дерево департаментов: родитель, источник, внешний id, архив; имя уникально внутри родителя;
- * - `ancestors` — путь от корня до самого департамента включительно, его ведёт триггер. По нему представление
- *   итоговых ролей — простой join, а фильтр по пользователю применяется до разворота дерева (design, решение 1);
- * - роли департамента, поля каталога у пользователя, отчёты синхронизации.
+ * Org structure and directory (active-directory-sync, task 1.1):
+ * - department tree: parent, source, external id, archived flag; name is unique within parent;
+ * - `ancestors` — path from root to the department inclusive, maintained by a trigger. This makes the effective roles
+ *   view a simple join, with the user filter applied before expanding the tree (design, decision 1);
+ * - department roles, directory fields on user, sync reports.
  */
 export class OrgStructure1796728000000 implements MigrationInterface {
   name = 'OrgStructure1796728000000';
@@ -34,7 +34,7 @@ export class OrgStructure1796728000000 implements MigrationInterface {
       `CREATE INDEX "IDX_departments_ancestors" ON "departments" USING GIN ("ancestors")`,
     );
 
-    // Путь считается до вставки и при смене родителя; цикл — ошибка базы (приложение проверяет раньше и отвечает 409).
+    // Path is computed before insert and on parent change; a cycle raises a DB error (the app checks earlier and returns 409).
     await q.query(`CREATE FUNCTION departments_set_ancestors() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE parent_path integer[];
       BEGIN
@@ -103,7 +103,7 @@ export class OrgStructure1796728000000 implements MigrationInterface {
       `CREATE INDEX "IDX_directory_sync_run_started" ON "directory_sync_run" ("startedAt" DESC)`,
     );
 
-    // Итоговые роли: прямые и от департамента пользователя и всех его предков (org-structure, «Итоговые роли»).
+    // Effective roles: direct roles plus roles from the user's department and all its ancestors (org-structure, "Effective roles").
     await q.query(`CREATE VIEW "effective_user_role" AS
       SELECT ur."userId", ur."roleId", 'direct'::varchar AS "source", NULL::integer AS "departmentId"
         FROM "user_role" ur
@@ -135,7 +135,7 @@ export class OrgStructure1796728000000 implements MigrationInterface {
     await q.query(`DROP INDEX "IDX_departments_parent"`);
     await q.query(`DROP INDEX "UQ_departments_external"`);
     await q.query(`DROP INDEX "UQ_departments_parent_name"`);
-    // Дерево сворачивается в плоский список; при совпадении имён в разных ветках к имени добавляется номер.
+    // Tree is flattened into a list; if names collide across branches, a numeric suffix is appended.
     await q.query(`UPDATE "departments" d SET "name" = d."name" || ' #' || d."id"
       WHERE EXISTS (SELECT 1 FROM "departments" o WHERE o."name" = d."name" AND o."id" < d."id")`);
     await q.query(`ALTER TABLE "departments" DROP COLUMN "ancestors", DROP COLUMN "archivedAt",

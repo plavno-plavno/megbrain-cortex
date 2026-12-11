@@ -6,12 +6,12 @@ import {
   PrimaryColumn,
 } from 'typeorm';
 
-/** Назначение ключа: сессионный токен и токен полномочий подписываются разными ключами (design, решение 3). */
+/** Key purpose: session tokens and capability tokens are signed with different keys (design, decision 3). */
 export type KeyPurpose = 'session' | 'capability';
 
 /**
- * Ключ подписи ES256. Закрытая часть хранится зашифрованной ключом установки (`CORTEX_KEY_ENCRYPTION_KEY`).
- * Ключ, выведенный из подписи (`retiredAt`), остаётся в JWKS, пока не истекут подписанные им токены.
+ * ES256 signing key. The private part is stored encrypted with the installation key (`CORTEX_KEY_ENCRYPTION_KEY`).
+ * A key retired from signing (`retiredAt`) remains in JWKS until all tokens signed by it expire.
  */
 @Entity({ name: 'signing_key' })
 @Index(['purpose', 'retiredAt'])
@@ -22,11 +22,11 @@ export class SigningKey {
   @Column({ type: 'varchar', length: 16 })
   purpose: KeyPurpose;
 
-  /** Открытый ключ в формате JWK (без `d`). */
+  /** Public key in JWK format (without `d`). */
   @Column({ type: 'jsonb' })
   publicJwk: Record<string, string>;
 
-  /** PKCS#8 PEM, зашифрованный AES-256-GCM: `iv.tag.ciphertext` в base64. */
+  /** PKCS#8 PEM encrypted with AES-256-GCM: `iv.tag.ciphertext` in base64. */
   @Column({ type: 'text' })
   privateKeyEnc: string;
 

@@ -16,9 +16,9 @@ import {
 export const OBSERVABILITY_CONSUMER_GROUP = 'cortex-observability';
 
 /**
- * Консьюмер шины `mb.agent.events` (группа `cortex-observability`).
- * Стартует неблокирующе при наличии `kafkaBrokers` и включённом autostart; в тестах
- * транзакционная ингестия вызывается напрямую через `ingestEvents`.
+ * Bus consumer for `mb.agent.events` (group `cortex-observability`).
+ * Starts non-blockingly when `kafkaBrokers` is set and autostart is enabled; in tests,
+ * transactional ingestion is invoked directly via `ingestEvents`.
  */
 @Injectable()
 export class ObservabilityConsumer implements OnModuleInit, OnModuleDestroy {

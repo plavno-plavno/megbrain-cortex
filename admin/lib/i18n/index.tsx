@@ -6,8 +6,8 @@ import { setApiLocale } from "@/lib/api";
 import { loadMessages } from "./messages";
 
 /**
- * Переводы консоли. Ключ — русская строка из кода (исходный язык консоли): код остаётся читаемым,
- * а строка без перевода показывается по-русски. Подстановки — `{имя}`.
+ * Console translations. The key is the Russian string from code (console source language): code remains readable,
+ * and an untranslated string falls back to Russian. Placeholders use `{name}`.
  */
 export type Vars = Record<string, string | number>;
 export type T = (text: string, vars?: Vars) => string;
@@ -22,7 +22,7 @@ interface I18n {
   lang: string;
   t: T;
   setLanguage: (lang: string) => void;
-  /** Формат даты и чисел для языка. */
+  /** Date and number format for the locale. */
   locale: string;
 }
 
@@ -31,7 +31,7 @@ const LOCALE: Record<string, string> = { ru: "ru-RU", en: "en-GB", de: "de-DE", 
 const Ctx = createContext<I18n>({ lang: "ru", t: (s, v) => fill(s, v), setLanguage: () => {}, locale: "ru-RU" });
 
 export function I18nProvider({ lang, onChange, children }: { lang: string; onChange: (lang: string) => void; children: ReactNode }) {
-  // Словарь языка грузится отдельным файлом; пока он не пришёл, показывается прежний.
+  // Language dictionary is loaded as a separate file; the previous one is shown until it arrives.
   const [dict, setDict] = useState<{ lang: string; messages: Record<string, string> }>({ lang: "ru", messages: {} });
   useEffect(() => {
     let live = true;

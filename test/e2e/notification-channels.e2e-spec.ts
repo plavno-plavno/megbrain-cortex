@@ -43,7 +43,7 @@ describe('notification-setup-wizard: подключение почты и под
       },
       port,
     );
-    // Установка без настроек провайдеров и хранилища.
+    // Setup without provider or storage configuration.
     bare = await startApp({
       CORTEX_VAULT_ADDR: undefined,
       CORTEX_GOOGLE_CLIENT_ID: undefined,
@@ -69,7 +69,7 @@ describe('notification-setup-wizard: подключение почты и под
       token: (await login(app, u.email, u.password)).token,
     };
   };
-  /** Проходит вход у провайдера: браузер следует редиректам до страницы cortex. */
+  /** Completes login at the provider: browser follows redirects to the cortex page. */
   const connect = async (token: string, provider = 'google') => {
     const start = await request(t.url)
       .post(`/api/v1/me/mailbox/${provider}/start`)
@@ -291,7 +291,7 @@ describe('notification-setup-wizard: подключение почты и под
         phone: '+48512345678',
         whatsappAvailable: true,
       });
-      // Код одноразовый.
+      // Code is single-use.
       expect(
         (await confirm(u.token, v.body.verificationId, d.code)).body.code,
       ).toBe('not_found');

@@ -1,4 +1,4 @@
-/** Словари: русская строка → перевод. Русский — исходный язык, словаря у него нет. Грузится только выбранный язык. */
+/** Dictionaries: Russian string → translation. Russian is the source language and has no dictionary. Only the selected language is loaded. */
 const LOADERS: Record<string, () => Promise<{ default: Record<string, string> }>> = {
   en: () => import("./en.json"),
   de: () => import("./de.json"),

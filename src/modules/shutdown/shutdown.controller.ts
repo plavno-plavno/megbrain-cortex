@@ -19,7 +19,7 @@ const reasonOf = (b: { reason?: unknown } | undefined): string | null =>
     : null;
 type Req = { user: User };
 
-/** Экстренное отключение (emergency-shutdown; задачи 9.2–9.3a). Включает тот же, у кого право отключать. */
+/** Emergency shutdown (emergency-shutdown; tasks 9.2–9.3a). Re-enabled by whoever has permission to disable. */
 @ApiBearerAuth()
 @ApiTags('Emergency shutdown')
 @Controller({ version: '1' })

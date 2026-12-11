@@ -1,6 +1,6 @@
 /**
- * Разделы конструктора для ошибок проверки (design agent-builder, решение 5), упоминания инструментов
- * в инструкциях и предложение идентификатора агента из названия.
+ * Builder sections for validation errors (design agent-builder, decision 5), tool mentions
+ * in instructions, and suggesting an agent ID from its name.
  */
 export type BuilderSection =
   | 'basics'
@@ -33,7 +33,7 @@ export function sectionOf(path: string): BuilderSection {
   }
 }
 
-/** `/имя` в начале строки или после пробела, скобки, кавычки (концепт конструктора 5.3). */
+/** `/name` at line start or after whitespace, parenthesis, or quote (builder concept 5.3). */
 const MENTION = /(?<=^|[\s(«"])\/([a-z0-9][a-z0-9._-]*[a-z0-9])/g;
 
 export function mentions(text: string): string[] {
@@ -42,7 +42,7 @@ export function mentions(text: string): string[] {
   return [...out];
 }
 
-/** Короткое имя инструмента для упоминаний: `payments.apply` из `mcp:invoices/payments.apply`, `doc.parse` из `doc.parse@2`. */
+/** Short tool name for mentions: `payments.apply` from `mcp:invoices/payments.apply`, `doc.parse` from `doc.parse@2`. */
 export const shortToolName = (key: string) =>
   key.startsWith('mcp:')
     ? key.slice(key.indexOf('/') + 1)
@@ -86,8 +86,8 @@ const TRANSLIT: Record<string, string> = {
 };
 
 /**
- * Идентификатор агента из названия: транслитерация, латиница в нижнем регистре, слова через «-»,
- * не длиннее 60 символов, формат `AgentSpec.id`. Пустое название — `agent`.
+ * Agent ID from name: transliterated lowercase Latin, words separated by "-",
+ * max 60 characters, `AgentSpec.id` format. Empty name defaults to `agent`.
  */
 export function suggestAgentId(title: string): string {
   const latin = [...title.toLowerCase()].map((c) => TRANSLIT[c] ?? c).join('');

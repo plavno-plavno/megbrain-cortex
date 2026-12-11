@@ -197,7 +197,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
           CapabilityTokenClaims & { space_id?: string; space_role?: string }
         >('capability', token);
 
-    // 1. Обычный личный запуск без spaceId (регрессия): fs.* и оба MCP-подключения сохраняются.
+    // 1. Regular personal run without spaceId (regression): fs.* and both MCP connections are preserved.
     const personalRes = await postRun('/runs', {
       runId: slug('run-pers'),
       userId: `user:${editor.user.id}`,
@@ -219,7 +219,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
       ].sort(),
     );
 
-    // 2. Space-запуск от editor: сохраняет spaceId/threadId, вырезает fs.* и неприкреплённый/неразрешённый MCP.
+    // 2. Space run by editor: preserves spaceId/threadId, strips fs.* and unattached/disallowed MCP.
     const editorRunId = slug('run-ed');
     const editorRes = await postRun('/runs', {
       runId: editorRunId,
@@ -234,8 +234,9 @@ describe('run-authorization-spaces: авторизация Space-запуско�
     expect(editorClaims.space_id).toBe(`shared:${spaceId}`);
     expect(editorClaims.space_role).toBe('editor');
     expect((editorClaims.tools ?? []).map((x) => x.key)).toEqual(
-      [`${webTool}@1`, `mcp:${erpConn}/orders.read`].sort(),
+      [`${webTool}@1`, `mcp:${erpConn}/orders.read`, 'page.create@1'].sort(),
     );
+    expect(editorClaims.can_run_agents).toEqual(['page-builder']);
 
     const savedGrant = await ds()
       .getRepository(RunGrant)
@@ -243,7 +244,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
     expect(savedGrant.spaceId).toBe(spaceId);
     expect(savedGrant.threadId).toBe('thr_auth_01');
 
-    // 3. Space-запуск от owner: space_role = owner.
+    // 3. Space run by owner: space_role = owner.
     const ownerRes = await postRun('/runs', {
       runId: slug('run-own'),
       userId: `user:${owner.user.id}`,
@@ -258,7 +259,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
     expect(ownerClaims.space_id).toBe(`shared:${spaceId}`);
     expect(ownerClaims.space_role).toBe('owner');
 
-    // 4. viewer и посторонний получают 403.
+    // 4. viewer and outsider get 403.
     await postRun('/runs', {
       runId: slug('run-vw'),
       userId: `user:${viewer.user.id}`,
@@ -274,7 +275,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
       spaceId,
     }).expect(403);
 
-    // 5. Агент не в SpaceAgent -> 403.
+    // 5. Agent not in SpaceAgent -> 403.
     const otherAgent = slug('ag-other');
     await agents.upload(
       {
@@ -309,7 +310,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
       spaceId,
     }).expect(403);
 
-    // 6. Расширение allowedTools на SpaceConnection обновляет права при renew.
+    // 6. Expanding allowedTools on SpaceConnection updates permissions on renew.
     await request(t.url)
       .put(`/api/v1/spaces/${spaceId}/connections/${erpConn}`)
       .auth(ownerJwt, { type: 'bearer' })
@@ -325,10 +326,12 @@ describe('run-authorization-spaces: авторизация Space-запуско�
         `${webTool}@1`,
         `mcp:${erpConn}/orders.delete`,
         `mcp:${erpConn}/orders.read`,
+        'page.create@1',
       ].sort(),
     );
+    expect(renewed1Claims.can_run_agents).toEqual(['page-builder']);
 
-    // 7. Понижение editor -> viewer или удаление агента / архивирование ломает renew.
+    // 7. Demoting editor -> viewer, removing the agent, or archiving breaks renew.
     await request(t.url)
       .patch(`/api/v1/spaces/${spaceId}/members/${editor.user.id}`)
       .auth(ownerJwt, { type: 'bearer' })
@@ -364,7 +367,7 @@ describe('run-authorization-spaces: авторизация Space-запуско�
       token: renewed1Token,
     }).expect(409);
 
-    // 8. Новый запуск в архивном Space -> 409 conflict.
+    // 8. New run in an archived Space -> 409 conflict.
     await postRun('/runs', {
       runId: slug('run-arch'),
       userId: `user:${owner.user.id}`,

@@ -10,15 +10,15 @@ import {
 import type { GrantedTool } from '@megabrain/contracts/cortex';
 
 /**
- * Политика клиента этапа 1 (design, решение 9): запрещённые инструменты и потолки лимитов. Одна строка на
- * установку (`id = 1`).
+ * Stage 1 tenant policy (design, decision 9): denied tools and limit ceilings. Single row per
+ * installation (`id = 1`).
  */
 @Entity({ name: 'tenant_policy' })
 export class TenantPolicy {
   @PrimaryColumn({ type: 'int', default: 1 })
   id: number;
 
-  /** Ключи как в правах запуска: `web.fetch@1`, `mcp:erp/po.create`; `mcp:erp/*` — все инструменты подключения. */
+  /** Keys match run permissions: `web.fetch@1`, `mcp:erp/po.create`; `mcp:erp/*` covers all tools of a connection. */
   @Column({ type: 'text', array: true, default: () => "'{}'" })
   deniedTools: string[];
 
@@ -35,7 +35,7 @@ export class TenantPolicy {
   updatedAt: Date;
 }
 
-/** Запуск, которому выдавались полномочия (run-authorization). */
+/** Run that was issued capabilities (run-authorization). */
 @Entity({ name: 'run_grant' })
 export class RunGrant {
   @PrimaryColumn({ type: 'varchar', length: 200 })
@@ -47,7 +47,7 @@ export class RunGrant {
   @Column({ type: 'varchar', length: 100 })
   agentId: string;
 
-  /** Версия последнего выданного токена. */
+  /** Version of the last issued token. */
   @Column({ type: 'int' })
   version: number;
 
@@ -60,6 +60,14 @@ export class RunGrant {
   @Column({ name: 'thread_id', type: 'varchar', length: 200, nullable: true })
   threadId: string | null;
 
+  /** Whether this run serves a client dialogue (auto-attaches `page.create@1` when `page-builder` is active). */
+  @Column({ name: 'client_facing', type: 'boolean', default: false })
+  clientFacing: boolean;
+
+  /** Validated read-only Space paths granted to a delegated `page-builder` run (preserved across `renew`). */
+  @Column({ name: 'delegated_data_sources', type: 'jsonb', nullable: true })
+  delegatedDataSources: string[] | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
@@ -67,7 +75,7 @@ export class RunGrant {
   updatedAt: Date;
 }
 
-/** Выданный набор прав: по хэшу из токена runtime получает именно его, а не пересчитанный. */
+/** Granted permission set: using the hash from the token, runtime fetches this exact snapshot rather than recomputing it. */
 @Entity({ name: 'run_permission_set' })
 @Index(['runId', 'hash'], { unique: true })
 export class RunPermissionSet {

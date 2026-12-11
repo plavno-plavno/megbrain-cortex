@@ -34,12 +34,12 @@ export class RolesKeysAuthz1796672930960 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX "IDX_dba55ed826ef26b5b22bd39409" ON "user_role" ("roleId") `,
     );
-    // Перенос прежней единственной роли в связь многие-ко-многим (задача 2.3).
+    // Migrate the legacy single role to a many-to-many relation (task 2.3).
     await queryRunner.query(
       `INSERT INTO "user_role" ("userId", "roleId") SELECT "id", "roleId" FROM "user" WHERE "roleId" IS NOT NULL`,
     );
     await queryRunner.query(`ALTER TABLE "user" DROP COLUMN "roleId"`);
-    // Версия политики установки (задача 2.7).
+    // Installation policy version (task 2.7).
     await queryRunner.query(
       `INSERT INTO "policy_version" ("id", "value") VALUES (1, 1)`,
     );
@@ -65,7 +65,7 @@ export class RolesKeysAuthz1796672930960 implements MigrationInterface {
       `ALTER TABLE "authz_grant" DROP CONSTRAINT "FK_fa62867b082479660cd0aa5a383"`,
     );
     await queryRunner.query(`ALTER TABLE "user" ADD "roleId" integer`);
-    // Обратный перенос: остаётся одна роль — с наименьшим номером.
+    // Down migration: keep a single role — the one with the lowest ID.
     await queryRunner.query(
       `UPDATE "user" u SET "roleId" = (SELECT min(ur."roleId") FROM "user_role" ur WHERE ur."userId" = u."id")`,
     );

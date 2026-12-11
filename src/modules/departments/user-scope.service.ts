@@ -9,9 +9,9 @@ export type UserAccessScope =
   | { kind: 'departments'; departmentIds: number[] };
 
 /**
- * Область видимости для руководителя подразделения (`unit-head`, концепт observability 6.2):
- * при отсутствии глобальных прав (`admin:runs:read`, `admin:audit:read`) ограничивает выборку
- * поддеревом `Department.ancestors` департамента вызывающего.
+ * Visibility scope for a unit head (`unit-head`, observability concept 6.2):
+ * without global permissions (`admin:runs:read`, `admin:audit:read`), restricts queries
+ * to the `Department.ancestors` subtree of the caller's department.
  */
 @Injectable()
 export class UserScopeService {

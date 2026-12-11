@@ -6,7 +6,7 @@ import en from "./en.json";
 
 describe("переводы консоли", () => {
   it("в каждом словаре есть все строки кода, подстановки совпадают", () => {
-    // Сборщик ключей падает с ненулевым кодом, если чего-то не хватает.
+    // Key collector exits with a non-zero code if anything is missing.
     expect(() => execFileSync("node", [path.join(__dirname, "../../scripts/i18n-keys.mjs"), "--check"], { stdio: "pipe" })).not.toThrow();
   });
 

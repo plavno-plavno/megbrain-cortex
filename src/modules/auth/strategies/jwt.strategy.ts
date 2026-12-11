@@ -8,7 +8,7 @@ import { JwtPayloadType } from './types/jwt-payload.type';
 import { RequestWithSession } from './types/request-with-session.type';
 import { sessionTokenOptions, userFromSessionToken } from './session-token';
 
-/** Сессионный токен без требования второго фактора (выход, включение 2FA). */
+/** Session token without requiring second factor (sign-out, enabling 2FA). */
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(

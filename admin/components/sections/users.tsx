@@ -173,7 +173,7 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
     const ids = on ? [...u.roles.map((r) => r.id), roleId] : u.roles.map((r) => r.id).filter((x) => x !== roleId);
     setMsg(null);
     try {
-      // Карточка показывает набор ролей из ответа сервера, а не ожидаемый.
+      // Card displays the role set from the server response, not the expected one.
       setData(await api<UserCard>(`/admin/users/${id}/roles`, { method: "PUT", body: { roleIds: ids } }));
     } catch (e) {
       setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Роли не изменены") });
@@ -187,7 +187,7 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
       setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось выполнить действие") });
     }
   };
-  // Роли от департаментов: снимаются только в департаменте, здесь — без переключателя.
+  // Department-inherited roles: can only be removed in the department, shown here without a toggle.
   const fromDept = (roleId: number) => u.effectiveRoles.find((r) => r.id === roleId)?.sources.filter((x) => x.source === "department") ?? [];
   const fromAd = !!u.directorySource;
   const p = u.provisioning;

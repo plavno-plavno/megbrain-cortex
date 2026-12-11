@@ -29,7 +29,7 @@ import {
   ToolboxDoc,
 } from './toolbox-store';
 
-/** Параметры источника, которые меняются из консоли (пароль — отдельно, в vault). */
+/** Source parameters editable from the console (password is separate, in vault). */
 const EDITABLE = [
   'host',
   'port',
@@ -57,20 +57,20 @@ const DatabaseEdit = z
   .object({ sources: z.array(SourceEdit).min(1).max(10) })
   .strict();
 
-/** Тип SQL-инструмента по типу источника — для пробного набора при проверке новых параметров. */
+/** SQL tool kind by source type — for the probe set when verifying new parameters. */
 const SQL_TOOL: Record<string, string> = Object.fromEntries(
   Object.values(TOOLBOX_ENGINES).map((e) => [e!.source, e!.sql]),
 );
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Путь секрета базы в vault: пароль хранится здесь, в cortex — нигде. */
+/** Database secret path in vault: the password is stored here, and nowhere in cortex. */
 export const databaseSecretPath = (id: string) => `megabrain/databases/${id}`;
 
 /**
- * Мастер подключения базы: пароль — в vault, конфигурация источника и инструментов — файлом в папку
- * MCP Toolbox (горячая перезагрузка), затем проверка, что toolbox поднял набор, и запись подключения
- * с классами риска. Если toolbox не смог подключиться к базе — всё откатывается.
+ * Database connection wizard: stores password in vault, writes source and tool configuration as a file
+ * to the MCP Toolbox directory (hot reload), verifies that toolbox loaded the toolset, and saves the
+ * connection with risk classes. Rolls everything back if toolbox fails to connect to the database.
  */
 @Injectable()
 export class DatabaseWizardService {
@@ -99,7 +99,7 @@ export class DatabaseWizardService {
     return join(this.toolbox().configDir, `cortex-${id}.yaml`);
   }
 
-  /** Убирает файл toolbox и секрет базы, созданные мастером (при удалении подключения). */
+  /** Removes the toolbox file and database secret created by the wizard (when deleting a connection). */
   async cleanup(id: string) {
     const t = this.config.getOrThrow('cortex', { infer: true }).toolbox;
     if (t)
@@ -151,7 +151,7 @@ export class DatabaseWizardService {
       await this.vault.put(databaseSecretPath(input.id), {
         password: input.password,
       });
-    // Toolbox читает папку под своим пользователем (nonroot), поэтому файл доступен на чтение.
+    // Toolbox reads the directory under its own user (nonroot), so the file must be readable.
     await fs.mkdir(t.configDir, { recursive: true });
     await fs.writeFile(`${file}.tmp`, yaml, { mode: 0o644 });
     await fs.rename(`${file}.tmp`, file);
@@ -231,7 +231,7 @@ export class DatabaseWizardService {
     };
   }
 
-  /** Параметры подключения базы из папки toolbox; значения паролей не отдаются. */
+  /** Database connection parameters from the toolbox directory; password values are omitted. */
   async describe(id: string) {
     const t = this.toolbox();
     const loc = locateToolset(await readToolboxDir(t.configDir), id);
@@ -269,8 +269,8 @@ export class DatabaseWizardService {
   }
 
   /**
-   * Новые параметры подключения: сначала пробный набор с этими параметрами (toolbox подключается к базе),
-   * при успехе — правка источников в файле toolbox, пароль — в vault. При ошибке файл не меняется.
+   * Updated connection parameters: runs a trial toolset with these parameters first (toolbox connects
+   * to the database); on success, updates sources in the toolbox file and password in vault. On error, the file stays unchanged.
    */
   async update(id: string, raw: unknown, actor: string) {
     const parsed = DatabaseEdit.safeParse(raw);
@@ -333,7 +333,7 @@ export class DatabaseWizardService {
     }
     if (!next.size) return { id, changed };
 
-    // Проверка: пробный набор с новыми параметрами каждого изменённого источника.
+    // Verification: trial toolset with the updated parameters for each modified source.
     for (const [name, doc] of next) {
       const sql = SQL_TOOL[String(doc.type)];
       if (!sql) continue;

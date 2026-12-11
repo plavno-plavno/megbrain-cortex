@@ -45,7 +45,7 @@ export class CreateRoleDto {
   })
   permission?: PermissionEntity[];
 
-  /** Политика устройства (device-registry): открывать папки. */
+  /** Device policy (device-registry): allow opening folders. */
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
@@ -56,7 +56,7 @@ export class CreateRoleDto {
   @IsBoolean()
   allowWrite?: boolean;
 
-  /** Расширения файлов для отправки (`pdf`, `docx`; `*` — любые). */
+  /** Allowed file extensions for upload (`pdf`, `docx`; `*` for any). */
   @ApiPropertyOptional({ type: [String], example: ['pdf', 'docx'] })
   @IsOptional()
   @IsArray()

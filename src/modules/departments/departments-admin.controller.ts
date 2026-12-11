@@ -18,7 +18,7 @@ import { Permission } from '@utils/decorators/permission.decorator';
 import { User } from '@usersModule/entities/user.entity';
 import { DepartmentsAdminService } from './departments-admin.service';
 
-/** Дерево департаментов и роли департамента для консоли и MCP (org-structure; задачи 1.3, 1.4). */
+/** Department tree and department roles for the console and MCP (org-structure; tasks 1.3, 1.4). */
 @ApiBearerAuth()
 @ApiTags('Departments')
 @Controller({ path: 'admin/departments', version: '1' })
@@ -90,7 +90,7 @@ export class DepartmentsAdminController {
     await this.departments.remove(id, req.user.id);
   }
 
-  /** Роли департамента: действуют для всех его сотрудников и сотрудников вложенных департаментов. */
+  /** Department roles: apply to all members of the department and its nested departments. */
   @Put(':id/roles')
   @Permission({
     name: 'admin:roles:write',

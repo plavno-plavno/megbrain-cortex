@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Доступ через MCP (cortex-mcp-server, задача 1.1): динамически зарегистрированные OAuth-клиенты,
- * их согласия и пометка сессий, выданных MCP-клиентам.
+ * MCP access (cortex-mcp-server, task 1.1): dynamically registered OAuth clients,
+ * their consents, and markers for sessions issued to MCP clients.
  */
 export class McpAccess1796726000000 implements MigrationInterface {
   name = 'McpAccess1796726000000';

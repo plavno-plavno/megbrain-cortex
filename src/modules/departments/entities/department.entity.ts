@@ -21,7 +21,7 @@ export class Department extends EntityHelper {
   @PrimaryGeneratedColumn()
   id: number;
 
-  /** Имя уникально среди неархивированных департаментов одного родителя (org-structure, «Дерево департаментов»). */
+  /** Name is unique among non-archived departments under the same parent (org-structure, "Department tree"). */
   @Column({ type: String, nullable: false })
   name: string;
 
@@ -31,19 +31,19 @@ export class Department extends EntityHelper {
   @RelationId((d: Department) => d.parent)
   parentId: number | null;
 
-  /** `manual` — ведёт администратор; `directory` — создан синхронизацией, имя и место меняет только она. */
+  /** `manual` — managed by administrator; `directory` — created by sync, which alone updates its name and parent. */
   @Column({ type: 'varchar', length: 16, default: 'manual' })
   source: DepartmentSource;
 
-  /** Идентификатор в каталоге: `objectGUID` подразделения или `attr:{значение}`. */
+  /** Directory identifier: organizational unit `objectGUID` or `attr:{value}`. */
   @Column({ type: 'varchar', length: 200, nullable: true })
   externalId: string | null;
 
-  /** Департамент из каталога, пропавший из него: скрыт из выбора, роли сохраняются. */
+  /** Directory department missing from the directory: hidden from selection, roles are preserved. */
   @Column({ type: 'timestamptz', nullable: true })
   archivedAt: Date | null;
 
-  /** Путь от корня до департамента включительно; ведёт триггер базы (миграция OrgStructure). */
+  /** Path from root through the department inclusive; maintained by a database trigger (OrgStructure migration). */
   @Column({
     type: 'int',
     array: true,

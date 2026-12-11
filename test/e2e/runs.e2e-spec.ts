@@ -44,7 +44,7 @@ const SECRET_REF = 'megabrain/connections/runs#token';
 
 describe('группа 7: права запуска и токен полномочий', () => {
   let t: TestApp;
-  let small: TestApp; // порог хэша 10 байт, срок токена 120 с
+  let small: TestApp; // hash threshold 10 bytes, token TTL 120 s
   let mcp: TestMcpServer;
   let vault: TestVault;
   let rt: string;
@@ -84,7 +84,7 @@ describe('группа 7: права запуска и токен полномо
     await svc.publish(id, 1, authorId);
     return { id, spec, svc };
   };
-  /** Пользователь с правами на агента, инструмент реестра и указанные инструменты подключения. */
+  /** User with permissions for the agent, registry tool, and specified connection tools. */
   const runner = async (
     agentId: string,
     connTools = ['stock.get', 'po.create'],
@@ -163,7 +163,7 @@ describe('группа 7: права запуска и токен полномо
         `connection:use:${conn}:stock.get`,
         `connection:use:${conn}:po.create`,
       ]);
-    // Автору — лимит токенов выше, чем у сотрудника: спека может просить больше, чем роль запускающего.
+    // Author gets a higher token limit than an employee: the spec may request more than the launcher's role allows.
     await ds()
       .getRepository(RoleEntity)
       .update({ id: grants.id }, { maxTokens: 20_000_000 });
@@ -458,7 +458,7 @@ describe('группа 7: права запуска и токен полномо
       expect(full.hash).toBe(c.tools_hash);
       expect(toolsHash(full.tools)).toBe(c.tools_hash);
       expect(full.tools.every((x) => x.risk && x.approval)).toBe(true);
-      // Права пересчитаны: старый хэш отдаёт старый набор, неизвестный — «устарел».
+      // Permissions recalculated: old hash returns the old set, unknown hash returns "stale".
       await t.app
         .get(AuthzService)
         .setRolePermissions(u.role.id, [
@@ -553,7 +553,7 @@ describe('группа 7: права запуска и токен полномо
       expect(c.limits.maxSteps).toBe(70);
 
       const both = [{ ref: `mcp:${conn}`, allow: ['stock.get', 'po.create'] }];
-      await a.svc.upload({ spec: a.spec({ tools: both }) }, authorId, 'test'); // v3 требует po.create
+      await a.svc.upload({ spec: a.spec({ tools: both }) }, authorId, 'test'); // v3 requires po.create
       await a.svc.publish(a.id, 3, authorId);
       const denied = await post(t, `/runs/${runId}/upgrade`, {
         token: up.body.token,
@@ -566,7 +566,7 @@ describe('группа 7: права запуска и токен полномо
       });
       expect((await claims(renew.body.token)).agent.version).toBe(2);
 
-      await a.svc.upload({ spec: a.spec({ tools: both }) }, authorId, 'test'); // v4 не опубликована
+      await a.svc.upload({ spec: a.spec({ tools: both }) }, authorId, 'test'); // v4 is not published
       const unpub = await post(t, `/runs/${runId}/upgrade`, {
         token: up.body.token,
         version: 4,
@@ -600,7 +600,7 @@ describe('группа 7: права запуска и токен полномо
         await authorize({ runId, userId: u.ref, agentId: a.id, version: 2 })
       ).body;
 
-      // Действующая — 2: прежняя 1 не действующая, та же 2 — отказ.
+      // Active is 2: previous 1 is inactive, same 2 is rejected.
       const old = await post(t, `/runs/${runId}/upgrade`, {
         token,
         version: 1,
@@ -612,7 +612,7 @@ describe('группа 7: права запуска и токен полномо
       });
       expect([same.status, same.body.code]).toEqual([400, 'invalid_request']);
 
-      // Откат: включена версия 1 — запуск на 2 получает полномочия версии 1 по её спеке.
+      // Rollback: version 1 is enabled — run on 2 receives version 1's permissions per its spec.
       await a.svc.publish(a.id, 1, authorId);
       const back = await post(t, `/runs/${runId}/upgrade`, {
         token,

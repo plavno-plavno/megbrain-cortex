@@ -48,7 +48,7 @@ function parseDateFilter(
 export class AuditService {
   constructor(@InjectDataSource() private readonly ds: DataSource) {}
 
-  /** Записать действие в той же транзакции, что и само изменение. */
+  /** Record the action in the same transaction as the change itself. */
   async record(m: EntityManager, e: AuditEntry): Promise<void> {
     await m.insert(AuditRecord, {
       actor: e.actor,
@@ -56,7 +56,7 @@ export class AuditService {
       subjectType: e.subjectType,
       subjectId: e.subjectId,
       reason: e.reason ?? null,
-      // Действие через MCP помечается каналом и именем клиента.
+      // Actions via MCP are tagged with the channel and client name.
       details: {
         ...(e.details ?? {}),
         ...(auditChannel.getStore() ?? {}),

@@ -29,8 +29,8 @@ import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
 import { startFakeAd } from '../utils/fake-ad';
 
 /**
- * Группа 11: консоль администратора в браузере. Cortex — в процессе теста, консоль — `next start`,
- * вход — настоящий OAuth (PKCE) через форму входа cortex.
+ * Group 11: admin console in the browser. Cortex runs in the test process, console via `next start`,
+ * login uses real OAuth (PKCE) through the cortex login form.
  */
 const ADMIN = join(__dirname, '../../admin');
 const SECRET = 'top-secret-value-' + Math.random().toString(36).slice(2);
@@ -56,7 +56,7 @@ async function waitFor(url: string, ms = 60_000) {
       const r = await fetch(url, { redirect: 'manual' });
       if (r.status < 500) return;
     } catch {
-      /* ещё не поднялся */
+      /* not up yet */
     }
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -78,7 +78,7 @@ describe('группа 11: консоль администратора', () => {
   const userWith = async (...names: string[]) =>
     createUser(t, { roles: await Promise.all(names.map(role)) });
 
-  /** Новый браузерный контекст, вход через форму cortex. */
+  /** New browser context, login via the cortex form. */
   async function signIn(email: string, password: string): Promise<Page> {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
@@ -210,7 +210,7 @@ describe('группа 11: консоль администратора', () => {
         `UPDATE session SET "deletedAt" = now() WHERE "userId" = $1`,
         [u.user.id],
       );
-      // Любой следующий запрос (здесь — переход в раздел) получает 401 и возвращает на вход.
+      // Any subsequent request (navigating to a section here) gets 401 and redirects to login.
       await page
         .getByTestId('nav-roles')
         .click({ timeout: 5000 })
@@ -243,7 +243,7 @@ describe('группа 11: консоль администратора', () => {
       const { page } = await officer();
       await openUser(page, victim.email);
       await page.getByTestId('user-disable').click();
-      // 11.10: подтверждение называет пользователя и последствия.
+      // 11.10: confirmation names the user and the consequences.
       await expect(
         page.getByTestId('confirm-object').textContent(),
       ).resolves.toContain(victim.email);
@@ -318,7 +318,7 @@ describe('группа 11: консоль администратора', () => {
         'Рабочий ноутбук',
       );
       const { u, page } = await admin();
-      // Отдельного раздела нет: устройства — в карточке пользователя.
+      // No separate section: devices are shown in the user details card.
       await page.getByTestId('nav-users').click();
       await page.getByTestId('users-search').fill(owner.email);
       await page
@@ -347,7 +347,7 @@ describe('группа 11: консоль администратора', () => {
         action: 'device.revoke',
       });
 
-      // Восстановление: устройство ждёт нового входа.
+      // Recovery: device awaits a new login.
       await row.getByTestId('device-restore').click();
       await row
         .getByTestId('device-status')
@@ -489,10 +489,16 @@ describe('группа 11: консоль администратора', () => {
     it('удаление роли из списка и карточки; занятая роль и superuser не удаляются', async () => {
       const rList = await ds()
         .getRepository(RoleEntity)
-        .save({ name: slug('del-r1'), description: 'Роль на удаление из списка' });
+        .save({
+          name: slug('del-r1'),
+          description: 'Роль на удаление из списка',
+        });
       const rCard = await ds()
         .getRepository(RoleEntity)
-        .save({ name: slug('del-r2'), description: 'Роль на удаление из карточки' });
+        .save({
+          name: slug('del-r2'),
+          description: 'Роль на удаление из карточки',
+        });
       const rBusy = await ds()
         .getRepository(RoleEntity)
         .save({ name: slug('busy-r'), description: 'Занятая роль' });
@@ -502,8 +508,10 @@ describe('группа 11: консоль администратора', () => {
       await page.getByTestId('nav-roles').click();
       await page.getByTestId('roles-list').waitFor();
 
-      // superuser не имеет кнопки удаления в интерфейсе и защищён на API.
-      const suRow = page.getByTestId('role-row').filter({ hasText: 'superuser' });
+      // superuser has no delete button in the UI and is protected at the API level.
+      const suRow = page
+        .getByTestId('role-row')
+        .filter({ hasText: 'superuser' });
       await suRow.waitFor();
       expect(await suRow.getByTestId('role-delete').count()).toBe(0);
       const suRole = await ds()
@@ -522,8 +530,10 @@ describe('группа 11: консоль администратора', () => {
       }, suRole.id);
       expect(suStatus).toBe(409);
 
-      // Занятую роль нельзя удалить: ошибка видна в диалоге, запись в БД остаётся.
-      const busyRow = page.getByTestId('role-row').filter({ hasText: rBusy.name });
+      // An assigned role cannot be deleted: error is shown in the dialog, DB record remains.
+      const busyRow = page
+        .getByTestId('role-row')
+        .filter({ hasText: rBusy.name });
       await busyRow.getByTestId('role-delete').click();
       await page.getByTestId('confirm-reason').fill('busy test');
       await page.getByTestId('confirm-ok').click();
@@ -536,8 +546,10 @@ describe('группа 11: консоль администратора', () => {
         await ds().getRepository(RoleEntity).findOneBy({ id: rBusy.id }),
       ).not.toBeNull();
 
-      // Удаление из списка с причиной и записью в аудит.
-      const rowList = page.getByTestId('role-row').filter({ hasText: rList.name });
+      // Deletion from the list with a reason and audit log entry.
+      const rowList = page
+        .getByTestId('role-row')
+        .filter({ hasText: rList.name });
       await rowList.getByTestId('role-delete').click();
       await page.getByTestId('confirm-reason').fill('cleanup role list');
       await page.getByTestId('confirm-ok').click();
@@ -558,8 +570,10 @@ describe('группа 11: консоль администратора', () => {
         reason: 'cleanup role list',
       });
 
-      // Удаление из карточки роли.
-      const rowCard = page.getByTestId('role-row').filter({ hasText: rCard.name });
+      // Deletion from the role details card.
+      const rowCard = page
+        .getByTestId('role-row')
+        .filter({ hasText: rCard.name });
       await rowCard.click();
       await page.getByTestId('role-card').waitFor();
       await page.getByTestId('role-card-delete').click();
@@ -585,7 +599,7 @@ describe('группа 11: консоль администратора', () => {
       await page.getByTestId('nav-agents').click();
       await page.getByTestId('agents-search').fill(id);
       await page.getByTestId('agent-row').filter({ hasText: id }).click();
-      // Карточка агента — по адресу: прямая ссылка и обновление страницы открывают её же.
+      // Agent details page is URL-addressable: direct link and page reload open the same view.
       expect(page.url()).toMatch(new RegExp(`/agents/${id}$`));
       await page.reload();
       await page.getByTestId('agent-card').waitFor();
@@ -672,7 +686,7 @@ describe('группа 11: консоль администратора', () => {
       const { page } = await admin();
       await page.getByTestId('nav-agents').click();
 
-      // Используемый другим опубликованным агентом не удаляется (409 agent_in_use).
+      // An agent used by another published agent cannot be deleted (409 agent_in_use).
       await page.getByTestId('agents-search').fill(idSub);
       const subRow = page.getByTestId('agent-row').filter({ hasText: idSub });
       await subRow.waitFor();
@@ -688,11 +702,9 @@ describe('группа 11: консоль администратора', () => {
         .getByRole('button', { name: 'Отмена' })
         .click();
 
-      // Удаление из списка с причиной, каскадом версий и записью в аудит.
+      // Deletion from the list with a reason, cascading versions, and audit log entry.
       await page.getByTestId('agents-search').fill(idList);
-      const listRow = page
-        .getByTestId('agent-row')
-        .filter({ hasText: idList });
+      const listRow = page.getByTestId('agent-row').filter({ hasText: idList });
       await listRow.waitFor();
       await listRow.getByTestId('agent-delete').click();
       await page.getByTestId('confirm-reason').fill('remove unused agent');
@@ -705,10 +717,9 @@ describe('группа 11: консоль администратора', () => {
         await ds().query(`SELECT id FROM agent WHERE id = $1`, [idList]),
       ).toEqual([]);
       expect(
-        await ds().query(
-          `SELECT id FROM agent_version WHERE "agentId" = $1`,
-          [idList],
-        ),
+        await ds().query(`SELECT id FROM agent_version WHERE "agentId" = $1`, [
+          idList,
+        ]),
       ).toEqual([]);
       const auditRows: { action: string; reason: string | null }[] =
         await ds().query(
@@ -720,11 +731,9 @@ describe('группа 11: консоль администратора', () => {
         reason: 'remove unused agent',
       });
 
-      // Удаление из карточки агента.
+      // Deletion from the agent details card.
       await page.getByTestId('agents-search').fill(idCard);
-      const cardRow = page
-        .getByTestId('agent-row')
-        .filter({ hasText: idCard });
+      const cardRow = page.getByTestId('agent-row').filter({ hasText: idCard });
       await cardRow.click();
       await page.getByTestId('agent-card').waitFor();
       await page.getByTestId('agent-card-delete').click();
@@ -1039,7 +1048,7 @@ describe('группа 11: консоль администратора', () => {
 
   describe('agent-builder: экран конструктора', () => {
     beforeAll(() => {
-      // Тексты версий — в памяти вместо S3.
+      // Version texts stored in memory instead of S3.
       (
         t.app.get(BuilderService) as unknown as { blobs: MemoryBlobStore }
       ).blobs = new MemoryBlobStore();
@@ -1065,7 +1074,7 @@ describe('группа 11: консоль администратора', () => {
       await expect(
         page.getByTestId('draft-state').textContent(),
       ).resolves.toContain('ещё не опубликован');
-      // Пустые инструкции — ошибка в разделе, публиковать нельзя.
+      // Empty instructions show a section error and block publishing.
       await page.getByTestId('bs-instructions').waitFor();
       await page
         .locator('[data-testid="bs-instructions"][data-state="error"]')
@@ -1082,7 +1091,7 @@ describe('группа 11: консоль администратора', () => {
       await page
         .locator('[data-testid="bs-instructions"][data-state="ok"]')
         .waitFor();
-      // По умолчанию справа — помощник; проверка — на своей вкладке.
+      // Assistant is on the right by default; verification is on its own tab.
       await page.getByTestId('bt-check').click();
       await page.getByTestId('check-ok').waitFor();
       await publishNow(page, 'первая версия');
@@ -1155,7 +1164,7 @@ describe('группа 11: консоль администратора', () => {
       await b.getByTestId('f-description').fill('правка B');
       await b.getByTestId('save-conflict').waitFor();
       await b.getByTestId('save-reload').click();
-      // Экран перезагружается с черновиком из cortex: в поле — правка первой вкладки.
+      // Screen reloads with the draft from cortex: the field holds the edit from the first tab.
       await b.waitForFunction(
         () =>
           (
@@ -1196,7 +1205,7 @@ describe('группа 11: консоль администратора', () => {
         ['stock.get', 'order.create'].map((x) => `connection:use:${conn}:${x}`),
       );
     });
-    /** Администратор консоли с правом на инструменты подключения конструктора. */
+    /** Console administrator with permission for builder connector tools. */
     const author = async () => {
       const u = await createUser(t, {
         roles: [await role('client-admin'), grants],
@@ -1224,7 +1233,7 @@ describe('группа 11: консоль администратора', () => {
       const { page } = await author();
       const id = await createAgent(page, 'Остатки склада');
 
-      // Инструменты: группа подключения, класс риска у строки, политика появляется после выбора.
+      // Tools: connector group, risk class per row, policy appears after selection.
       await page.getByTestId('bs-tools').click();
       const group = page.getByTestId('tool-group').filter({ hasText: 'Склад' });
       await group.waitFor();
@@ -1234,7 +1243,7 @@ describe('группа 11: консоль администратора', () => {
       await group.getByTestId('tool-policy').waitFor();
       await saved(page);
 
-      // Лимиты: значение выше допустимого — ошибка у поля и в разделе.
+      // Limits: value above the allowed maximum shows an error on the field and section.
       await page.getByTestId('bs-limits').click();
       await page.getByTestId('f-max-steps').fill('20000');
       await expect(
@@ -1246,7 +1255,7 @@ describe('группа 11: консоль администратора', () => {
       await section(page, 'limits', 'ok');
       expect(await page.getByTestId('f-max-steps-error').count()).toBe(0);
 
-      // Инструкции: «/» открывает список инструментов, выбор вставляет упоминание с подсветкой.
+      // Instructions: '/' opens the tool list; selecting an item inserts a highlighted mention.
       await page.getByTestId('bs-instructions').click();
       await page
         .locator('[data-testid="section-instructions"] .cm-content')
@@ -1304,7 +1313,7 @@ describe('группа 11: консоль администратора', () => {
       await page.getByTestId('bs-tools').click();
       const agents = page.getByTestId('tool-group-agents');
       await agents.waitFor();
-      // Себя в списке нет, опубликованный агент отчёта — есть.
+      // Current agent is omitted from the list; the published report agent is present.
       expect(await agents.getByTestId(`agent-${main}`).count()).toBe(0);
       await agents.getByTestId(`agent-${report}`).click();
       await page.getByTestId('cap-watch-toggle').click();
@@ -1336,7 +1345,7 @@ describe('группа 11: консоль администратора', () => {
         .click();
       await page.keyboard.type('Смотри остатки.');
       await saved(page);
-      // Только чтение — публикуется сразу.
+      // Read-only — publishes immediately.
       await page.getByTestId('publish-open').click();
       await page.getByTestId('publish-dialog').locator('textarea').fill('v1');
       await page.getByTestId('publish-ok').click();
@@ -1345,7 +1354,7 @@ describe('группа 11: консоль администратора', () => {
         .filter({ hasText: 'действует v1' })
         .waitFor();
 
-      // Инструмент записи — стало опаснее, публикация превращается в отправку на проверку.
+      // Write tool added — higher risk, so publishing becomes submitting for review.
       await page.getByTestId('bs-tools').click();
       await group.getByTestId('tool-order.create').click();
       await saved(page);
@@ -1363,7 +1372,7 @@ describe('группа 11: консоль администратора', () => {
       expect(await page.getByTestId('publish-open').isDisabled()).toBe(true);
       expect(await page.getByTestId('review-approve').count()).toBe(0);
 
-      // Проверяющий отклоняет с причиной.
+      // Reviewer rejects with a reason.
       const { page: rp } = await author();
       await rp.goto(`${adminUrl}/agents/${id}/edit`);
       await rp.getByTestId('review-badge').waitFor();
@@ -1377,7 +1386,7 @@ describe('группа 11: консоль администратора', () => {
       await rp.getByTestId('review-note').waitFor();
       expect(await rp.getByTestId('review-badge').count()).toBe(0);
 
-      // Автор видит причину; версия не создана.
+      // Author sees the reason; no version is created.
       await page.reload();
       await expect(
         page.getByTestId('review-note').textContent(),
@@ -1386,7 +1395,7 @@ describe('группа 11: консоль администратора', () => {
         page.getByTestId('draft-state').textContent(),
       ).resolves.toContain('действует v1');
 
-      // Повторная отправка — проверяющий одобряет и публикует v2.
+      // Resubmission — reviewer approves and publishes v2.
       await page.getByTestId('publish-open').click();
       await page
         .getByTestId('publish-dialog')
@@ -1412,7 +1421,7 @@ describe('группа 11: консоль администратора', () => {
     it('язык выбирает любой пользователь консоли; справа налево для урду; сохраняется; LLM — только с правом', async () => {
       const { page } = await officer();
       await page.getByTestId('nav-settings').click();
-      // Офицеру безопасности настройки LLM не видны, язык — виден.
+      // Security officer cannot see LLM settings, only language settings.
       expect(await page.getByTestId('nav-settings-llm').count()).toBe(0);
       await page.getByTestId('nav-settings-language').click();
       await page.getByTestId('language-list').waitFor();
@@ -1428,7 +1437,7 @@ describe('группа 11: консоль администратора', () => {
           document.documentElement.dir,
         ]);
       expect(await html()).toEqual(['ur', 'rtl']);
-      // Интерфейс переведён сразу, без перезагрузки.
+      // UI is translated immediately without reloading.
       await page.getByTestId('logout').filter({ hasText: 'لاگ آؤٹ' }).waitFor();
       await page.reload();
       await page.getByTestId('language-list').waitFor();
@@ -1439,7 +1448,7 @@ describe('группа 11: консоль администратора', () => {
         .filter({ hasText: 'English' })
         .waitFor();
       expect(await html()).toEqual(['en', 'ltr']);
-      // Подписи меню — бегущие буквы; текст целиком — в aria-label.
+      // Menu labels use marquee text; full text is in aria-label.
       await page
         .getByTestId('nav-settings')
         .locator('[aria-label="System settings"]')
@@ -1448,7 +1457,7 @@ describe('группа 11: консоль администратора', () => {
         .getByTestId('logout')
         .locator('[aria-label="Sign out"]')
         .waitFor();
-      // Кириллицы на странице нет, кроме названия русского языка на нём самом.
+      // No Cyrillic on the page, except the Russian language name in Russian itself.
       expect(
         (await page.locator('main').innerText()).replace('Русский', ''),
       ).not.toMatch(/[А-Яа-яЁё]/);
@@ -1457,7 +1466,7 @@ describe('группа 11: консоль администратора', () => {
 
   describe('agent-builder: помощник конструктора', () => {
     it('модель помощника вызывает правку формы: описание меняется слева, черновик сохраняется, разговор не теряется при смене вкладки и перезагрузке', async () => {
-      // Поддельный OpenAI-совместимый сервер: первый шаг — вызов set_basics, второй — ответ текстом.
+      // Mock OpenAI-compatible server: step 1 calls set_basics, step 2 replies with text.
       const seen: {
         tools?: { function: { name: string } }[];
         messages: { role: string }[];
@@ -1555,13 +1564,13 @@ describe('группа 11: консоль администратора', () => {
         await expect(
           page.getByTestId('f-description').inputValue(),
         ).resolves.toBe('Сверяет платежи банка со счетами');
-        // Модель видела инструменты правки и состояние формы; второй шаг — с результатом инструмента.
+        // Model saw edit tools and form state; step 2 includes the tool result.
         expect(seen).toHaveLength(2);
         expect(seen[0].tools?.map((x) => x.function.name)).toContain(
           'set_tools',
         );
         expect(seen[1].messages.map((m) => m.role)).toContain('tool');
-        // Разговор остаётся после переключения вкладок.
+        // Conversation persists after switching tabs.
         await page.getByTestId('bt-diff').click();
         await page.getByTestId('bt-assist').click();
         expect(await page.getByTestId('assistant-user').count()).toBe(1);
@@ -1570,7 +1579,7 @@ describe('группа 11: консоль администратора', () => {
           [id],
         );
         expect(d.meta.description).toBe('Сверяет платежи банка со счетами');
-        // История сохраняется на сервере: после перезагрузки страницы разговор на месте.
+        // History is saved on the server: conversation remains intact after page reload.
         await page.reload();
         await page
           .getByTestId('assistant-reply')
@@ -1583,7 +1592,7 @@ describe('группа 11: консоль администратора', () => {
           [id],
         );
         expect(Number(h.n)).toBeGreaterThanOrEqual(4);
-        // «Новый разговор» очищает историю.
+        // "New conversation" clears the history.
         await page.getByTestId('assistant-reset').click();
         await page.getByTestId('assistant-user').waitFor({ state: 'detached' });
         for (let i = 0; i < 50; i++) {
@@ -1651,7 +1660,7 @@ describe('группа 11: консоль администратора', () => {
             .filter({ hasText: u.email })
             .count(),
         ).toBe(2);
-        // Завершение одной сессии.
+        // Terminate a single session.
         await page
           .getByTestId('mcp-session')
           .filter({ hasText: 'активность' })
@@ -1666,7 +1675,7 @@ describe('группа 11: консоль администратора', () => {
           ),
         ).toHaveLength(0);
         await expect(client.textContent()).resolves.toContain('сессий: 1');
-        // Отзыв клиента закрывает остальные сессии.
+        // Revoking the client closes the remaining sessions.
         await client.getByTestId('mcp-client-revoke').click();
         await page.getByTestId('confirm-ok').click();
         await page.getByTestId('mcp-revoked').waitFor();
@@ -1681,7 +1690,7 @@ describe('группа 11: консоль администратора', () => {
             [clientId],
           ),
         ).toHaveLength(0);
-        // Выключение и включение сервера.
+        // Stop and start the server.
         const toggle = page.getByTestId('mcp-enabled');
         const before = await toggle.isChecked();
         await page.locator('label:has([data-testid="mcp-enabled"])').click();
@@ -1740,7 +1749,7 @@ describe('группа 11: консоль администратора', () => {
           const body = await r.text().catch(() => '');
           if (body.includes(KEY)) seenKey.push(r.url());
         });
-        // Группа меню: подпункт виден только после раскрытия.
+        // Menu group: submenu item is visible only after expanding.
         await page.getByTestId('nav-settings').click();
         await page.getByTestId('nav-settings-llm').click();
         await page.getByTestId('llm-settings').waitFor();
@@ -1769,7 +1778,7 @@ describe('группа 11: консоль администратора', () => {
         expect(vault.data.get(`megabrain/llm/${cid}`)).toEqual({
           apiKey: KEY,
         });
-        // Правка: поле ключа пустое, ключ сохранён.
+        // Edit: key field is empty, existing key is preserved.
         await row.click();
         await expect(page.getByTestId('llm-key').inputValue()).resolves.toBe(
           '',
@@ -1853,7 +1862,7 @@ describe('группа 11: консоль администратора', () => {
         ).resolves.toContain('создано: 3');
         await page.getByTestId('directory-run').first().waitFor();
 
-        // Два из трёх уволены — больше порога: запуск ждёт подтверждения.
+        // Two of three dismissed — exceeds threshold: run awaits confirmation.
         for (const cn of cns.slice(0, 2))
           ad.remove(
             [...ad.entries.values()].find((e) => e.attrs.cn === cn)!.dn,
@@ -1915,7 +1924,7 @@ describe('группа 11: консоль администратора', () => {
         [`Продажи и маркетинг ${n}`],
       );
       expect(manual).toBeDefined();
-      // Роль департаменту — переключатель, запись в department_role.
+      // Department role — toggle switch, persisted in department_role.
       await page
         .locator('[data-testid=department-role][data-role=agent-author] label')
         .click();
@@ -1982,7 +1991,7 @@ describe('группа 11: консоль администратора', () => {
         .getByTestId('user-row')
         .filter({ hasText: outside.email })
         .waitFor({ state: 'detached' });
-      // Без вложенных — сотрудник дочернего департамента пропадает.
+      // Without nested departments — child department employee disappears.
       await page.locator('label:has([data-testid=users-nested])').click();
       await page
         .getByTestId('users-list')
@@ -2029,7 +2038,7 @@ describe('группа 11: консоль администратора', () => {
       expect(await admPage.getByTestId('nav-agents').count()).toBe(1);
       expect(await admPage.getByTestId('nav-audit').count()).toBe(1);
 
-      // Устаревший адрес /activity переходит на первый доступный раздел.
+      // Legacy route /activity redirects to the first accessible section.
       await admPage.goto(`${adminUrl}/activity`);
       await admPage.getByTestId('users-list').waitFor();
       expect(await admPage.getByTestId('activity').count()).toBe(0);
@@ -2186,7 +2195,7 @@ describe('группа 11: консоль администратора', () => {
         },
       ]);
 
-      // Вкладка «Активность и расход» в карточке пользователя.
+      // "Activity and usage" tab in the user card.
       await openUser(offPage, target.email);
       await offPage.getByTestId('user-tab-activity').click();
       await offPage.getByTestId('user-activity-tab').waitFor();
@@ -2210,7 +2219,7 @@ describe('группа 11: консоль администратора', () => {
       ).resolves.toContain(`artifacts/${agId}/${doneRunId}/report.md`);
       await offPage.getByTestId('run-trace-back').click();
 
-      // Вкладка «Сессии и телеметрия» в карточке агента, фильтры, «Стоп» и «Журнал аудита».
+      // "Sessions and telemetry" tab in the agent card, filters, "Stop", and "Audit log".
       await offPage.getByTestId('nav-agents').click();
       await offPage.getByTestId('agents-search').fill(agId);
       await offPage.getByTestId('agent-row').filter({ hasText: agId }).click();
@@ -2226,7 +2235,7 @@ describe('группа 11: консоль администратора', () => {
         offPage.getByTestId('telemetry-total-tokens').textContent(),
       ).resolves.toContain('520');
 
-      // Быстрый фильтр по пользователю из разбивки «По пользователям».
+      // Quick user filter from the "By users" breakdown.
       await offPage
         .getByTestId('telemetry-user-row')
         .filter({ hasText: peer.email })
@@ -2243,7 +2252,7 @@ describe('группа 11: консоль администратора', () => {
         offPage.getByTestId('telemetry-runs-count').textContent(),
       ).resolves.toBe('1');
 
-      // Сброс фильтров и проверка фильтра по датам.
+      // Reset filters and verify date filtering.
       await offPage.getByTestId('telemetry-reset').click();
       await offPage
         .getByTestId('telemetry-run-row')
@@ -2261,7 +2270,7 @@ describe('группа 11: консоль администратора', () => {
         .waitFor();
       await offPage.getByTestId('telemetry-reset').click();
 
-      // Трасса запуска из вкладки агента и прямая ссылка /agents/{id}/telemetry/{runId}.
+      // Run trace from the agent tab and direct link /agents/{id}/telemetry/{runId}.
       await offPage
         .getByTestId('telemetry-run-row')
         .filter({ hasText: doneRunId })
@@ -2277,7 +2286,7 @@ describe('группа 11: консоль администратора', () => {
       await offPage.getByTestId('agent-telemetry-tab').waitFor();
       expect(offPage.url()).toContain(`/agents/${agId}/telemetry`);
 
-      // Остановка активного запуска из вкладки агента + запись в аудит.
+      // Stop an active run from the agent tab + write audit entry.
       const cancelSpy = jest
         .spyOn(t.app.get(TemporalService), 'cancelRunWorkflow')
         .mockResolvedValue({
@@ -2308,7 +2317,7 @@ describe('группа 11: консоль администратора', () => {
         .filter({ hasText: liveRunId })
         .waitFor();
 
-      // Автор агентов: телеметрия и фильтр по пользователю работают без admin:users:read; кнопка «Стоп» скрыта.
+      // Agent author: telemetry and user filter work without admin:users:read; "Stop" button is hidden.
       await authorPage.goto(`${adminUrl}/agents/${agId}/telemetry`);
       await authorPage.getByTestId('agent-telemetry-tab').waitFor();
       await authorPage.getByTestId('telemetry-user').fill(target.email);
@@ -2318,7 +2327,7 @@ describe('группа 11: консоль администратора', () => {
         .waitFor();
       expect(await authorPage.getByTestId('run-stop').count()).toBe(0);
 
-      // Живой «Журнал запусков» в конструкторе агента.
+      // Live "Run log" in the agent builder.
       await admPage.getByTestId('nav-agents').click();
       await admPage.getByTestId('agents-search').fill(agId);
       await admPage.getByTestId('agent-row').filter({ hasText: agId }).click();
@@ -2387,7 +2396,7 @@ describe('группа 11: консоль администратора', () => {
         .expect(201);
       const normalId = spNormal.body.id as string;
 
-      // Офицер безопасности видит «Пространства», но не имеет кнопок управления.
+      // Security officer can see "Spaces" without management buttons.
       await offPage.getByTestId('nav-spaces').click();
       await offPage.getByTestId('spaces').waitFor();
       await offPage
@@ -2416,7 +2425,7 @@ describe('группа 11: консоль администратора', () => {
       expect(await offPage.getByTestId('space-transfer-owner').count()).toBe(0);
       expect(await offPage.getByTestId('space-archive-btn').count()).toBe(0);
 
-      // Администратор с admin:spaces:manage переназначает владельца осиротевшего Space и архивирует Space.
+      // Admin with admin:spaces:manage reassigns the orphaned Space owner and archives the Space.
       await admPage.getByTestId('nav-spaces').click();
       await admPage.getByTestId('spaces').waitFor();
       await admPage
@@ -2461,10 +2470,83 @@ describe('группа 11: консоль администратора', () => {
         .filter({ hasText: 'в архиве' })
         .waitFor();
 
-      // Cleanup созданных Space, чтобы не засорять последующие проверки.
+      // Clean up created Spaces so subsequent checks are not polluted.
       await ds().query(`DELETE FROM "space" WHERE id = ANY($1)`, [
         [orphanId, normalId],
       ]);
+    });
+
+    it('generic-page-agent: бейджи системного агента и инструментов page.*, PlatformAgentView и заблокированный page.create@1 в конструкторе', async () => {
+      const { u: admUser, page: admPage } = await admin();
+
+      // 1. Agents list & card: page-builder has lock badge, no delete/publish, has stop & telemetry.
+      await admPage.getByTestId('nav-agents').click();
+      await admPage.getByTestId('agents').waitFor();
+      const pbRow = admPage
+        .getByTestId('agent-row')
+        .filter({ hasText: 'page-builder' });
+      await pbRow.waitFor();
+      await pbRow.getByTestId('agent-system-badge').waitFor();
+      expect(await pbRow.getByTestId('agent-delete').count()).toBe(0);
+
+      await pbRow.click();
+      await admPage.getByTestId('agent-card').waitFor();
+      await admPage.getByTestId('agent-system-badge').waitFor();
+      expect(await admPage.getByTestId('agent-card-delete').count()).toBe(0);
+      expect(await admPage.getByTestId('version-publish').count()).toBe(0);
+      await admPage.getByTestId('agent-stop').waitFor();
+      await admPage.getByTestId('agent-tab-telemetry').waitFor();
+
+      // 2. Open page-builder in builder -> PlatformAgentView (read-only, 7 skills, no adopt/publish/rollback).
+      await admPage.getByTestId('agent-edit').click();
+      await admPage.getByTestId('builder-platform').waitFor();
+      await admPage.getByTestId('platform-agent-badge').waitFor();
+      await admPage.getByTestId('platform-instructions').waitFor();
+      expect(await admPage.getByTestId('platform-skill').count()).toBe(7);
+      expect(await admPage.getByTestId('builder-adopt').count()).toBe(0);
+      expect(await admPage.getByTestId('publish-open').count()).toBe(0);
+      expect(await admPage.getByTestId('version-rollback').count()).toBe(0);
+
+      // 3. Tools section: page.create@1 has platform badge, page.build@1 has system-only badge, risk & roles locked.
+      await admPage.getByTestId('builder-back').click();
+      await admPage.getByTestId('nav-tools').click();
+      await admPage.getByTestId('tools').waitFor();
+      const createRow = admPage.locator(
+        '[data-testid="builtin-row"][data-tool="page.create@1"]',
+      );
+      await createRow.waitFor();
+      await createRow.getByTestId('tool-platform-badge').waitFor();
+      expect(await createRow.getByTestId('builtin-roles').count()).toBe(0);
+      expect(
+        await createRow
+          .locator('[data-testid="builtin-risk"] button')
+          .first()
+          .isDisabled(),
+      ).toBe(true);
+
+      const buildRow = admPage.locator(
+        '[data-testid="builtin-row"][data-tool="page.build@1"]',
+      );
+      await buildRow.waitFor();
+      await buildRow.getByTestId('tool-system-only-badge').waitFor();
+      expect(await buildRow.getByTestId('builtin-roles').count()).toBe(0);
+
+      // 4. Custom agent in builder: page.create@1 checked & locked, systemOnly tools absent.
+      const customId = await publishedAgent(admUser.user.id);
+      await admPage.goto(
+        `${adminUrl}/agents/${encodeURIComponent(customId)}/edit`,
+      );
+      await admPage.getByTestId('builder-adopt').click();
+      await admPage.getByTestId('section-basics').waitFor();
+      await admPage.getByTestId('bs-tools').click();
+      const toolsSection = admPage.getByTestId('section-tools');
+      await toolsSection.waitFor();
+      const pageCreateCb = toolsSection.getByTestId('tool-page.create');
+      await pageCreateCb.waitFor();
+      expect(await pageCreateCb.isDisabled()).toBe(true);
+      expect(
+        await toolsSection.getByTestId('tool-page.write_files').count(),
+      ).toBe(0);
     });
   });
 });

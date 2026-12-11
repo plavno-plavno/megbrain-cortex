@@ -27,7 +27,7 @@ import { McpWizardService } from './mcp-wizard.service';
 import { McpCatalogService } from './catalog/mcp-catalog.service';
 import { TOOLBOX_ENGINES } from './toolbox-engines';
 
-/** Вид записи для админ-API: ссылка на секрет есть, значения нет и быть не может — его нет в базе. */
+/** Entry view for the admin API: includes the secret reference, while the value is absent and cannot exist — it is not in the database. */
 const view = (c: Connection) => ({
   id: c.id,
   title: c.title,
@@ -45,7 +45,7 @@ const view = (c: Connection) => ({
   createdAt: c.createdAt,
 });
 
-/** Реестр подключений для администратора клиента (connection-registry; задачи 5.1–5.4). */
+/** Connection registry for the client administrator (connection-registry; tasks 5.1–5.4). */
 @ApiBearerAuth()
 @ApiTags('Connections')
 @Controller({ path: 'connections', version: '1' })
@@ -57,7 +57,7 @@ export class ConnectionsAdminController {
     private readonly catalog: McpCatalogService,
   ) {}
 
-  /** Каталог MCP-серверов (официальный реестр MCP): поиск. */
+  /** MCP server catalog (official MCP registry): search. */
   @Get('catalog')
   @Permission({
     name: 'admin:connections:read',
@@ -86,7 +86,7 @@ export class ConnectionsAdminController {
     };
   }
 
-  /** Иконка сервера каталога — через cortex: консоль не ходит на чужие сайты. */
+  /** Catalog server icon — proxied via cortex: the console does not access third-party sites. */
   @Get('catalog/:entry/icon')
   @Permission({
     name: 'admin:connections:read',
@@ -103,7 +103,7 @@ export class ConnectionsAdminController {
         .header('content-type', icon.type)
         .header('cache-control', 'private, max-age=86400')
         .header('x-content-type-options', 'nosniff')
-        // SVG открывается только картинкой: скрипты внутри не выполняются.
+        // SVG is rendered as an image only: embedded scripts are not executed.
         .header(
           'content-security-policy',
           "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -112,7 +112,7 @@ export class ConnectionsAdminController {
     );
   }
 
-  /** Загрузить каталог из реестра MCP заново (в фоне; ход — в `status`). */
+  /** Reload the catalog from the MCP registry (in background; progress is in `status`). */
   @Post('catalog/refresh')
   @HttpCode(202)
   @Permission({
@@ -125,7 +125,7 @@ export class ConnectionsAdminController {
     return this.catalog.status();
   }
 
-  /** Мастер MCP-подключения (из каталога или вручную): ключ — в vault, проверка инструментов. */
+  /** MCP connection wizard (from catalog or manual): key stored in vault, tools verified. */
   @Post('mcp')
   @HttpCode(201)
   @Permission({
@@ -137,7 +137,7 @@ export class ConnectionsAdminController {
     return this.mcpWizard.create(body, userRef(req.user.id));
   }
 
-  /** Движки, которые умеет мастер подключения базы, и их поля. */
+  /** Database engines supported by the connection wizard and their fields. */
   @Get('databases/engines')
   @Permission({
     name: 'admin:connections:create',
@@ -155,7 +155,7 @@ export class ConnectionsAdminController {
     };
   }
 
-  /** Мастер подключения базы через MCP Toolbox: пароль — в vault, ответ без него. */
+  /** Database connection wizard via MCP Toolbox: password stored in vault, omitted from response. */
   @Post('databases')
   @HttpCode(201)
   @Permission({
@@ -167,7 +167,7 @@ export class ConnectionsAdminController {
     return this.wizard.create(body, userRef(req.user.id));
   }
 
-  /** Параметры подключения базы из папки MCP Toolbox (без паролей). */
+  /** Database connection parameters from the MCP Toolbox directory (without passwords). */
   @Get(':id/database')
   @Permission({
     name: 'admin:connections:read',
@@ -178,7 +178,7 @@ export class ConnectionsAdminController {
     return this.wizard.describe(id);
   }
 
-  /** Новые параметры подключения базы: проверка в toolbox, затем правка файла; пароль — в vault. */
+  /** New database connection parameters: verify in toolbox, then update file; password stored in vault. */
   @Put(':id/database')
   @Permission({
     name: 'admin:connections:update',
@@ -202,7 +202,7 @@ export class ConnectionsAdminController {
   async create(@Body() body: unknown, @Request() req: { user: User }) {
     const r = CreateConnection.safeParse(body);
     if (!r.success)
-      // Текст ошибки без значений полей: в теле мог быть секрет.
+      // Error message without field values: the body might contain a secret.
       throw new BadRequestException({
         code: 'invalid_connection',
         message: r.error.issues
@@ -260,7 +260,7 @@ export class ConnectionsAdminController {
         ? body.reason.trim().slice(0, 500)
         : null;
     const r = await this.connections.remove(id, userRef(req.user.id), reason);
-    // Подключение из мастера: убрать его файл из toolbox и пароль из vault.
+    // Wizard-created connection: remove its file from toolbox and password from vault.
     await this.wizard.cleanup(id);
     return r;
   }
@@ -304,7 +304,7 @@ export class ConnectionsAdminController {
   }
 }
 
-/** Данные подключения для runtime (`ConnectionInfo`; задача 5.5). */
+/** Connection data for runtime (`ConnectionInfo`; task 5.5). */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/connections', version: VERSION_NEUTRAL })
 export class InternalConnectionsController {

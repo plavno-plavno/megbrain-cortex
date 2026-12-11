@@ -23,9 +23,9 @@ export interface DepartmentNode {
   parentId: number | null;
   source: 'manual' | 'directory';
   archived: boolean;
-  /** Сотрудники прямо в департаменте. */
+  /** Employees directly assigned to the department. */
   users: number;
-  /** Сотрудники вместе с вложенными департаментами. */
+  /** Employees including nested departments. */
   usersTotal: number;
   roles: { id: number; name: string }[];
 }
@@ -34,9 +34,9 @@ const conflict = (code: string, message: string) =>
   new ConflictException({ code, message });
 
 /**
- * Дерево департаментов и роли департамента (org-structure; задачи 1.3, 1.4). Ручные департаменты правит
- * администратор, департаменты каталога — только синхронизация. Изменения, которые меняют итоговые роли,
- * поднимают версию политики и сообщают runtime `user.roles_changed` по каждому затронутому пользователю.
+ * Department tree and department roles (org-structure; tasks 1.3, 1.4). Manual departments are edited by
+ * administrators; directory departments are updated only by sync. Changes affecting effective roles
+ * increment the policy version and notify runtime with `user.roles_changed` for each affected user.
  */
 @Injectable()
 export class DepartmentsAdminService {
@@ -83,7 +83,7 @@ export class DepartmentsAdminService {
     }));
   }
 
-  /** Карточка: путь от корня, роли, сотрудники (прямые и во вложенных, до 500). */
+  /** Detail card: path from root, roles, employees (direct and in nested departments, up to 500). */
   async card(id: number) {
     const d = await this.get(id);
     const path = await this.path(id);
@@ -117,7 +117,7 @@ export class DepartmentsAdminService {
     };
   }
 
-  /** Путь департамента: имена от корня до него самого. */
+  /** Department path: names from the root down to the department itself. */
   async path(
     id: number,
     m: EntityManager = this.ds.manager,
@@ -160,7 +160,7 @@ export class DepartmentsAdminService {
     });
   }
 
-  /** Переименование и перенос ручного департамента. */
+  /** Rename and move a manual department. */
   async update(
     id: number,
     input: { name?: unknown; parentId?: unknown },
@@ -230,7 +230,7 @@ export class DepartmentsAdminService {
         'the department has users or nested departments',
       );
     await this.ds.transaction(async (m) => {
-      // Удалённые (soft delete) пользователи не держат департамент.
+      // Soft-deleted users do not hold a department reference.
       await m.query(
         'UPDATE "user" SET "departmentId" = NULL WHERE "departmentId" = $1',
         [id],
@@ -246,7 +246,7 @@ export class DepartmentsAdminService {
     });
   }
 
-  /** Заменить роли департамента (org-structure, «Роли департамента»). */
+  /** Replace department roles (org-structure, "Department roles"). */
   async setRoles(
     id: number,
     roleIds: unknown,
@@ -308,7 +308,7 @@ export class DepartmentsAdminService {
     );
   }
 
-  /** Перенос пользователя в департамент (или из всех: null) с проверкой потери собственного доступа. */
+  /** Move user to a department (or unassign with null), checking against self-lockout. */
   async moveUser(
     userId: number,
     departmentId: unknown,
@@ -369,7 +369,7 @@ export class DepartmentsAdminService {
     return name;
   }
 
-  /** Родитель: null или существующий неархивированный департамент. */
+  /** Parent: null or an existing non-archived department. */
   private async parent(v: unknown): Promise<number | null> {
     if (v === null || v === undefined) return null;
     if (!Number.isInteger(v))
@@ -415,7 +415,7 @@ export class DepartmentsAdminService {
     return rows.map((r) => r.id);
   }
 
-  /** Итоговые роли пользователей до изменения — чтобы сообщить runtime только о тех, у кого они поменялись. */
+  /** Users' effective roles before the change — used to notify runtime only for users whose roles changed. */
   async snapshot(
     m: EntityManager,
     userIds: number[],
@@ -449,8 +449,8 @@ export class DepartmentsAdminService {
   }
 
   /**
-   * Администратор не может отнять у себя последнее право менять роли (org-structure, «Защита от потери
-   * доступа»): если право было до изменения, оно должно остаться после — по итоговым ролям, в той же транзакции.
+   * An administrator cannot revoke their own last permission to manage roles (org-structure, "Lockout
+   * protection"): if the permission existed before the change, it must remain in effective roles in the same transaction.
    */
   private async assertNoLockout(
     m: EntityManager,
@@ -464,7 +464,7 @@ export class DepartmentsAdminService {
     );
   }
 
-  /** Может ли пользователь менять роли — по итоговым ролям (оператор установки может всё). */
+  /** Whether the user can manage roles based on effective roles (installation operator can do everything). */
   private async canWriteRoles(
     m: EntityManager,
     userId: number,

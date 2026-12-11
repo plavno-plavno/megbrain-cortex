@@ -16,7 +16,7 @@ export interface OidcSettings {
   scopes: string;
 }
 
-/** Утверждения провайдера о пользователе после проверки ID-токена. */
+/** Provider user claims after ID token verification. */
 export interface IdentityClaims {
   sub: string;
   email?: string;
@@ -33,8 +33,8 @@ export const pkceChallenge = (verifier: string) =>
   b64url(createHash('sha256').update(verifier).digest());
 
 /**
- * Проверяющая сторона OIDC (authorization code + PKCE) перед провайдером клиента (задача 3.1).
- * ID-токен проверяется по JWKS провайдера: подпись (RS256/ES256), `iss`, `aud`, срок, `nonce`.
+ * OIDC relying party (authorization code + PKCE) facing the customer's provider (task 3.1).
+ * ID token is verified against the provider's JWKS: signature (RS256/ES256), `iss`, `aud`, expiry, `nonce`.
  */
 @Injectable()
 export class OidcClient {
@@ -102,7 +102,7 @@ export class OidcClient {
   ): Promise<IdentityClaims> {
     const kid = jwt.decode(idToken, { complete: true })?.header?.kid;
     let jwk = await this.findKey(d.jwks_uri, kid, false);
-    // Провайдер мог сменить ключ: один повторный запрос JWKS.
+    // Provider may have rotated keys: retry JWKS fetch once.
     if (!jwk) jwk = await this.findKey(d.jwks_uri, kid, true);
     if (!jwk) throw new OidcError('unknown provider key');
     let claims: IdentityClaims;

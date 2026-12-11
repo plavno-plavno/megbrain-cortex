@@ -36,7 +36,7 @@ describe('группа 2: клиент, роли, права, учётки, кл
       const c = claimsOf(token);
       expect(c.tenant).toBe('acme');
       expect(SessionTokenClaims.safeParse(c).success).toBe(true);
-      // 3.6: состав токена и срок по умолчанию 1 час.
+      // 3.6: token claims and default 1-hour TTL.
       expect(c).toMatchObject({
         aud: SESSION_TOKEN_AUDIENCE,
         sub: expect.stringMatching(/^user:\d+$/),
@@ -220,7 +220,7 @@ describe('группа 2: клиент, роли, права, учётки, кл
       const jwks = await fetchJwks();
       const kid = jwt.decode(token, { complete: true })!.header.kid;
       const jwk = jwks.keys.find((k) => k.kid === kid)!;
-      // Дальше — только локальные данные.
+      // From here on — local data only.
       const key = createPublicKey({ key: jwk as any, format: 'jwk' });
       const c = jwt.verify(token, key, {
         algorithms: ['ES256'],
@@ -250,7 +250,7 @@ describe('группа 2: клиент, роли, права, учётки, кл
     it('ключи двух видов токенов не взаимозаменяемы', async () => {
       const keys = t.app.get(KeysService);
       const now = Math.floor(Date.now() / 1000);
-      // Токен, подписанный ключом полномочий, но с aud сессионного токена — не принимается как сессионный.
+      // Token signed with the authority key but carrying session token aud is rejected as a session token.
       const forged = await keys.sign('capability', {
         aud: SESSION_TOKEN_AUDIENCE,
         sub: 'user:1',
@@ -263,7 +263,7 @@ describe('группа 2: клиент, роли, права, учётки, кл
         .get('/api/v1/auth/me')
         .set('Authorization', `Bearer ${forged}`);
       expect(me.status).toBe(401);
-      // Сессионный токен не проходит как токен полномочий.
+      // Session token is not accepted as an authority token.
       const { token } = await login(t, OPERATOR.email(), OPERATOR.password());
       await expect(keys.verify('capability', token)).rejects.toThrow();
       const cap = await keys.sign('capability', {

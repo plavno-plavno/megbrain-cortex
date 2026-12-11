@@ -7,8 +7,8 @@ import {
 } from 'typeorm';
 
 /**
- * Событие в transactional outbox (design, решение 6): записывается в одной транзакции с изменением
- * состояния и публикуется в Redpanda отдельно, с повторами. `id` — идентификатор события.
+ * Transactional outbox event (design, decision 6): written in the same transaction as the state
+ * change and published to Redpanda separately with retries. `id` is the event identifier.
  */
 @Entity({ name: 'outbox_event' })
 @Index(['publishedAt', 'createdAt'])

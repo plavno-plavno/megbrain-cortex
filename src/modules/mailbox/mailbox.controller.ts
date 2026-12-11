@@ -25,14 +25,14 @@ import { MailboxError, MailboxService } from './mailbox.service';
 
 const PROVIDER_NAME = { google: 'Gmail', microsoft: 'Outlook' } as const;
 
-/** Подключение своего ящика для уведомлений. */
+/** Connecting user's own mailbox for notifications. */
 @ApiBearerAuth()
 @ApiTags('Profile')
 @Controller({ path: 'me/mailbox', version: '1' })
 export class MyMailboxController {
   constructor(private readonly mailbox: MailboxService) {}
 
-  /** Начать подключение: адрес входа у провайдера, клиент открывает его в браузере. */
+  /** Start connection: provider sign-in URL for the client to open in a browser. */
   @Post(':provider/start')
   @HttpCode(200)
   async start(
@@ -55,7 +55,7 @@ export class MyMailboxController {
   }
 }
 
-/** Возврат пользователя от Google или Microsoft после входа в ящик. */
+/** User callback from Google or Microsoft after signing in to the mailbox. */
 @ApiTags('OAuth')
 @Controller({ path: 'oauth/mailbox', version: VERSION_NEUTRAL })
 export class MailboxCallbackController {
@@ -94,7 +94,7 @@ export class MailboxCallbackController {
   }
 }
 
-/** Токен доступа к ящику пользователя для megabrain-core. */
+/** User mailbox access token for megabrain-core. */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/users', version: VERSION_NEUTRAL })
 export class InternalMailboxController {

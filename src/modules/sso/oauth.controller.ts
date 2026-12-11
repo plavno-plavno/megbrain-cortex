@@ -37,8 +37,8 @@ export const esc = (s: string) =>
   );
 
 /**
- * `form-action` действует и на переадресацию после отправки формы: без адресов возврата клиентов
- * Chrome молча блокирует переход на `megabrain://auth/callback` после входа.
+ * `form-action` also applies to redirects after form submission: without client redirect URIs,
+ * Chrome silently blocks navigating to `megabrain://auth/callback` after login.
  */
 const csp = (formTargets: readonly string[] = []) =>
   `default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
@@ -67,7 +67,7 @@ function loginForm(id: string, lang: string, error?: string, byLogin = false) {
     `<form class="r" style="--d:1.35s" method="post" action="/oauth/login">` +
     `<input type="hidden" name="request" value="${esc(id)}">` +
     `<input type="hidden" name="lang" value="${esc(lang)}">` +
-    // С входом паролем AD поле принимает и логин домена (`ivanov`, `ivanov@corp.local`).
+    // With AD password login, the field also accepts a domain username (`ivanov`, `ivanov@corp.local`).
     `<div class="f"><input id="email" name="email" type="${byLogin ? 'text' : 'email'}" placeholder=" " autocomplete="username" required><label for="email">${byLogin ? t('E-mail или логин') : 'E-mail'}</label></div>` +
     `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required><label for="password">${t('Пароль')}</label></div>` +
     `<button type="submit">${t('Войти')}</button></form>`
@@ -75,10 +75,10 @@ function loginForm(id: string, lang: string, error?: string, byLogin = false) {
 }
 
 /**
- * Возврат в приложение после входа. Адрес http(s) — обычная переадресация. Адрес своей схемы
- * (`megabrain://auth/callback`) — страница «Вход выполнен»: Chrome не всегда открывает приложение по
- * переадресации после отправки формы и молча остаётся на странице, а нажатие кнопки — действие
- * пользователя, его браузер выполняет всегда. Автоматическая попытка остаётся (meta refresh).
+ * Return to app after login. For http(s) URLs, standard redirect. For custom scheme URLs
+ * (`megabrain://auth/callback`), render "Signed in" page: Chrome does not always launch the app on
+ * a post-form redirect and silently stays on the page, whereas clicking a button is a user gesture
+ * that the browser always honors. An automatic attempt remains via meta refresh.
  */
 export function returnToApp(
   reply: FastifyReply,
@@ -112,7 +112,7 @@ export function returnToApp(
   );
 }
 
-/** Ошибка запроса входа: известный текст — переводом, техническая причина — подробностью. */
+/** Login request error: known text is localized, technical reason goes into details. */
 function requestError(e: Error, lang: string) {
   const t = pageT(lang);
   const known = /[А-Яа-яЁё]/.test(e.message);
@@ -121,7 +121,7 @@ function requestError(e: Error, lang: string) {
     : `<p class="e">${esc(t('Не удалось начать вход. Начните заново в приложении.'))}</p><p>${esc(e.message)}</p>`;
 }
 
-/** Экран согласия MCP-клиента: кто просит доступ и что получит (cortex-mcp-server, «Согласие на доступ»). */
+/** MCP client consent screen: who requests access and what they receive (cortex-mcp-server, "Access Consent"). */
 function consentForm(
   id: string,
   lang: string,
@@ -139,11 +139,11 @@ function consentForm(
   );
 }
 
-/** Видео волны для надписи на странице входа. */
+/** Wave video for the login page wordmark. */
 const WAVE_FILE = join(__dirname, '..', '..', '..', 'assets', 'login-wave.mp4');
 let wave: Promise<Buffer> | undefined;
 
-/** OAuth-адреса cortex для клиентов: `/oauth/authorize`, `/oauth/callback`, `/oauth/login`, `/oauth/token`. */
+/** cortex OAuth endpoints for clients: `/oauth/authorize`, `/oauth/callback`, `/oauth/login`, `/oauth/token`. */
 @ApiTags('OAuth')
 @Controller({ path: 'oauth', version: VERSION_NEUTRAL })
 export class OAuthController {
@@ -180,7 +180,7 @@ export class OAuthController {
         return page(reply, 400, requestError(e, lang), [], lang);
       throw e;
     }
-    // Локальная форма: без OIDC — для всех; с OIDC — только по явному `local=1`, и пускает лишь оператора.
+    // Local form: without OIDC, for everyone; with OIDC, only via explicit `local=1` and allows operators only.
     if (!this.sso.oidcEnabled || q.local === '1') {
       return page(
         reply,
@@ -240,7 +240,7 @@ export class OAuthController {
     @Headers('accept-language') acceptLanguage?: string,
   ) {
     const lang = pickLanguage(b.lang, acceptLanguage);
-    // CSP повторного показа формы и переадресации после неё: адрес возврата MCP-клиента берётся из запроса.
+    // CSP for re-rendering the form and post-submit redirect: MCP client redirect URI is taken from the request.
     const pending = await this.sso.peekLocal(b.request ?? '');
     try {
       const url = await this.sso.localLogin(
@@ -328,7 +328,7 @@ export class OAuthController {
     }
   }
 
-  /** Динамическая регистрация публичного клиента (RFC 7591) — для MCP-клиентов. */
+  /** Dynamic public client registration (RFC 7591) — for MCP clients. */
   @Public()
   @Post('register')
   @HttpCode(201)

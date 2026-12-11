@@ -146,7 +146,7 @@ describe('observability-ingest: транзакционная проекция mb
     expect(daily.deniedCount).toBe(1);
     expect(Number(daily.totalTokens)).toBe(150);
 
-    // Повторная доставка всех событий не меняет счётчики.
+    // Redelivering all events does not change counters.
     const second = await consumer().ingestEvents(events);
     expect(second).toEqual({ processed: 0, duplicates: 5, rejected: 0 });
 
@@ -176,7 +176,7 @@ describe('observability-ingest: транзакционная проекция mb
     const watchId = unique('watch');
 
     const res = await consumer().ingestEvents([
-      // Переупорядочено: turn.completed без kind/model/spaceId приходит до run.started.
+      // Reordered: turn.completed without kind/model/spaceId arrives before run.started.
       {
         schema: 1,
         id: `${runId}@1#2`,
@@ -200,7 +200,7 @@ describe('observability-ingest: транзакционная проекция mb
         agent: { id: 'legacy-agent', version: 1 },
         runId,
       },
-      // Событие с запрещёнными Tier-1 полями отбрасывается.
+      // Event with forbidden Tier-1 fields is dropped.
       {
         schema: 1,
         id: `${runId}@1#99`,
@@ -216,7 +216,7 @@ describe('observability-ingest: транзакционная проекция mb
         durationMs: 1,
         prompt: 'must be dropped',
       },
-      // Watch события.
+      // Watch events.
       {
         schema: 1,
         id: `${watchId}@w1#1`,
@@ -262,7 +262,7 @@ describe('observability-ingest: транзакционная проекция mb
     expect(run.errorCode).toBeNull();
     expect(Number(run.totalTokens)).toBe(40);
 
-    // Повторная доставка того же turn.completed без modelId/spaceId бьёт в тот же normalized '' ключ usage_daily.
+    // Redelivering the same turn.completed without modelId/spaceId hits the same normalized '' key in usage_daily.
     const dupRes = await consumer().ingestEvents([
       {
         schema: 1,
@@ -285,5 +285,91 @@ describe('observability-ingest: транзакционная проекция mb
       .findOneByOrFail({ watchId });
     expect(watch.status).toBe('fired');
     expect(watch.checks).toBe(3);
+  });
+
+  it('generic-page-agent: ингестит Tier-1 телеметрию page-builder со связью parentRunId и отбрасывает поля содержимого HTML', async () => {
+    const { user } = await createUser(t);
+    const parentRunId = unique('pb-parent');
+    const childRunId = unique('pb-child');
+
+    await ds()
+      .getRepository(RunGrant)
+      .save({
+        runId: childRunId,
+        userId: user.id,
+        agentId: 'page-builder',
+        version: 1,
+        parentRunId,
+        clientFacing: false,
+        delegatedDataSources: ['docs/q3.csv'],
+      });
+
+    const res = await consumer().ingestEvents([
+      {
+        schema: 1,
+        id: `${childRunId}@1#1`,
+        type: 'run.started',
+        time: '2026-12-11T10:00:00.000Z',
+        tenant: 'acme',
+        user: `user:${user.id}`,
+        agent: { id: 'page-builder', version: 1 },
+        runId: childRunId,
+        kind: 'farm',
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+      },
+      {
+        schema: 1,
+        id: `${childRunId}@1#2`,
+        type: 'tool.called',
+        time: '2026-12-11T10:00:04.000Z',
+        tenant: 'acme',
+        user: `user:${user.id}`,
+        agent: { id: 'page-builder', version: 1 },
+        runId: childRunId,
+        toolCallId: 'tc_snap',
+        tool: 'page.snapshot@1',
+        outcome: 'ok',
+        durationMs: 250,
+        artifactPath: `artifacts/page-builder/${childRunId}/report.html`,
+      },
+      // Forbidden content field (HTML body) MUST be rejected by Tier-1 filter.
+      {
+        schema: 1,
+        id: `${childRunId}@1#3`,
+        type: 'tool.called',
+        time: '2026-12-11T10:00:05.000Z',
+        tenant: 'acme',
+        user: `user:${user.id}`,
+        agent: { id: 'page-builder', version: 1 },
+        runId: childRunId,
+        toolCallId: 'tc_bad_html',
+        tool: 'page.write_files@1',
+        outcome: 'ok',
+        durationMs: 10,
+        content: '<html>secret user data</html>',
+      },
+      {
+        schema: 1,
+        id: `${childRunId}@1#4`,
+        type: 'run.completed',
+        time: '2026-12-11T10:00:10.000Z',
+        tenant: 'acme',
+        user: `user:${user.id}`,
+        agent: { id: 'page-builder', version: 1 },
+        runId: childRunId,
+        status: 'completed',
+        durationMs: 10_000,
+        usage: { inputTokens: 1200, outputTokens: 800, totalTokens: 2000 },
+      },
+    ]);
+
+    expect(res).toEqual({ processed: 3, duplicates: 0, rejected: 1 });
+    const saved = await ds()
+      .getRepository(AgentRun)
+      .findOneByOrFail({ runId: childRunId });
+    expect(saved.agentId).toBe('page-builder');
+    expect(saved.parentRunId).toBe(parentRunId);
+    expect(saved.status).toBe('completed');
+    expect(Number(saved.totalTokens)).toBe(2000);
   });
 });

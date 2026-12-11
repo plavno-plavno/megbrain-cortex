@@ -22,8 +22,8 @@ import {
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
 
 /**
- * change agent-builder: черновики, проверка, отличия, публикация с проверкой вторым человеком, откат,
- * агенты из CI. Хранилище объектов — в памяти за тем же интерфейсом (test-plan, «Данные и стенды»).
+ * change agent-builder: drafts, review, diffs, two-person approval publishing, rollback,
+ * CI agents. Object storage is in-memory behind the same interface (test-plan, "Data and Environments").
  */
 const bearer = { type: 'bearer' } as const;
 const slug = (p: string) =>
@@ -86,7 +86,7 @@ describe('agent-builder: конструктор агентов', () => {
       }[]
     ).filter((a) => a.action !== 'agent.version_uploaded');
 
-  /** Новый агент и сохранённый черновик с инструментами `allow` подключения. */
+  /** New agent and saved draft with `allow` connection tools. */
   const draftWith = async (
     allow: (string | { name: string; approval?: string })[] = ['stock.get'],
     who = author,
@@ -483,7 +483,7 @@ describe('agent-builder: конструктор агентов', () => {
           to: [other.id],
         }),
       ]);
-      // Автор не публикует сам: версия уходит на проверку; после публикации спека несёт возможности.
+      // Author cannot self-publish: version goes to review; after publishing, the spec includes capabilities.
       expect((await publish(id, author)).body.state).toBe('review');
       expect((await publish(id, reviewer)).body.state).toBe('published');
       const spec = JSON.parse(
@@ -515,7 +515,7 @@ describe('agent-builder: конструктор агентов', () => {
         'stock.get',
         { name: 'po.create', approval: 'always' },
       ]);
-      // Первая версия с записью уходит на проверку: публикует второй человек.
+      // First version with write access goes to review: a second person publishes it.
       expect((await publish(id, author)).body.state).toBe('review');
       expect((await publish(id, reviewer)).body.state).toBe('published');
       await api('post', `/${id}/draft`, author).expect(200);
@@ -677,7 +677,7 @@ describe('agent-builder: конструктор агентов', () => {
         submittedBy: author.ref,
         note: 'запись заказов',
       });
-      // Автор не может «одобрить» сам себя повторным запросом.
+      // Author cannot "approve" themselves via a repeated request.
       expect((await publish(id, author)).body.state).toBe('review');
       const b = await publish(id, reviewer, null);
       expect(b.body).toMatchObject({
@@ -738,7 +738,7 @@ describe('agent-builder: конструктор агентов', () => {
         state: 'draft',
         submittedBy: null,
       });
-      // Проверяющий не может опубликовать неотправленный черновик — он сам уходит на проверку от его имени.
+      // Reviewer cannot publish an unsubmitted draft — it is submitted for review on their behalf instead.
       expect((await publish(id, reviewer, 'посмотрю')).body.state).toBe(
         'review',
       );
@@ -845,10 +845,83 @@ describe('agent-builder: конструктор агентов', () => {
         ...d,
         meta: { ...d.meta, run: [runner.name] },
       }));
-      // Новая роль запуска — расширение доступа, но у первой версии доступ не сравнивается.
+      // New run role expands access, but access is not diffed for the first version.
       await publish(id, author).expect(200);
       const r = await internal(`/users/user:${emp.user.id}/agents`);
       expect(r.body.agents.map((x: { id: string }) => x.id)).toContain(id);
+    });
+
+    it('generic-page-agent: каталог скрывает systemOnly и системных агентов, помечает page.create@1 locked, а мутации page-builder дают 403 system_agent_immutable', async () => {
+      const cat = await api('get', '/builder/catalog', author);
+      expect(cat.status).toBe(200);
+      const regGroup = cat.body.groups.find(
+        (g: { ref: string }) => g.ref === 'registry',
+      );
+      const regKeys = regGroup.tools.map((x: { key: string }) => x.key);
+      expect(regKeys).toContain('registry:page.create@1');
+      expect(regKeys).not.toContain('registry:page.write_files@1');
+      expect(regKeys).not.toContain('registry:page.review@1');
+      expect(
+        regGroup.tools.find(
+          (x: { key: string }) => x.key === 'registry:page.create@1',
+        ),
+      ).toMatchObject({ locked: true, autoAttach: 'client-facing' });
+      expect(
+        cat.body.agents.some((a: { id: string }) => a.id === 'page-builder'),
+      ).toBe(false);
+
+      // Summary & read-only content endpoint work cleanly for page-builder.
+      const sum = await api('get', '/page-builder/builder', reader);
+      expect(sum.status).toBe(200);
+      expect(sum.body).toMatchObject({
+        id: 'page-builder',
+        origin: 'platform',
+        kind: 'system',
+        source: 'platform',
+        owner: 'platform',
+      });
+      const content = await api(
+        'get',
+        `/page-builder/versions/${sum.body.currentVersion}/content`,
+        reader,
+      );
+      expect(content.status).toBe(200);
+      expect(content.body.texts.instructions.length).toBeGreaterThan(100);
+      expect(Object.keys(content.body.texts.skills)).toHaveLength(7);
+
+      // All builder mutation routes on page-builder return 403 system_agent_immutable.
+      const createRes = await api('post', '', author, {
+        title: 'Fake',
+        id: 'page-builder',
+      });
+      expect([createRes.status, createRes.body.code]).toEqual([
+        403,
+        'system_agent_immutable',
+      ]);
+      for (const [method, path, body] of [
+        ['post', '/page-builder/draft', {}],
+        [
+          'put',
+          '/page-builder/draft',
+          { revision: 1, spec: {}, texts: {}, meta: {} },
+        ],
+        ['post', '/page-builder/adopt', {}],
+        ['post', '/page-builder/draft/publish', { note: 'x' }],
+        ['post', '/page-builder/draft/reject', { reason: 'x' }],
+        ['post', '/page-builder/rollback', { version: 1, reason: 'x' }],
+        ['post', '/page-builder/draft/assist', { messages: [{}], form: {} }],
+        [
+          'put',
+          '/page-builder/draft/assist/history',
+          { messages: [], lines: [] },
+        ],
+      ] as const) {
+        const res = await api(method, path, author, body as object);
+        expect([res.status, res.body.code]).toEqual([
+          403,
+          'system_agent_immutable',
+        ]);
+      }
     });
   });
 });

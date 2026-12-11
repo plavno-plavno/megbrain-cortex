@@ -6,8 +6,8 @@ import { startFakeAd, FakeAd } from '../utils/fake-ad';
 import { startTestVault, TestVault } from '../utils/test-vault';
 
 /**
- * Нагрузочная проверка active-directory-sync (задача 5.2): 1000 департаментов глубиной до 10 и 10 000 сотрудников.
- * Пороги: синхронизация 10 000 пользователей ≤ 60 с, p95 `/me/access` ≤ 20 мс. Запуск перед архивированием:
+ * Load test for active-directory-sync (task 5.2): 1000 departments up to depth 10 and 10,000 employees.
+ * Thresholds: sync 10,000 users ≤ 60 s, p95 `/me/access` ≤ 20 ms. Run before archiving:
  * `CORTEX_LOAD=1 npx jest --config test/jest-e2e.config.js test/e2e/directory-load.e2e-spec.ts`.
  */
 const run = process.env.CORTEX_LOAD === '1' ? describe : describe.skip;
@@ -50,7 +50,7 @@ run('нагрузка: 1000 департаментов, 10 000 сотрудни�
     await vault.close();
   });
 
-  /** Детерминированный генератор: каждый узел — потомок случайного предыдущего, глубина ≤ 10. */
+  /** Deterministic generator: each node is a child of a random prior node, depth ≤ 10. */
   const tree = () => {
     let seed = 42;
     const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
@@ -122,7 +122,7 @@ run('нагрузка: 1000 департаментов, 10 000 сотрудни�
     const [deep]: { id: number; ancestors: number[] }[] = await ds.query(
       `SELECT id, ancestors FROM departments WHERE source = 'directory' ORDER BY array_length(ancestors, 1) DESC, id LIMIT 1`,
     );
-    // Роли на каждом предке и ещё на 200 других департаментах — права собираются по всему пути.
+    // Roles on every ancestor plus 200 other departments — permissions are aggregated along the entire path.
     const roles = await ds.getRepository(RoleEntity).find({
       where: [
         { name: 'employee' },
@@ -156,7 +156,7 @@ run('нагрузка: 1000 департаментов, 10 000 сотрудни�
         .auth(token, { type: 'bearer' });
       const ms = Number(process.hrtime.bigint() - s) / 1e6;
       expect(r.status).toBe(200);
-      if (i >= 20) times.push(ms); // первые 20 — прогрев
+      if (i >= 20) times.push(ms); // first 20 are warmup
     }
     times.sort((a, b) => a - b);
     const p = (q: number) => +times[Math.ceil(q * times.length) - 1].toFixed(2);

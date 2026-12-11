@@ -14,9 +14,9 @@ const bearer = { type: 'bearer' } as const;
 const PASSWORD = 'db-pass-NOT-in-cortex-7';
 
 /**
- * Мастер подключения базы. Вместо MCP Toolbox — тестовый MCP-сервер, который, как toolbox, читает папку
- * конфигурации: набор `/mcp/{toolset}` отдаёт инструменты набора, если ни один его источник не указывает
- * на адрес `unreachable` (toolbox не смог бы подключиться и не перечитал бы конфигурацию).
+ * Database connection wizard. Uses a test MCP server instead of MCP Toolbox that reads the config
+ * directory like toolbox: `/mcp/{toolset}` serves the toolset's tools unless any of its sources points
+ * to `unreachable` (toolbox would fail to connect and would not reload the configuration).
  */
 function fakeToolbox(dir: () => string) {
   return (path: string) => {

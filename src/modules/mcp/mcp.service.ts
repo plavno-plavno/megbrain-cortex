@@ -34,7 +34,7 @@ import { hasPermission } from '@utils/has-permission';
 import { TOOLS, ToolError, type Api, type ToolDef } from './catalog';
 import { secretPaths, stripSecrets } from './secrets';
 
-/** Ошибка `/mcp` до протокола MCP: статус, код и признак «нужен вход» (заголовок `WWW-Authenticate`). */
+/** `/mcp` error prior to MCP protocol handling: status, code, and sign-in-required flag (`WWW-Authenticate` header). */
 export class McpHttpError extends HttpException {
   constructor(
     status: number,
@@ -46,7 +46,7 @@ export class McpHttpError extends HttpException {
   }
 }
 
-/** Кто обращается к `/mcp`: пользователь, его сессия MCP-клиента и сам клиент. */
+/** Caller of `/mcp`: the user, their MCP client session, and the client itself. */
 export interface McpCaller {
   user: User;
   sessionId: number;
@@ -57,8 +57,8 @@ export interface McpCaller {
 const TOUCH_EVERY_MS = 60_000;
 
 /**
- * Сервер MCP cortex (cortex-mcp-server): проверка токена MCP-клиента, каталог инструментов по правам
- * пользователя, выполнение инструмента ретрансляцией в admin API внутри процесса (design, решения 1–2).
+ * Cortex MCP server (cortex-mcp-server): MCP client token validation, permission-filtered tool catalog,
+ * and in-process tool execution relayed to the admin API (design, decisions 1–2).
  */
 @Injectable()
 export class McpService {
@@ -74,12 +74,12 @@ export class McpService {
     @InjectDataSource() private readonly ds: DataSource,
   ) {}
 
-  /** Адрес метаданных защищённого ресурса — для `WWW-Authenticate`. */
+  /** Protected resource metadata URL for `WWW-Authenticate`. */
   resourceMetadataUrl() {
     return `${publicBase(this.config)}/.well-known/oauth-protected-resource`;
   }
 
-  /** Проверка токена MCP-клиента: подпись, аудитория `/mcp`, сессия канала `mcp`, клиент, право. */
+  /** MCP client token validation: signature, `/mcp` audience, `mcp` channel session, client, and permission. */
   async authenticate(header: string | undefined): Promise<McpCaller> {
     const unauthorized = (why: string) =>
       new McpHttpError(401, 'unauthorized', why, true);
@@ -141,14 +141,14 @@ export class McpService {
     };
   }
 
-  /** Инструменты, видимые пользователю. */
+  /** Tools visible to the user. */
   visibleTools(user: User): ToolDef[] {
     return TOOLS.filter(
       (d) => d.permission === null || hasPermission(user, d.permission),
     );
   }
 
-  /** MCP-сервер на один запрос (режим без сессий): список и вызов инструментов. */
+  /** Per-request MCP server (stateless mode): listing and invoking tools. */
   server(caller: McpCaller): Server {
     const s = new Server(
       { name: 'megabrain-cortex', version: '1.0.0' },
@@ -180,7 +180,7 @@ export class McpService {
     return s;
   }
 
-  /** Вызов инструмента; ошибки — результатом с `isError` и кодом, как у admin API. */
+  /** Tool invocation; errors are returned as a result with `isError` and an admin-API-style error code. */
   async call(
     caller: McpCaller,
     name: string,
@@ -226,7 +226,7 @@ export class McpService {
               : r.status === 404
                 ? 'not_found'
                 : `http_${r.status}`;
-        // Серверу подключения нужен ключ — его вводит человек в консоли: ссылка туда.
+        // The connection server requires a key entered by a user in the console: link to it.
         const console =
           code === 'mcp_needs_auth'
             ? `${this.consoleBase()}${def.consolePath?.(parsed.data as Record<string, unknown>) ?? ''}`
@@ -252,7 +252,7 @@ export class McpService {
     }
   }
 
-  /** Адрес консоли для ссылок «введите секрет здесь». */
+  /** Console URL for "enter secret here" links. */
   private consoleBase() {
     return (process.env.CORTEX_ADMIN_URL ?? publicBase(this.config)).replace(
       /\/+$/,
@@ -261,8 +261,8 @@ export class McpService {
   }
 
   /**
-   * Ретрансляция в admin API (design, решение 2): короткий сессионный токен на ту же сессию — он не покидает
-   * процесс; отзыв сессии гасит и его.
+   * Relay to admin API (design, decision 2): short-lived session token for the same session — it never leaves
+   * the process; revoking the session invalidates it as well.
    */
   private api(caller: McpCaller): Api {
     const prefix = `/${this.config.getOrThrow('app.apiPrefix', { infer: true })}/v1`;
@@ -306,7 +306,7 @@ export class McpService {
   }
 }
 
-/** Результат инструмента: структурированное содержимое и его текст для клиентов без structuredContent. */
+/** Tool result: structured content and its text representation for clients without structuredContent. */
 function result(value: unknown, isError: boolean): CallToolResult {
   const structured =
     value && typeof value === 'object' && !Array.isArray(value)

@@ -7,7 +7,7 @@ import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 
-/** Выпадающий выбор из коротких вариантов (политика согласования, уровень рассуждения). */
+/** Dropdown select for short options (approval policy, reasoning level). */
 export function Choice<T extends string>({
   value,
   options,
@@ -64,7 +64,7 @@ export function Choice<T extends string>({
   );
 }
 
-/** Выбор с поиском (cmdk в Popover): модель, роли. `multiple` — набор значков с удалением. */
+/** Searchable select (cmdk in Popover): model, roles. `multiple` renders removable badges. */
 export function Combo({
   value,
   options,
@@ -148,7 +148,7 @@ export function Combo({
   );
 }
 
-/** Подпись блока внутри раздела. */
+/** Block label inside a section. */
 export function Label({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
   return (
     <div className="mb-2">
@@ -158,7 +158,7 @@ export function Label({ children, hint }: { children: ReactNode; hint?: ReactNod
   );
 }
 
-/** Пометка «следующий этап» у частей макета, которых нет в текущей спеке. */
+/** "Next stage" badge for mockup parts not yet in the current spec. */
 export function Later({ children }: { children?: ReactNode }) {
   const t = useT();
   return <span className="inline-flex items-center rounded-full border border-dashed border-input px-2 py-0.5 text-[13px] whitespace-nowrap text-muted-foreground">{children ?? t("следующий этап")}</span>;

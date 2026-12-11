@@ -371,4 +371,110 @@ describe('группа 9: экстренное отключение', () => {
     });
     expect((await audit('agent', id, employee)).status).toBe(403);
   });
+
+  describe('generic-page-agent: экстренная остановка системного агента page-builder', () => {
+    it('останавливает и возобновляет page-builder: событие в outbox, 403 agent_stopped, снятие/возврат page.create@1 при renew', async () => {
+      const parentId = await publishedAgent();
+      const r = await createRole(t);
+      await t.app
+        .get(AuthzService)
+        .setRolePermissions(r.id, [`agent:run:${parentId}`]);
+      const u = await createUser(t, { roles: [await role('employee'), r] });
+      const pb = await ds()
+        .getRepository(Agent)
+        .findOneByOrFail({ id: 'page-builder' });
+      const internal = (path: string, body: object) =>
+        request(t.url)
+          .post(`/internal/v1${path}`)
+          .set('Authorization', `Bearer ${rt}`)
+          .send(body);
+
+      const parentRunId = slug('run-pb-stop-parent');
+      const parentAuth = await internal('/runs', {
+        runId: parentRunId,
+        userId: `user:${u.user.id}`,
+        agentId: parentId,
+        version: 1,
+        clientFacing: true,
+      }).expect(200);
+
+      const pv = await t.app.get(PolicyVersionService).current();
+      const stopped = await post('/agents/page-builder/stop', officer, {
+        reason: 'инцидент песочницы',
+      });
+      expect(stopped.status).toBe(200);
+      expect(stopped.body.status).toBe('stopped');
+
+      try {
+        expect(await t.app.get(PolicyVersionService).current()).toBeGreaterThan(
+          pv,
+        );
+        const stopEv = await events(
+          (e) => e.type === 'agent.stopped' && e.agentId === 'page-builder',
+        );
+        expect(stopEv.length).toBeGreaterThanOrEqual(1);
+
+        // New page-builder run -> 403 agent_stopped.
+        const blocked = await internal('/runs', {
+          runId: slug('run-pb-blocked'),
+          userId: `user:${u.user.id}`,
+          agentId: 'page-builder',
+          version: pb.currentVersion!,
+          parentRunId,
+        });
+        expect([blocked.status, blocked.body.code]).toEqual([
+          403,
+          'agent_stopped',
+        ]);
+
+        // Renewing client-facing parent strips page.create@1 and can_run_agents.
+        const renewedStopped = await internal(`/runs/${parentRunId}/renew`, {
+          token: parentAuth.body.token,
+        }).expect(200);
+        const stoppedClaims = JSON.parse(
+          Buffer.from(
+            (renewedStopped.body.token as string).split('.')[1],
+            'base64url',
+          ).toString('utf8'),
+        );
+        expect(
+          (stoppedClaims.tools ?? []).some(
+            (x: { key: string }) => x.key === 'page.create@1',
+          ),
+        ).toBe(false);
+        expect(stoppedClaims.can_run_agents).toBeUndefined();
+
+        // Resume restores page.create@1 on renew and emits agent.resumed.
+        const resumed = await post('/agents/page-builder/resume', officer, {
+          reason: 'инцидент закрыт',
+        });
+        expect(resumed.status).toBe(200);
+        expect(resumed.body.status).toBe('active');
+        const resumeEv = await events(
+          (e) => e.type === 'agent.resumed' && e.agentId === 'page-builder',
+        );
+        expect(resumeEv.length).toBeGreaterThanOrEqual(1);
+
+        const renewedActive = await internal(`/runs/${parentRunId}/renew`, {
+          token: renewedStopped.body.token,
+        }).expect(200);
+        const activeClaims = JSON.parse(
+          Buffer.from(
+            (renewedActive.body.token as string).split('.')[1],
+            'base64url',
+          ).toString('utf8'),
+        );
+        expect(
+          (activeClaims.tools ?? []).some(
+            (x: { key: string }) => x.key === 'page.create@1',
+          ),
+        ).toBe(true);
+        expect(activeClaims.can_run_agents).toEqual(['page-builder']);
+      } finally {
+        await post('/agents/page-builder/resume', admin, {
+          reason: 'cleanup',
+        });
+      }
+    });
+  });
 });

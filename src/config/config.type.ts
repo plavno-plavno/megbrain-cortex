@@ -171,34 +171,34 @@ export type AllConfigType = {
   mailbox: import('./mailbox.config').MailboxConfig;
 };
 
-/** Настройки установки cortex. */
+/** cortex installation settings. */
 export type CortexConfig = {
-  /** Клиент установки (`tenant`): один на установку, подставляется в токены и события. */
+  /** Installation tenant (`tenant`): one per installation, embedded into tokens and events. */
   tenant: string;
-  /** `iss` выдаваемых токенов. */
+  /** `iss` of issued tokens. */
   issuer: string;
-  /** Срок жизни сессионного токена, секунды (по умолчанию 1 час). */
+  /** Session token TTL in seconds (default 1 hour). */
   sessionTokenTtlSec: number;
-  /** Срок жизни токена полномочий, секунды (по умолчанию 5 минут). */
+  /** Capability token TTL in seconds (default 5 minutes). */
   capabilityTokenTtlSec: number;
-  /** Порог размера набора прав в токене, байты; выше — хэш (по умолчанию 8 КБ). */
+  /** Token permission-set size threshold in bytes; hashed above this (default 8 KB). */
   toolsHashThresholdBytes: number;
-  /** Ключ шифрования закрытых ключей подписи в базе (32 байта, base64). */
+  /** Encryption key for private signing keys in the database (32 bytes, base64). */
   keyEncryptionKey: string;
   /**
-   * Исполняющий контур для подготовки пользователей (user-provisioning): адрес Temporal, namespace
-   * (по умолчанию — клиент установки) и очередь workflow подготовки. `null` — подготовка не запускается.
+   * Execution runtime for user provisioning (user-provisioning): Temporal address, namespace
+   * (defaults to the installation tenant), and provisioning workflow queue. `null` — provisioning is not started.
    */
   temporal: { address: string; namespace: string; taskQueue: string } | null;
   /**
-   * MCP Toolbox для баз данных, которые подключает мастер: адрес (наборы — `{url}/mcp/{id}`) и папка
-   * конфигурации, которую toolbox читает с горячей перезагрузкой. `null` — мастер выключен.
+   * MCP Toolbox for databases connected by the wizard: URL (toolsets at `{url}/mcp/{id}`) and config
+   * folder read by toolbox with hot reload. `null` — wizard is disabled.
    */
   toolbox: { url: string; configDir: string } | null;
   /**
-   * Хранилище объектов платформы (S3; на стенде — SeaweedFS): сюда конструктор агентов пишет тексты
-   * инструкций и навыков по ссылкам `blob://` версии. Ключ = префикс + путь ссылки, как читает core.
-   * `null` — публикация из конструктора выключена.
+   * Platform object storage (S3; SeaweedFS on the dev stack): agent builder writes instruction
+   * and skill texts here for version `blob://` references. Key = prefix + reference path, as read by core.
+   * `null` — publishing from the builder is disabled.
    */
   s3: {
     endpoint: string;
@@ -208,11 +208,11 @@ export type CortexConfig = {
     prefix: string;
     region: string;
   } | null;
-  /** Брокеры Kafka/Redpanda для чтения `mb.agent.events` (из `CORTEX_KAFKA_BROKERS` / `KAFKA_BROKERS`). */
+  /** Kafka/Redpanda brokers for consuming `mb.agent.events` (from `CORTEX_KAFKA_BROKERS` / `KAFKA_BROKERS`). */
   kafkaBrokers: string[];
-  /** Внутренний адрес и технический токен Space-сервиса для агрегатных сводок; `null` — выключен. */
+  /** Internal URL and service token for the Space service for aggregate summaries; `null` — disabled. */
   space: { url: string; token: string | null } | null;
-  /** Автозапуск фонового консьюмера `ObservabilityConsumer` (`CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART !== 'false'`). */
+  /** Autostart background `ObservabilityConsumer` (`CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART !== 'false'`). */
   observabilityConsumerAutostart: boolean;
 };
 

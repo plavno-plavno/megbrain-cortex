@@ -9,7 +9,7 @@ import { McpAdminController } from './mcp-admin.controller';
 import { McpController, McpMetadataController } from './mcp.controller';
 import { McpService } from './mcp.service';
 
-/** Cortex как MCP-сервер для администраторов (change cortex-mcp-server). */
+/** Cortex as an MCP server for administrators (change cortex-mcp-server). */
 @Module({
   imports: [
     AuditModule,

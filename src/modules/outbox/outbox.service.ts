@@ -11,10 +11,10 @@ export const CortexOutboxEvent = CortexEvent;
 export type CortexOutboxEvent = z.infer<typeof CortexOutboxEvent>;
 
 type Body<T> = T extends unknown ? Omit<T, 'id' | 'time' | 'tenant'> : never;
-/** Событие без общих полей, которые ставит outbox: `id`, `time`, `tenant`. */
+/** Event without the common fields populated by outbox: `id`, `time`, `tenant`. */
 export type CortexEventBody = Body<CortexOutboxEvent>;
 
-/** Запись событий `mb.cortex.events` в outbox внутри транзакции изменения. */
+/** Writes `mb.cortex.events` events to the outbox inside the mutation transaction. */
 @Injectable()
 export class OutboxService {
   constructor(private readonly config: ConfigService<AllConfigType>) {}
@@ -24,7 +24,7 @@ export class OutboxService {
     body: CortexEventBody,
   ): Promise<CortexOutboxEvent> {
     const tenant = this.config.getOrThrow('cortex', { infer: true }).tenant;
-    // Схема контракта проверяется до записи: в шину не уходит событие, которое runtime не разберёт.
+    // Contract schema is validated before writing: no event leaves for the bus that runtime cannot parse.
     const event = CortexOutboxEvent.parse({
       ...body,
       id: randomUUID(),
@@ -34,7 +34,7 @@ export class OutboxService {
     await m.insert(OutboxEvent, {
       id: event.id,
       topic: CORTEX_EVENTS_TOPIC,
-      // Ключ — клиент: события одного клиента идут в одну партицию по порядку.
+      // Key is the tenant: events for the same tenant go to the same partition in order.
       key: tenant,
       payload: event as never,
       publishedAt: null,

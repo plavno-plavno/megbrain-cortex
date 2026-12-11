@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Время сессии — с часовым поясом: `timestamp` без пояса хранит UTC (часовой пояс базы), но драйвер читает
- * его как местное время процесса, и время входа в консоли сдвигалось на смещение сервера.
+ * Session timestamps with timezone: `timestamp` without tz stores UTC (database timezone), but the driver reads
+ * it as the process local time, shifting login times in the console by the server offset.
  */
 export class SessionTimestamptz1796727000000 implements MigrationInterface {
   name = 'SessionTimestamptz1796727000000';

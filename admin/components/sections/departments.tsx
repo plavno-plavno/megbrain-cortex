@@ -27,7 +27,7 @@ interface DepartmentCard extends Omit<DepartmentNode, "users"> {
 
 const ROOT = "root";
 
-/** Выбор родителя: «верхний уровень» и все департаменты, кроме самого и его поддерева. */
+/** Parent selection: "top level" and all departments except itself and its subtree. */
 function parentOptions(t: T, lines: DepartmentLine[], self?: number) {
   const hidden = new Set<number>();
   if (self !== undefined) for (const l of lines) if (l.id === self || (l.parentId !== null && hidden.has(l.parentId))) hidden.add(l.id);
@@ -36,7 +36,7 @@ function parentOptions(t: T, lines: DepartmentLine[], self?: number) {
 
 const sourceLabel = (t: T, s: DepartmentNode["source"]) => (s === "directory" ? t("из Active Directory") : t("создан вручную"));
 
-/** Раздел «Департаменты» (org-structure): дерево с числом сотрудников, карточка с ролями и сотрудниками. */
+/** "Departments" section (org-structure): tree with employee counts, detail card with roles and employees. */
 export function DepartmentsSection({ can }: { can: Can }) {
   const t = useT();
   const [open, setOpen] = useState<number | null>(null);

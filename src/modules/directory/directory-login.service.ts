@@ -5,8 +5,8 @@ import { verifyPassword } from './directory-client';
 import { DirectorySettingsService } from './directory-settings.service';
 
 /**
- * Вход паролем AD в форме cortex (directory-sync, «Вход паролем каталога»; задача 2.6). Пароль проверяется bind'ом
- * учётной записи сотрудника в момент входа; не сохраняется и не попадает в логи и журнал.
+ * AD password sign-in in the cortex form (directory-sync, "Directory password sign-in"; task 2.6). Password is
+ * verified by binding with the employee account at sign-in; it is never stored or written to logs or the audit log.
  */
 @Injectable()
 export class DirectoryLoginService {
@@ -15,15 +15,15 @@ export class DirectoryLoginService {
     private readonly settings: DirectorySettingsService,
   ) {}
 
-  /** Включён ли вход паролем AD (форма тогда принимает и логин, не только e-mail). */
+  /** Whether AD password sign-in is enabled (the form then accepts username as well as e-mail). */
   async enabled(): Promise<boolean> {
     const s = await this.settings.get();
     return s.enabled && s.loginEnabled;
   }
 
   /**
-   * Пользователь из AD по e-mail, UPN или sAMAccountName. `undefined` — это не пользователь каталога (обычная
-   * проверка пароля); `null` — пользователь каталога, но пароль неверен или вход паролем AD выключен.
+   * Look up AD user by e-mail, UPN, or sAMAccountName. `undefined` means not a directory user (use standard
+   * password check); `null` means a directory user, but the password is invalid or AD password sign-in is disabled.
    */
   async verify(
     login: string,

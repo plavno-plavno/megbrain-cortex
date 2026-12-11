@@ -18,7 +18,7 @@ export interface MentionTool {
   group: string;
 }
 
-/** Текст инструкций — обычным шрифтом, как поле сообщения клиента; заголовки markdown — жирным, без подчёркивания. */
+/** Instruction text uses regular font like the client message input; markdown headings are bold without underline. */
 export const proseTheme = EditorView.theme({
   "&.cm-editor .cm-content": { fontFamily: "var(--font-sans)", fontSize: "14px", lineHeight: "1.65", padding: "14px 6px" },
 });
@@ -41,7 +41,7 @@ const mentionTheme = EditorView.theme({
   ".cm-completionDetail": { color: "#8a8a8a", fontStyle: "normal", marginLeft: "8px" },
 });
 
-/** Подсветка упоминаний `/инструмент`: подключённые — фиолетовым, неподключённые — жёлтым с подчёркиванием. */
+/** Highlight `/tool` mentions: connected ones in purple, unconnected ones in yellow with underline. */
 function mentionHighlighter(known: () => Set<string>) {
   const deco = new MatchDecorator({
     regexp: MENTION,
@@ -61,7 +61,7 @@ function mentionHighlighter(known: () => Set<string>) {
   );
 }
 
-/** Подсчёт токенов в Web Worker с задержкой: на экране «≈ N», для DeepSeek это оценка. */
+/** Debounced token counting in a Web Worker: displayed as "≈ N"; for DeepSeek this is an estimate. */
 function useTokenCount(text: string): number | null {
   const [count, setCount] = useState<number | null>(null);
   const worker = useRef<Worker | null>(null);
@@ -85,7 +85,7 @@ export function InstructionsEditor({ value, onChange, tools, readOnly, testId, m
   const { t, locale } = useI18n();
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
-  // Расширения создаются один раз; перевод для подсказок берётся из ref, чтобы следовать смене языка.
+  // Extensions are created once; tooltip translations are read from a ref so they follow language changes.
   const tRef = useRef(t);
   tRef.current = t;
   const tokens = useTokenCount(value);

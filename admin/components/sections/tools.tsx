@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Cable, ChevronRight, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, Cable, ChevronRight, Lock, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
 import { api, ApiError, fmt } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
 import { Page } from "@/components/page";
@@ -33,6 +33,9 @@ interface BuiltinTool {
   queue: string;
   description: string;
   riskClass: Risk | null;
+  systemOnly?: boolean;
+  autoAttach?: "none" | "client-facing";
+  managedByPlatform?: boolean;
 }
 interface ConnRow {
   id: string;
@@ -98,7 +101,7 @@ function DeleteConnectionConfirm({
   );
 }
 
-/** Права ролей на один инструмент: включение роли добавляет грант, выключение — снимает. */
+/** Role permissions for a single tool: enabling a role adds a grant, disabling removes it. */
 function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: RoleRow[]; can: Can; onChanged: () => Promise<void> }) {
   const t = useT();
   const [msg, setMsg] = useState<string | null>(null);
@@ -127,14 +130,14 @@ function RolesFor({ grant, roles, can, onChanged }: { grant: string; roles: Role
   );
 }
 
-/** Раздел «MCP подключения» или «Инструменты» (встроенные) — два пункта меню. */
+/** "MCP Connections" or "Tools" (built-in) section — two menu items. */
 export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "builtin" }) {
   const t = useT();
   const tab = kind;
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const roles = useList<RoleRow>("/admin/roles", { limit: 200 });
-  // Базы данных — в своём разделе; здесь только MCP-серверы.
+  // Databases are in their own section; only MCP servers are here.
   const conns = useList<ConnRow>("/admin/connections", { limit: 200, kind: "mcp" });
   const builtin = useList<BuiltinTool>("/admin/tools", { limit: 200 });
   const [msg, setMsg] = useState<Msg>(null);
@@ -221,30 +224,53 @@ export function ToolsSection({ can, kind }: { can: Can; kind: "connections" | "b
         </List>
       ) : (
         <List testId="builtin-list" empty={t("Встроенные инструменты ещё не зарегистрированы.")}>
-          {(builtin.page?.data ?? []).map((b) => (
-            <li key={b.key} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="builtin-row">
-              <div className="flex items-center gap-3">
-                <Wrench className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">
-                    {b.name}{" "}
-                    <span className="text-xs text-muted-foreground">
-                      v{b.version} · {b.queue}
-                    </span>
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">{b.description}</p>
+          {(builtin.page?.data ?? []).map((b) => {
+            const locked = Boolean(b.managedByPlatform);
+            return (
+              <li key={b.key} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="builtin-row" data-tool={b.key}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Wrench className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">
+                      {b.name}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        v{b.version} · {b.queue}
+                      </span>
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">{b.description}</p>
+                  </div>
+                  {b.autoAttach === "client-facing" ? (
+                    <Badge testId="tool-platform-badge">
+                      <Lock className="mr-1 inline h-3 w-3" />
+                      {t("Предоставлен платформой")}
+                    </Badge>
+                  ) : null}
+                  {b.systemOnly ? (
+                    <Badge testId="tool-system-only-badge">
+                      <Lock className="mr-1 inline h-3 w-3" />
+                      {t("Только системный агент")}
+                    </Badge>
+                  ) : null}
+                  {!b.riskClass ? <Badge tone="warn">{t("недоступен агентам")}</Badge> : null}
+                  {!locked ? (
+                    <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setRoleOf(roleOf === b.key ? null : b.key)} data-testid="builtin-roles">
+                      {t("Роли")}
+                    </Button>
+                  ) : null}
                 </div>
-                {!b.riskClass ? <Badge tone="warn">{t("недоступен агентам")}</Badge> : null}
-                <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setRoleOf(roleOf === b.key ? null : b.key)}>
-                  {t("Роли")}
-                </Button>
-              </div>
-              <div className="mt-2">
-                <Pills value={b.riskClass ?? ""} disabled={!can("admin:tools:risk")} onChange={(v) => v && void setBuiltinRisk(b, v)} testId="builtin-risk" options={riskOptions(t)} />
-              </div>
-              {roleOf === b.key ? <RolesFor grant={`tool:use:${b.name}`} roles={roles.page?.data ?? []} can={can} onChanged={roles.reload} /> : null}
-            </li>
-          ))}
+                <div className="mt-2">
+                  <Pills
+                    value={b.riskClass ?? ""}
+                    disabled={locked || !can("admin:tools:risk")}
+                    onChange={(v) => !locked && v && void setBuiltinRisk(b, v)}
+                    testId="builtin-risk"
+                    options={riskOptions(t)}
+                  />
+                </div>
+                {!locked && roleOf === b.key ? <RolesFor grant={`tool:use:${b.name}`} roles={roles.page?.data ?? []} can={can} onChanged={roles.reload} /> : null}
+              </li>
+            );
+          })}
         </List>
       )}
       {removing ? (
@@ -474,7 +500,7 @@ export function ConnectionCard({ id, can, roles, reloadRoles, onBack }: { id: st
   );
 }
 
-/** Регистрация подключения: для сервисной учётной записи — только ссылка на секрет в vault. */
+/** Connection registration: for a service account, only a reference to the vault secret is needed. */
 export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void; kind?: "mcp" | "database" }) {
   const [f, setF] = useState({ id: "", title: "", url: "", mode: "none" as "none" | "service_account" | "user_account", secretRef: "", kind: kind as "mcp" | "database", engine: "postgres" });
   const t = useT();

@@ -15,16 +15,16 @@ export interface DepartmentNode {
 
 export interface DepartmentLine extends DepartmentNode {
   depth: number;
-  /** Путь от корня: «Москва / Продажи». */
+  /** Path from root: "Moscow / Sales". */
   path: string;
 }
 
-/** Плоский список из API → порядок обхода дерева с глубиной и путём (дети под родителем, по имени). */
+/** Flat list from API → tree traversal order with depth and path (children under parent, by name). */
 export function ordered(nodes: DepartmentNode[]): DepartmentLine[] {
   const ids = new Set(nodes.map((n) => n.id));
   const kids = new Map<number | null, DepartmentNode[]>();
   for (const n of nodes) {
-    // Родитель скрыт (архив) — узел показывается в корне, чтобы не потеряться.
+    // Parent is hidden (archived) — display the node at the root so it is not lost.
     const p = n.parentId !== null && ids.has(n.parentId) ? n.parentId : null;
     kids.set(p, [...(kids.get(p) ?? []), n]);
   }
@@ -40,7 +40,7 @@ export function ordered(nodes: DepartmentNode[]): DepartmentLine[] {
   return out;
 }
 
-/** Дерево департаментов (без архивных) в порядке обхода. */
+/** Department tree (excluding archived) in traversal order. */
 export function useDepartments(enabled = true) {
   const r = useOne<{ data: DepartmentNode[] }>(enabled ? "/admin/departments/tree" : null);
   return { lines: r.data ? ordered(r.data.data) : null, error: r.error, reload: r.reload };

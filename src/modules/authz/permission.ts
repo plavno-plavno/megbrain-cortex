@@ -1,6 +1,6 @@
 /**
- * Права `ресурс:действие[:уточнение]` (identity-access, «Формат прав»; design, решение 2).
- * Право выдано только при точном совпадении ресурса, действия и уточнения: шаблонов и наследования нет.
+ * `resource:action[:qualifier]` permissions (identity-access, "Permission format"; design, decision 2).
+ * A permission is granted only on an exact match of resource, action, and qualifier: there are no wildcards or inheritance.
  */
 export interface Permission {
   readonly resource: string;
@@ -9,7 +9,7 @@ export interface Permission {
 }
 
 const PART = /^[a-z][a-z0-9_-]*$/;
-/** Уточнение — идентификатор ресурса: может содержать `:`, `.`, `/`, `@`, `-`, но не пробелы. */
+/** Qualifier is a resource identifier: may contain `:`, `.`, `/`, `@`, `-`, but no spaces. */
 const QUALIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$/;
 
 export class InvalidPermissionError extends Error {}
@@ -38,11 +38,11 @@ export const formatPermission = (p: Permission): string =>
     ? `${p.resource}:${p.action}`
     : `${p.resource}:${p.action}:${p.qualifier}`;
 
-/** Нормализованная запись права; бросает `InvalidPermissionError` для неверной. */
+/** Normalized permission entry; throws `InvalidPermissionError` if invalid. */
 export const normalizePermission = (s: string): string =>
   formatPermission(parsePermission(s.trim()));
 
-/** Совпадение права с требуемым: ресурс, действие и уточнение равны. */
+/** Permission match against the required one: resource, action, and qualifier are equal. */
 export function permissionMatches(granted: string, required: string): boolean {
   try {
     const g = parsePermission(granted);
@@ -65,14 +65,14 @@ export const hasGrant = (
   return false;
 };
 
-/** Право запуска агента от имени пользователя. */
+/** Permission to run an agent on behalf of the user. */
 export const agentRunPermission = (agentId: string): string =>
   `agent:run:${agentId}`;
 
 /**
- * Право на инструмент по его ключу из спеки (`specTools`):
+ * Permission for a tool by its key from the spec (`specTools`):
  * - `mcp:{connection}/{tool}` → `connection:use:{connection}:{tool}`;
- * - встроенный `{tool}@{version}` → `tool:use:{tool}` (право не зависит от версии).
+ * - built-in `{tool}@{version}` → `tool:use:{tool}` (permission does not depend on version).
  */
 export function toolPermission(toolKey: string): string {
   const mcp = /^mcp:([^/\s]+)\/(\S+)$/.exec(toolKey);

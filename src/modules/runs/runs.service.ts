@@ -12,8 +12,13 @@ import {
 } from '@megabrain/contracts';
 import {
   CAPABILITY_TOKEN_AUDIENCE,
+  DelegatedDataSourcePath,
+  PAGE_BUILDER_AGENT_ID,
+  PAGE_CREATE_TOOL_KEY,
+  PAGE_SYSTEM_TOOL_KEYS,
   toolsHash,
   type AuthorizeRunRequest,
+  type CapabilitySpaceRole,
   type CapabilityTokenClaims,
   type GrantedTool,
   type PermissionsResponse,
@@ -25,6 +30,7 @@ import { grantedApproval } from '@modules/authz/approval';
 import { agentRunPermission, hasGrant } from '@modules/authz/permission';
 import { userLimits } from '@modules/authz/role-limits';
 import { Agent, AgentVersion } from '@modules/agents/agent.entity';
+import { isSystemAgent } from '@modules/agents/platform/guards';
 import { ConnectionsService } from '@modules/connections/connections.service';
 import { KeysService } from '@modules/keys/keys.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
@@ -39,17 +45,59 @@ import { User } from '@usersModule/entities/user.entity';
 import { parseUserRef, userRef } from '@utils/ids/external-id';
 import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
 
-/** Сколько после истечения токен ещё принимается для продления (runtime мог не успеть). */
+/** Grace period after expiration during which a token is still accepted for renewal (in case runtime was delayed). */
 const RENEW_GRACE_SEC = 3600;
 
 export interface ComputedGrant {
   tools: GrantedTool[];
   limits: CapabilityTokenClaims['limits'];
-  /** Инструменты спеки, не вошедшие в права (для отказа при переходе на новую версию). */
+  /** Spec tools omitted from the granted permissions (used to reject transitions to a new version). */
   dropped: string[];
+  /** Optional delegated agent IDs added to `can_run_agents` claim (e.g. `['page-builder']`). */
+  canRunAgents?: string[];
+  /** Optional scoped Space access for delegated `page-builder` runs. */
+  spaceAccess?: { read: string[]; writePrefix: string };
 }
 
-/** Запрещён ли инструмент политикой клиента: точный ключ или `mcp:{подключение}/*`. */
+const PAGE_SYSTEM_TOOL_SET: ReadonlySet<string> = new Set<string>(
+  PAGE_SYSTEM_TOOL_KEYS,
+);
+
+/** Validates a single delegated data source path (`inbox/`, `docs/`, or `artifacts/`, no `..` or `.derived/`). */
+export function isValidDataSourcePath(path: string): boolean {
+  return DelegatedDataSourcePath.safeParse(path).success;
+}
+
+/**
+ * Resolves whether a run is client-facing for `page.create@1` auto-attach:
+ * - System agents (`page-builder`) NEVER auto-attach `page.create@1`.
+ * - Explicit `clientFacing` flag wins when provided.
+ * - Backward-compatible fallback: `harness` or any Space run is client-facing; other runs fail closed (`false`).
+ */
+export function resolveClientFacing(
+  req: { agentId: string; spaceId?: string; clientFacing?: boolean },
+  agent: Pick<Agent, 'kind' | 'origin'>,
+): boolean {
+  if (isSystemAgent(agent)) return false;
+  if (req.clientFacing !== undefined) return req.clientFacing;
+  return req.agentId === HARNESS_AGENT_ID || Boolean(req.spaceId);
+}
+
+/** Defense-in-depth blocklist for `page-builder`: tools that MUST NEVER appear in a system page-builder token. */
+export function isForbiddenPageBuilderTool(
+  key: string,
+  queue?: string,
+): boolean {
+  if (key === PAGE_CREATE_TOOL_KEY) return true;
+  if (key.startsWith('space.')) return true;
+  if (key.startsWith('fs.')) return true;
+  if (queue === 'device') return true;
+  if (key.startsWith('mcp:')) return true;
+  if (key.startsWith('web.fetch')) return true;
+  return false;
+}
+
+/** Whether the tool is denied by tenant policy: exact key or `mcp:{connection}/*`. */
 export function deniedByPolicy(
   key: string,
   denied: readonly string[],
@@ -59,7 +107,7 @@ export function deniedByPolicy(
   return !!m && denied.includes(`${m[1]}/*`);
 }
 
-/** Права запуска и токен полномочий (run-authorization). */
+/** Run permissions and capability token (run-authorization). */
 @Injectable()
 export class RunsService {
   constructor(
@@ -89,8 +137,9 @@ export class RunsService {
   }
 
   /**
-   * Расчёт прав (задача 7.1): пересечение прав пользователя, потолка агента (спека версии) и политики
-   * клиента; для дочернего запуска — ещё и прав запуска-инициатора. Лимиты — наименьшие.
+   * Permission resolution (task 7.1): intersection of user permissions, agent ceiling (version spec), and
+   * tenant policy; for a child run, also intersected with the initiator run's permissions. Limits take the minimum.
+   * For eligible client-facing runs while `page-builder` is active, auto-attaches `page.create@1` and `can_run_agents`.
    */
   async compute(
     m: EntityManager,
@@ -100,6 +149,8 @@ export class RunsService {
       version: number;
       parentTools?: GrantedTool[];
       spaceId?: string;
+      clientFacing?: boolean;
+      pageBuilderActive?: boolean;
     },
   ): Promise<ComputedGrant> {
     const row = await m
@@ -123,6 +174,7 @@ export class RunsService {
       wanted.filter((w) => w.source === 'registry').map((w) => w.key),
       m,
     )) {
+      if (t.systemOnly) continue;
       if (input.spaceId && (t.ref.startsWith('fs.') || t.queue === 'device')) {
         continue;
       }
@@ -163,9 +215,19 @@ export class RunsService {
       ? new Map(input.parentTools.map((t) => [t.key, t]))
       : null;
 
+    const autoAttachPageCreate =
+      Boolean(input.clientFacing) &&
+      Boolean(input.pageBuilderActive) &&
+      input.agentId !== PAGE_BUILDER_AGENT_ID;
+
     const tools: GrantedTool[] = [];
     const dropped: string[] = [];
     for (const w of wanted) {
+      if (w.key === PAGE_CREATE_TOOL_KEY) {
+        // `page.create@1` is platform-governed: auto-attached below when eligible, never granted while stopped.
+        if (!autoAttachPageCreate) dropped.push(w.key);
+        continue;
+      }
       const risk = available.get(w.key);
       if (
         !risk ||
@@ -177,40 +239,224 @@ export class RunsService {
       }
       const own = grantedApproval(risk, w.approval);
       const p = parent?.get(w.key);
-      // Дочерний запуск не мягче инициатора: сочетание — общей таблицей contracts.
+      // Child run cannot be more permissive than its initiator: combined via the shared contracts table.
       const approval = p ? combineApproval(own, p.approval) : own;
       tools.push({ key: w.key, approval, risk });
     }
+
+    let canRunAgents: string[] | undefined;
+    if (autoAttachPageCreate) {
+      tools.push({
+        key: PAGE_CREATE_TOOL_KEY,
+        approval: 'never',
+        risk: 'read',
+      });
+      const merged = new Set<string>(spec.capabilities?.canRunAgents ?? []);
+      merged.add(PAGE_BUILDER_AGENT_ID);
+      canRunAgents = [...merged];
+    }
+
     tools.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
-    const role = await userLimits(m, input.userId);
+    const limits = await this.resolveLimits(
+      m,
+      input.userId,
+      spec.limits,
+      policy,
+    );
+    return {
+      tools,
+      dropped,
+      limits,
+      ...(canRunAgents ? { canRunAgents } : {}),
+    };
+  }
+
+  /**
+   * Controlled exception to `narrowToParent` for the platform system agent `page-builder`:
+   * grants ONLY its 7 declared `systemOnly` `page.*@1` tools (`approval: 'never'`, `risk: 'read'`),
+   * without intersecting with parentTools and with an explicit defense-in-depth blocklist.
+   */
+  async computeSystemAgentGrant(
+    m: EntityManager,
+    input: {
+      userId: number;
+      agentId: string;
+      version: number;
+      runId: string;
+      dataSources: readonly string[];
+    },
+  ): Promise<ComputedGrant> {
+    const row = await m
+      .getRepository(AgentVersion)
+      .findOneBy({ agent: { id: input.agentId }, version: input.version });
+    if (!row)
+      throw new InternalError(404, 'version_not_found', 'version not found');
+    const parsed = parseAgentSpec(JSON.parse(row.spec));
+    if (!parsed.ok)
+      throw new Error(
+        `stored spec ${input.agentId}@${input.version} is invalid`,
+      );
+    const spec = parsed.spec;
+    const wanted = specTools(spec);
+    const registryRefs = wanted
+      .filter((w) => w.source === 'registry')
+      .map((w) => w.key);
+    const checks = await this.tools.check(registryRefs, m);
+    const checkByRef = new Map(checks.map((c) => [c.ref, c]));
+
+    const tools: GrantedTool[] = [];
+    const dropped: string[] = [];
+    for (const w of wanted) {
+      if (w.source !== 'registry') {
+        dropped.push(w.key);
+        continue;
+      }
+      const c = checkByRef.get(w.key);
+      if (
+        !c ||
+        c.status !== 'ok' ||
+        !c.systemOnly ||
+        !PAGE_SYSTEM_TOOL_SET.has(w.key) ||
+        isForbiddenPageBuilderTool(w.key, c.queue)
+      ) {
+        dropped.push(w.key);
+        continue;
+      }
+      tools.push({ key: w.key, approval: 'never', risk: 'read' });
+    }
+    tools.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
+    const policy = await this.tenantPolicy(m);
+    const limits = await this.resolveLimits(
+      m,
+      input.userId,
+      spec.limits,
+      policy,
+    );
+    return {
+      tools,
+      dropped,
+      limits,
+      spaceAccess: {
+        read: [...input.dataSources],
+        writePrefix: `artifacts/${PAGE_BUILDER_AGENT_ID}/${input.runId}/`,
+      },
+    };
+  }
+
+  private async resolveLimits(
+    m: EntityManager,
+    userId: number,
+    specLimits: CapabilityTokenClaims['limits'],
+    policy: TenantPolicy,
+  ): Promise<CapabilityTokenClaims['limits']> {
+    const role = await userLimits(m, userId);
     const min = (...xs: (number | null | undefined)[]) =>
       Math.min(...xs.filter((x): x is number => typeof x === 'number'));
-    const specTimeoutSec = Math.ceil(durationToMs(spec.limits.timeout) / 1000);
+    const specTimeoutSec = Math.ceil(durationToMs(specLimits.timeout) / 1000);
     const timeoutSec = min(
       specTimeoutSec,
       role?.maxRunSeconds,
       policy.maxRunSeconds,
     );
     return {
-      tools,
-      dropped,
-      limits: {
-        maxSteps: min(spec.limits.maxSteps, role?.maxSteps, policy.maxSteps),
-        maxTokens: min(
-          spec.limits.maxTokens,
-          role?.maxTokens,
-          policy.maxTokens,
-        ),
-        timeout:
-          timeoutSec === specTimeoutSec
-            ? spec.limits.timeout
-            : `${timeoutSec}s`,
-      },
+      maxSteps: min(specLimits.maxSteps, role?.maxSteps, policy.maxSteps),
+      maxTokens: min(specLimits.maxTokens, role?.maxTokens, policy.maxTokens),
+      timeout:
+        timeoutSec === specTimeoutSec ? specLimits.timeout : `${timeoutSec}s`,
     };
   }
 
-  /** Проверки «пользователь вправе запускать агента сейчас» (задачи 7.3, 7.5). */
+  private async isPageBuilderActive(m: EntityManager): Promise<boolean> {
+    const pb = await m
+      .getRepository(Agent)
+      .findOneBy({ id: PAGE_BUILDER_AGENT_ID });
+    return Boolean(pb && pb.status === 'active' && pb.currentVersion !== null);
+  }
+
+  /** Validates initiator rules for a platform system agent (`page-builder`). */
+  private async validateSystemAgentInvocation(
+    m: EntityManager,
+    userId: number,
+    req: {
+      parentRunId?: string | null;
+      spaceId?: string | null;
+      clientFacing?: boolean;
+      dataSources?: readonly string[];
+    },
+  ): Promise<{ delegatedDataSources: string[] }> {
+    const rawSources = req.dataSources ?? [];
+    if (rawSources.length > 100) {
+      throw new InternalError(
+        400,
+        'invalid_request',
+        'dataSources exceeds maximum length of 100',
+      );
+    }
+    for (const p of rawSources) {
+      if (!isValidDataSourcePath(p)) {
+        throw new InternalError(
+          400,
+          'invalid_request',
+          `invalid dataSources path: ${p}`,
+        );
+      }
+    }
+
+    if (req.parentRunId) {
+      const parent = await m
+        .getRepository(RunGrant)
+        .findOneBy({ runId: req.parentRunId });
+      if (!parent || parent.userId !== userId) {
+        throw new InternalError(404, 'not_found', 'parent run not found');
+      }
+      if (parent.agentId === PAGE_BUILDER_AGENT_ID) {
+        throw new InternalError(
+          403,
+          'forbidden',
+          'recursive delegation to page-builder is forbidden',
+        );
+      }
+      const parentAgent = await m
+        .getRepository(Agent)
+        .findOneBy({ id: parent.agentId });
+      if (isSystemAgent(parentAgent)) {
+        throw new InternalError(
+          403,
+          'forbidden',
+          'recursive delegation from system agent is forbidden',
+        );
+      }
+      const parentTools = (await this.latestSet(m, parent.runId))?.tools ?? [];
+      if (!parentTools.some((t) => t.key === PAGE_CREATE_TOOL_KEY)) {
+        throw new InternalError(
+          403,
+          'forbidden',
+          'parent run is not authorized to invoke page.create@1',
+        );
+      }
+      if ((req.spaceId ?? null) !== (parent.spaceId ?? null)) {
+        throw new InternalError(
+          403,
+          'forbidden',
+          'spaceId must match parent run spaceId',
+        );
+      }
+      return { delegatedDataSources: [...rawSources] };
+    }
+
+    if (req.clientFacing !== true) {
+      throw new InternalError(
+        403,
+        'forbidden',
+        'headless invocation of page-builder is forbidden without parentRunId or clientFacing=true',
+      );
+    }
+    return { delegatedDataSources: [] };
+  }
+
+  /** Checks for "user is authorized to run the agent now" (tasks 7.3, 7.5). */
   private async admit(
     m: EntityManager,
     userId: number,
@@ -227,6 +473,7 @@ export class RunsService {
     if (agent.status === 'stopped')
       throw new InternalError(403, 'agent_stopped', 'agent is stopped');
     if (
+      !isSystemAgent(agent) &&
       !hasGrant(
         await this.authz.permissionsOfUser(userId, m),
         agentRunPermission(agentId),
@@ -250,12 +497,13 @@ export class RunsService {
       );
   }
 
-  /** Проверка членства, активности Space и присутствия агента в ростер Space. */
+  /** Checks membership, active Space status, and agent presence in the Space roster. */
   private async admitSpace(
     m: EntityManager,
     userId: number,
     agentId: string,
     spaceId: string,
+    skipSpaceAgent = false,
   ): Promise<'owner' | 'editor'> {
     const space = await m.getRepository(Space).findOneBy({ id: spaceId });
     if (!space) throw new InternalError(404, 'not_found', 'space not found');
@@ -281,7 +529,7 @@ export class RunsService {
         'viewer role cannot start runs in space',
       );
     }
-    if (agentId !== HARNESS_AGENT_ID) {
+    if (agentId !== HARNESS_AGENT_ID && !skipSpaceAgent) {
       const attached = await m
         .getRepository(SpaceAgent)
         .findOneBy({ spaceId, agentId });
@@ -296,12 +544,12 @@ export class RunsService {
     return member.role;
   }
 
-  /** Выдать токен и запомнить выданный набор (задачи 7.4, 7.6, 7.7). */
+  /** Issue a token and persist the granted permission set (tasks 7.4, 7.6, 7.7). */
   private async issue(
     m: EntityManager,
     run: RunGrant,
     grant: ComputedGrant,
-    spaceRole?: 'owner' | 'editor',
+    spaceRole?: CapabilitySpaceRole,
   ): Promise<TokenResponse> {
     const c = this.config.getOrThrow('cortex', { infer: true });
     const hash = toolsHash(grant.tools);
@@ -333,6 +581,10 @@ export class RunsService {
       ...(run.spaceId && spaceRole
         ? { space_id: `shared:${run.spaceId}`, space_role: spaceRole }
         : {}),
+      ...(grant.canRunAgents?.length
+        ? { can_run_agents: grant.canRunAgents }
+        : {}),
+      ...(grant.spaceAccess ? { space_access: grant.spaceAccess } : {}),
     } as CapabilityTokenClaims;
     return {
       token: await this.keys.sign('capability', claims),
@@ -340,9 +592,14 @@ export class RunsService {
     };
   }
 
-  /** Старт запуска (задача 7.3). */
+  /** Start run (task 7.3). */
   async authorize(
-    req: AuthorizeRunRequest & { spaceId?: string; threadId?: string },
+    req: AuthorizeRunRequest & {
+      spaceId?: string;
+      threadId?: string;
+      clientFacing?: boolean;
+      dataSources?: string[];
+    },
   ): Promise<TokenResponse> {
     const userId = parseUserRef(req.userId);
     if (!userId) throw new InternalError(404, 'not_found', 'user not found');
@@ -352,9 +609,6 @@ export class RunsService {
       ]);
       const agent = await this.admit(m, userId, req.agentId);
       await this.published(m, agent, req.version);
-      const spaceRole = req.spaceId
-        ? await this.admitSpace(m, userId, req.agentId, req.spaceId)
-        : undefined;
       const runs = m.getRepository(RunGrant);
       const prev = await runs.findOneBy({ runId: req.runId });
       if (
@@ -368,6 +622,37 @@ export class RunsService {
           'conflict',
           'run id is used by another run',
         );
+
+      if (isSystemAgent(agent)) {
+        const { delegatedDataSources } =
+          await this.validateSystemAgentInvocation(m, userId, req);
+        if (req.spaceId) {
+          await this.admitSpace(m, userId, req.agentId, req.spaceId, true);
+        }
+        const grant = await this.computeSystemAgentGrant(m, {
+          userId,
+          agentId: req.agentId,
+          version: req.version,
+          runId: req.runId,
+          dataSources: delegatedDataSources,
+        });
+        const run = await runs.save({
+          runId: req.runId,
+          userId,
+          agentId: req.agentId,
+          version: req.version,
+          parentRunId: req.parentRunId ?? null,
+          spaceId: req.spaceId ?? null,
+          threadId: req.threadId ?? null,
+          clientFacing: false,
+          delegatedDataSources,
+        });
+        return this.issue(m, run, grant, req.spaceId ? 'agent' : undefined);
+      }
+
+      const spaceRole = req.spaceId
+        ? await this.admitSpace(m, userId, req.agentId, req.spaceId)
+        : undefined;
       let parentTools: GrantedTool[] | undefined;
       if (req.parentRunId) {
         const parent = await runs.findOneBy({ runId: req.parentRunId });
@@ -375,12 +660,18 @@ export class RunsService {
           throw new InternalError(404, 'not_found', 'parent run not found');
         parentTools = (await this.latestSet(m, parent.runId))?.tools ?? [];
       }
+      const clientFacing = resolveClientFacing(req, agent);
+      const pageBuilderActive = clientFacing
+        ? await this.isPageBuilderActive(m)
+        : false;
       const grant = await this.compute(m, {
         userId,
         agentId: req.agentId,
         version: req.version,
         parentTools,
         spaceId: req.spaceId,
+        clientFacing,
+        pageBuilderActive,
       });
       const run = await runs.save({
         runId: req.runId,
@@ -390,6 +681,8 @@ export class RunsService {
         parentRunId: req.parentRunId ?? null,
         spaceId: req.spaceId ?? null,
         threadId: req.threadId ?? null,
+        clientFacing,
+        delegatedDataSources: null,
       });
       return this.issue(m, run, grant, spaceRole);
     });
@@ -432,22 +725,49 @@ export class RunsService {
       : undefined;
   }
 
-  /** Продление с пересчётом прав на версии токена (задача 7.5). */
+  /** Renewal with permission recalculation on the token version (task 7.5). */
   async renew(runId: string, token: string): Promise<TokenResponse> {
     const claims = await this.claimsOf(runId, token);
     return this.ds.transaction(async (m) => {
       const run = await m.getRepository(RunGrant).findOneBy({ runId });
       if (!run) throw new InternalError(404, 'not_found', 'run not found');
-      await this.admit(m, run.userId, run.agentId);
+      const agent = await this.admit(m, run.userId, run.agentId);
+      if (isSystemAgent(agent)) {
+        if (run.parentRunId) {
+          await this.validateSystemAgentInvocation(m, run.userId, {
+            parentRunId: run.parentRunId,
+            spaceId: run.spaceId,
+            dataSources: run.delegatedDataSources ?? [],
+          });
+        }
+        if (run.spaceId) {
+          await this.admitSpace(m, run.userId, run.agentId, run.spaceId, true);
+        }
+        const grant = await this.computeSystemAgentGrant(m, {
+          userId: run.userId,
+          agentId: run.agentId,
+          version: claims.agent.version,
+          runId: run.runId,
+          dataSources: run.delegatedDataSources ?? [],
+        });
+        run.version = claims.agent.version;
+        await m.getRepository(RunGrant).save(run);
+        return this.issue(m, run, grant, run.spaceId ? 'agent' : undefined);
+      }
       const spaceRole = run.spaceId
         ? await this.admitSpace(m, run.userId, run.agentId, run.spaceId)
         : undefined;
+      const pageBuilderActive = run.clientFacing
+        ? await this.isPageBuilderActive(m)
+        : false;
       const grant = await this.compute(m, {
         userId: run.userId,
         agentId: run.agentId,
         version: claims.agent.version,
         parentTools: await this.parentToolsOf(m, run),
         spaceId: run.spaceId ?? undefined,
+        clientFacing: run.clientFacing,
+        pageBuilderActive,
       });
       run.version = claims.agent.version;
       await m.getRepository(RunGrant).save(run);
@@ -455,7 +775,7 @@ export class RunsService {
     });
   }
 
-  /** Полномочия для новой опубликованной версии идущего запуска (задача 7.6b). */
+  /** Permissions for a newly published version of an ongoing run (task 7.6b). */
   async upgrade(
     runId: string,
     token: string,
@@ -466,7 +786,7 @@ export class RunsService {
       const run = await m.getRepository(RunGrant).findOneBy({ runId });
       if (!run) throw new InternalError(404, 'not_found', 'run not found');
       const agent = await this.admit(m, run.userId, run.agentId);
-      // Другая версия: более новая опубликованная или действующая, включённая откатом (change run-version-rollback).
+      // Different version: newer published or active version enabled by rollback (change run-version-rollback).
       const rollback =
         version < claims.agent.version && version === agent.currentVersion;
       if (
@@ -479,15 +799,42 @@ export class RunsService {
           'version must be newer than the run version or the current version of the agent',
         );
       await this.published(m, agent, version);
+      if (isSystemAgent(agent)) {
+        if (run.parentRunId) {
+          await this.validateSystemAgentInvocation(m, run.userId, {
+            parentRunId: run.parentRunId,
+            spaceId: run.spaceId,
+            dataSources: run.delegatedDataSources ?? [],
+          });
+        }
+        if (run.spaceId) {
+          await this.admitSpace(m, run.userId, run.agentId, run.spaceId, true);
+        }
+        const grant = await this.computeSystemAgentGrant(m, {
+          userId: run.userId,
+          agentId: run.agentId,
+          version,
+          runId: run.runId,
+          dataSources: run.delegatedDataSources ?? [],
+        });
+        run.version = version;
+        await m.getRepository(RunGrant).save(run);
+        return this.issue(m, run, grant, run.spaceId ? 'agent' : undefined);
+      }
       const spaceRole = run.spaceId
         ? await this.admitSpace(m, run.userId, run.agentId, run.spaceId)
         : undefined;
+      const pageBuilderActive = run.clientFacing
+        ? await this.isPageBuilderActive(m)
+        : false;
       const grant = await this.compute(m, {
         userId: run.userId,
         agentId: run.agentId,
         version,
         parentTools: await this.parentToolsOf(m, run),
         spaceId: run.spaceId ?? undefined,
+        clientFacing: run.clientFacing,
+        pageBuilderActive,
       });
       if (grant.dropped.length)
         throw new InternalError(
@@ -507,7 +854,7 @@ export class RunsService {
       .findOne({ where: { runId }, order: { id: 'DESC' } });
   }
 
-  /** Полный набор по хэшу из токена (задача 7.6): тот же набор или «устарел», но не другой. */
+  /** Full set by hash from token (task 7.6): same set or "stale", not a different one. */
   async permissions(runId: string, hash: string): Promise<PermissionsResponse> {
     const run = await this.ds.getRepository(RunGrant).findOneBy({ runId });
     if (!run) throw new InternalError(404, 'not_found', 'run not found');

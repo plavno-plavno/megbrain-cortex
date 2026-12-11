@@ -11,13 +11,17 @@ import {
 import { User } from '@usersModule/entities/user.entity';
 
 export type AgentStatus = 'active' | 'stopped';
-/** Откуда приходят версии: из CI или из конструктора в консоли (design agent-builder, решение 6). */
-export type AgentSource = 'ci' | 'builder';
+/** Origin of the agent: tenant-created or supplied by the platform. */
+export type AgentOrigin = 'tenant' | 'platform';
+/** Kind of the agent: custom or platform system agent. */
+export type AgentKind = 'custom' | 'system';
+/** Where versions come from: CI, console builder, or platform releases. */
+export type AgentSource = 'ci' | 'builder' | 'platform';
 
-/** Агент клиента (agent-catalog, «Агент и его версии»). */
+/** Client agent (agent-catalog, "Agent and its versions"). */
 @Entity({ name: 'agent' })
 export class Agent {
-  /** Имя агента из спеки (`supplier-monitor`). */
+  /** Agent name from the spec (`supplier-monitor`). */
   @PrimaryColumn({ type: 'varchar', length: 100 })
   id: string;
 
@@ -27,29 +31,39 @@ export class Agent {
   @Column({ type: 'text', default: '' })
   description: string;
 
-  /** Ответственный владелец-человек. */
-  @ManyToOne(() => User, { nullable: false, onDelete: 'RESTRICT' })
-  owner: User;
+  /** Responsible human owner (`null` only for `origin = 'platform' AND kind = 'system'`). */
+  @ManyToOne(() => User, { nullable: true, onDelete: 'RESTRICT' })
+  owner: User | null;
+
+  @Column({ type: 'varchar', length: 20, default: 'tenant' })
+  origin: AgentOrigin;
+
+  @Column({ type: 'varchar', length: 20, default: 'custom' })
+  kind: AgentKind;
 
   @Column({ type: 'varchar', length: 10, default: 'active' })
   status: AgentStatus;
 
-  @Column({ type: 'varchar', length: 10, default: 'ci' })
+  @Column({ type: 'varchar', length: 20, default: 'ci' })
   source: AgentSource;
 
-  /** Примеры запросов, которые клиент показывает при выборе агента (до шести). */
+  /** Sample prompts shown by the client when selecting an agent (up to six). */
   @Column({ type: 'jsonb', default: () => "'[]'" })
   starters: string[];
 
-  /** Указатель «текущая»: опубликованная версия; `null` — ещё не публиковался. */
+  /** "Current" pointer: published version; `null` if not yet published. */
   @Column({ type: 'int', nullable: true })
   currentVersion: number | null;
+
+  /** Canonical SHA-256 of the platform bundle (instructions + skills + manifest) for idempotent releases. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  platformSpecSha256: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }
 
-/** Неизменяемая версия спеки: строки не обновляются (триггер в базе). */
+/** Immutable spec version: rows cannot be updated (database trigger). */
 @Entity({ name: 'agent_version' })
 @Unique(['agent', 'version'])
 export class AgentVersion {
@@ -62,11 +76,11 @@ export class AgentVersion {
   @Column({ type: 'int' })
   version: number;
 
-  /** Спека как загружена (после присвоения номера) — отдаётся побайтно одинаково. */
+  /** Spec as uploaded (after version assignment) — served byte-for-byte identically. */
   @Column({ type: 'text' })
   spec: string;
 
-  /** Кто загрузил: `user:42` или `technical:ci`. */
+  /** Who uploaded: `user:42` or `technical:ci`. */
   @Column({ type: 'varchar', length: 200 })
   uploadedBy: string;
 
@@ -76,13 +90,13 @@ export class AgentVersion {
 
 export type DraftState = 'draft' | 'review';
 
-/** Тексты черновика: инструкции и навыки по имени. В S3 пишутся только при публикации. */
+/** Draft texts: instructions and skills by name. Written to S3 only on publish. */
 export interface DraftTexts {
   instructions: string;
   skills: Record<string, string>;
 }
 
-/** То, чего нет в спеке core: название, описание, примеры запросов, роли запуска. */
+/** Fields not in the core spec: title, description, sample prompts, run roles. */
 export interface DraftMeta {
   title: string;
   description: string;
@@ -91,15 +105,15 @@ export interface DraftMeta {
 }
 
 /**
- * Черновик агента в конструкторе (agent-builder, «Черновик агента»): не больше одного у агента,
- * runtime его не видит. `revision` растёт при каждом сохранении — оптимистическая блокировка.
+ * Agent draft in the builder (agent-builder, "Agent draft"): at most one per agent,
+ * invisible to runtime. `revision` increments on every save — optimistic locking.
  */
 @Entity({ name: 'agent_draft' })
 export class AgentDraft {
   @PrimaryColumn({ type: 'varchar', length: 100 })
   agentId: string;
 
-  /** Спека без номера версии и ссылок на тексты: их назначает публикация. */
+  /** Spec without version number or text references: assigned on publish. */
   @Column({ type: 'jsonb' })
   spec: Record<string, unknown>;
 
@@ -115,19 +129,19 @@ export class AgentDraft {
   @Column({ type: 'int', default: 1 })
   revision: number;
 
-  /** От какой версии начат; `null` — у агента ещё нет версий. */
+  /** Base version this draft started from; `null` if the agent has no versions yet. */
   @Column({ type: 'int', nullable: true })
   baseVersion: number | null;
 
-  /** Кто отправил на проверку (`user:42`). */
+  /** Who submitted for review (`user:42`). */
   @Column({ type: 'varchar', length: 200, nullable: true })
   submittedBy: string | null;
 
-  /** Заметка об изменении, данная при отправке на проверку. */
+  /** Change note provided when submitting for review. */
   @Column({ type: 'text', nullable: true })
   note: string | null;
 
-  /** Причина отклонения проверяющим. */
+  /** Rejection reason from the reviewer. */
   @Column({ type: 'text', nullable: true })
   reviewNote: string | null;
 

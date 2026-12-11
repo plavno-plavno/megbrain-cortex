@@ -11,7 +11,7 @@ import type { BuilderForm, Policy } from "@/lib/builder/model";
 import type { Issue } from "@/lib/builder/states";
 import { useBuilder } from "./context";
 
-/** Сообщение разговора в формате AI SDK — экран хранит разговор и присылает его целиком на каждый шаг. */
+/** Conversation message in AI SDK format — the screen stores the conversation and sends it in full on every step. */
 type ModelMessage = { role: "user" | "assistant" | "tool"; content: unknown };
 interface ToolCall {
   toolCallId: string;
@@ -24,14 +24,14 @@ interface StepResult {
   text: string;
   model: { provider: string; id: string };
 }
-/** Строка ленты: реплика человека, ответ помощника или правка формы. */
+/** Feed item: user message, assistant reply, or form edit. */
 type Line = { kind: "user" | "assistant"; text: string } | { kind: "action"; text: string; ok: boolean };
 
 const MAX_STEPS = 8;
 
 /**
- * Помощник конструктора справа: человек пишет, что нужно, модель вызывает инструменты-правки, экран применяет их к
- * форме — результат сразу виден слева, черновик сохраняется автосохранением и проходит ту же проверку.
+ * Builder assistant on the right: the user describes what they need, the model calls edit tools, and the screen
+ * applies them to the form — changes appear on the left immediately, auto-save persists the draft, and the same validation runs.
  */
 export function AssistantPanel({ agentId, issues }: { agentId: string; issues: Issue[] }) {
   const { t, lang } = useI18n();
@@ -47,7 +47,7 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
   const [loaded, setLoaded] = useState(false);
   const historyUrl = `/admin/agents/${encodeURIComponent(agentId)}/draft/assist/history`;
 
-  // Разговор хранится на сервере (свой у каждого администратора по агенту) и переживает перезагрузку страницы.
+  // Conversation is stored on the server (per admin and agent) and survives page reloads.
   useEffect(() => {
     let live = true;
     api<{ messages: ModelMessage[]; lines: Line[] }>(historyUrl)
@@ -80,14 +80,14 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
     await persist([]);
   };
   useEffect(() => {
-    // Без return: в новых браузерах scrollIntoView возвращает Promise, React принял бы его за функцию очистки.
+    // Omit return: in modern browsers scrollIntoView returns a Promise, which React would treat as a cleanup function.
     void end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [lines, busy]);
 
   const opts = { shouldDirty: true, shouldValidate: true, shouldTouch: true } as const;
   const known = new Map(catalog.flatMap((g) => g.tools).map((x) => [x.key, x]));
 
-  /** Правка формы по вызову инструмента; ошибка возвращается модели, чтобы она исправилась. */
+  /** Form edit triggered by a tool call; any error is returned to the model so it can self-correct. */
   const apply = (c: ToolCall): { ok: boolean; result: unknown; label: string } => {
     const f = getValues();
     const i = c.input;
@@ -183,7 +183,7 @@ export function AssistantPanel({ agentId, issues }: { agentId: string; issues: I
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t("Помощник не ответил"));
     } finally {
-      // Разговор сохраняется и при ошибке модели: вопрос человека не теряется.
+      // Conversation is saved even on model error so the user's prompt is not lost.
       await persist(feed);
       setBusy(false);
     }

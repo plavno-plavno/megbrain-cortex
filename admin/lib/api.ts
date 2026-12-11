@@ -1,6 +1,6 @@
 "use client";
 
-/** Ошибка админ-API: код, сообщение и (для спеки агента) ошибки полей. */
+/** Admin API error: code, message, and (for agent spec) field errors. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -26,12 +26,12 @@ const csrf = () =>
     ?.slice(8) ?? "";
 
 let onUnauthorized: () => void = () => undefined;
-/** Что делать, когда сессия кончилась или отозвана (возврат на экран входа). */
+/** Handler for when the session expires or is revoked (redirect to login screen). */
 export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn;
 };
 
-/** Запрос к админ-API через прокси консоли: токен — в cookie HttpOnly, CSRF — в заголовке. */
+/** Admin API request via console proxy: token in HttpOnly cookie, CSRF token in header. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = init.method ?? "GET";
   const r = await fetch(`/api${path}`, {
@@ -52,7 +52,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     const detail = Array.isArray(raw) ? raw.join("; ") : typeof raw === "string" ? raw : "";
     const params = (json?.params ?? {}) as Record<string, string | number>;
     const known = (params.variant && ERRORS[`${code}.${params.variant}`]) || ERRORS[code] || ERRORS[String(r.status)];
-    // Текст — из словаря консоли; техническая подробность сервера — только к ошибкам проверки ввода.
+    // Message comes from the console dictionary; server technical details are only attached to input validation errors.
     const message = known ? tr(known, { detail, ...params }) + (WITH_DETAIL.has(code) && detail && !known.includes("{detail}") ? ` (${detail})` : "") : tr("Ошибка {status}", { status: r.status }) + (detail ? ` (${detail})` : "");
     throw new ApiError(r.status, code, message, (json?.errors as ApiError["errors"]) ?? []);
   }
@@ -60,8 +60,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 /**
- * Тексты ошибок по коду сервера (сервер присылает код и параметры, текст для человека строит консоль).
- * `код.вариант` — когда сервер уточняет вариант в `params.variant`. Подстановки — из `params`.
+ * Error messages by server code (server sends code and params; console builds the human-readable text).
+ * `code.variant` is used when the server specifies a variant in `params.variant`. Placeholders come from `params`.
  */
 const ERRORS: Record<string, string> = {
   forbidden: "Недостаточно прав для этого действия",
@@ -155,12 +155,12 @@ const ERRORS: Record<string, string> = {
   directory_sync_running: "Синхронизация уже идёт",
   vault_not_configured: "Хранилище секретов не настроено",
 };
-/** Коды, к тексту которых полезно приложить техническую подробность сервера. */
+/** Codes where appending technical details from the server to the message is useful. */
 const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permission", "connection_in_use", "agent_in_use", "invalid_connection", "invalid_database", "invalid_llm_connection", "invalid_spec", "400", "422"]);
 
 /**
- * Перевод и формат дат вне компонентов (сообщения об ошибках API, даты в списках): задаёт `I18nProvider`
- * при смене языка. По умолчанию — русский.
+ * Translation and date formatting outside components (API error messages, dates in lists): updated by
+ * `I18nProvider` on language change. Defaults to Russian.
  */
 let tr: (text: string, vars?: Record<string, string | number>) => string = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m)) : s);
 let dateLocale = "ru-RU";

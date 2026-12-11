@@ -13,10 +13,10 @@ import {
 import { startTestMcpServer, TestMcpServer } from '../utils/test-mcp-server';
 
 /**
- * Замер конструктора (change agent-builder, test-plan «Нагрузка», задача 8.2): публикация черновика
- * с 200 инструментами и инструкциями 50 КБ ≤ 2 с, сохранение черновика ≤ 300 мс.
- * Хранилище текстов — то же, что у приложения (S3 стенда, если задан `CORTEX_S3_*`).
- * Долгий набор, запускается отдельно:
+ * Builder benchmark (change agent-builder, test-plan "Load", task 8.2): publish draft
+ * with 200 tools and 50 KB instructions ≤ 2 s, save draft ≤ 300 ms.
+ * Text storage matches the app (env S3 if `CORTEX_S3_*` is set).
+ * Long-running suite, executed separately:
  * `CORTEX_LOAD=1 npx jest --config test/jest-e2e.config.js test/e2e/builder-load.e2e-spec.ts`.
  */
 const run = process.env.CORTEX_LOAD === '1' ? describe : describe.skip;
@@ -90,7 +90,7 @@ run('agent-builder: нагрузка', () => {
       .slice(0, 50);
     const c = await api('post', '', { title: 'Нагрузка конструктора', id });
     expect(c.status).toBe(201);
-    // Инструкции ≈ 50 КБ: абзацы с упоминаниями подключённых инструментов.
+    // Instructions ≈ 50 KB: paragraphs referencing connected tools.
     let instructions = '';
     for (let i = 0; instructions.length < 50_000; i++)
       instructions += `Шаг ${i}: проверь данные через /${names[i % TOOLS]} и сверь итог с предыдущим шагом.\n`;

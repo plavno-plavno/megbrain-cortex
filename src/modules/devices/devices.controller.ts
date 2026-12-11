@@ -25,7 +25,7 @@ class ReasonDto {
   reason?: string;
 }
 
-/** Устройства текущего пользователя: регистрация при входе и свой список. */
+/** Current user's devices: registration on sign-in and personal device list. */
 @ApiBearerAuth()
 @ApiTags('Devices')
 @Controller({ path: 'me/devices', version: '1' })
@@ -36,8 +36,8 @@ export class MyDevicesController {
   ) {}
 
   /**
-   * Регистрация устройства (задача 10.1). Тело не валидируется ValidationPipe: неполные данные
-   * дают `400 invalid_request` в формате клиента. Ответ — сессия устройства и его политика.
+   * Device registration (task 10.1). The body is not validated by ValidationPipe: incomplete data
+   * yields `400 invalid_request` in the client's format. Response: device session and its policy.
    */
   @Post()
   @HttpCode(200)
@@ -78,7 +78,7 @@ export class MyDevicesController {
   }
 }
 
-/** Устройства пользователей клиента для администратора и офицера безопасности (задачи 10.5, 10.6). */
+/** Client user devices for administrators and security officers (tasks 10.5, 10.6). */
 @ApiBearerAuth()
 @ApiTags('Devices')
 @Controller({ path: 'devices', version: '1' })

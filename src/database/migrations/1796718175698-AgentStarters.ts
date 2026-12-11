@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Примеры запросов агента из конструктора (концепт конструктора 5.9): хранятся рядом с агентом, не в спеке. */
+/** Agent sample prompts from the builder (builder concept 5.9): stored alongside the agent, not in the spec. */
 export class AgentStarters1796718175698 implements MigrationInterface {
   name = 'AgentStarters1796718175698';
 

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clearSession, cortexUrl, csrfOk, publicUrl, readSession } from "@/lib/server/session";
 
-/** Выход: сессия cortex отзывается, cookie стираются. */
+/** Logout: cortex session is revoked and cookies are cleared. */
 export async function POST(req: NextRequest) {
   if (!csrfOk(req)) return NextResponse.json({ code: "csrf" }, { status: 403 });
   const s = readSession(req);

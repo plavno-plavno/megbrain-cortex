@@ -16,7 +16,7 @@ import { VaultKv } from './vault-kv';
 
 const b64url = (b: Buffer) => b.toString('base64url');
 
-/** Ошибка подключения, понятная пользователю: показывается на странице после входа. */
+/** User-friendly connection error shown on the post-sign-in page. */
 export class MailboxError extends Error {
   constructor(
     readonly code:
@@ -38,7 +38,7 @@ interface Pending {
   verifier: string;
 }
 
-/** Утверждения ID-токена из ответа token-эндпоинта: получен напрямую по TLS, подпись не проверяется (OIDC Core 3.1.3.7). */
+/** ID token claims from the token endpoint response: received directly over TLS, signature is not verified (OIDC Core 3.1.3.7). */
 function idTokenClaims(idToken: unknown): Record<string, unknown> {
   if (typeof idToken !== 'string') return {};
   const part = idToken.split('.')[1];
@@ -53,8 +53,8 @@ function idTokenClaims(idToken: unknown): Record<string, unknown> {
 }
 
 /**
- * Подключение почтового ящика пользователя для уведомлений (спека `notification-channels`): OAuth Google и
- * Microsoft с PKCE, refresh-токен в vault, выдача megabrain-core короткоживущего токена доступа.
+ * User mailbox connection for notifications (spec `notification-channels`): Google and Microsoft OAuth
+ * with PKCE, refresh token in vault, short-lived access token issuance for megabrain-core.
  */
 @Injectable()
 export class MailboxService {
@@ -65,7 +65,7 @@ export class MailboxService {
     private readonly vault: VaultKv,
   ) {}
 
-  /** Провайдеры, которые можно предложить пользователю. */
+  /** Providers available to offer to the user. */
   providers(): MailProviderId[] {
     if (!this.vault.configured) return [];
     const p = this.config.get('mailbox', { infer: true })?.providers ?? {};
@@ -91,7 +91,7 @@ export class MailboxService {
     return `${base}/oauth/mailbox/${id}/callback`;
   }
 
-  /** Адрес входа у провайдера; состояние и PKCE — в Redis на 10 минут. */
+  /** Provider sign-in URL; state and PKCE are stored in Redis for 10 minutes. */
   async start(userId: number, providerId: string): Promise<{ url: string }> {
     const p = this.provider(providerId);
     const state = b64url(randomBytes(24));
@@ -141,7 +141,7 @@ export class MailboxService {
     return { ok: res.ok, json };
   }
 
-  /** Возврат от провайдера: обмен кода, refresh-токен — в vault, ящик — в профиль. */
+  /** Provider callback: code exchange, refresh token stored in vault, mailbox saved to profile. */
   async callback(
     providerId: string,
     q: { code?: string; state?: string; error?: string },
@@ -216,7 +216,7 @@ export class MailboxService {
     await this.ds.getRepository(MailAccount).delete({ id: a.id });
   }
 
-  /** Токен доступа для megabrain-core; отказ провайдера переводит ящик в «требуется повторный вход». */
+  /** Access token for megabrain-core; provider rejection transitions the mailbox to "reauth required". */
   async token(userId: number): Promise<MailboxToken> {
     const a = await this.account(userId);
     if (!a) return { state: 'none' };
@@ -252,7 +252,7 @@ export class MailboxService {
       }
       throw new Error('mail provider token refresh failed');
     }
-    // Microsoft выдаёт новый refresh-токен при каждом обновлении — сохраняем его.
+    // Microsoft issues a new refresh token on each refresh — save it.
     if (
       typeof json.refresh_token === 'string' &&
       json.refresh_token !== refresh

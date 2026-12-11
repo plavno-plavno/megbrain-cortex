@@ -22,9 +22,9 @@ import { RoleEntity } from '@modules/role/entities/role.entity';
 import { User } from '@usersModule/entities/user.entity';
 
 /**
- * Доступ роли к базе целиком: `none` — нет прав, `read` — все инструменты класса «чтение»,
- * `full` — все инструменты базы (запись и необратимые действия всё равно идут через согласование по классу риска).
- * `custom` — права выданы по отдельным инструментам и не совпадают ни с одним режимом.
+ * Role access to an entire database: `none` — no permissions, `read` — all read-class tools,
+ * `full` — all database tools (write and destructive actions still require approval by risk class).
+ * `custom` — permissions are granted per individual tool and match no preset mode.
  */
 export const DbAccessMode = z.enum(['none', 'read', 'full']);
 export type DbAccessMode = z.infer<typeof DbAccessMode>;
@@ -45,7 +45,7 @@ interface DbTools {
   read: string[];
 }
 
-/** Режим доступа роли к базе по выданным правам. */
+/** Role access mode for a database derived from granted permissions. */
 export function accessMode(
   db: string,
   tools: DbTools,
@@ -62,12 +62,12 @@ export function accessMode(
       .every((g, i) => g === own[i]);
   const hasNonRead = tools.all.length > tools.read.length;
   if (hasNonRead && same(tools.all)) return 'full';
-  // База только из инструментов чтения: «чтение» и «полный» совпадают, показывается «чтение».
+  // Database has only read tools: "read" and "full" are equivalent, so "read" is shown.
   if (tools.read.length > 0 && same(tools.read)) return 'read';
   return 'custom';
 }
 
-/** Права роли на базу для режима. */
+/** Role permissions on a database for a given mode. */
 export function grantsFor(
   db: string,
   tools: DbTools,
@@ -77,7 +77,7 @@ export function grantsFor(
   return (mode === 'read' ? tools.read : tools.all).map((t) => grantOf(db, t));
 }
 
-/** Раздел «Базы данных» консоли: базы с инструментами и матрица доступа ролей (admin-console). */
+/** Console "Databases" section: databases with tools and role access matrix (admin-console). */
 @ApiBearerAuth()
 @ApiTags('Console')
 @Controller({ path: 'admin/databases', version: '1' })
@@ -154,7 +154,7 @@ export class DatabasesController {
     };
   }
 
-  /** Массовая операция: выбранным ролям — выбранный режим на выбранные базы. */
+  /** Bulk operation: apply the selected mode for the selected roles to the selected databases. */
   @Put('access')
   @Permission({
     name: 'admin:roles:write',

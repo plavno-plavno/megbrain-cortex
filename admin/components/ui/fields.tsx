@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
 
-/** Поле с плавающей подписью и растущим подчёркиванием — как в клиенте (notifications.tsx). */
+/** Input field with floating label and expanding underline — matching the client (notifications.tsx). */
 export function Field({
   label,
   value,
@@ -41,7 +41,7 @@ export function Field({
   );
 }
 
-/** Многострочное поле в рамке — как поле ввода сообщения клиента. */
+/** Bordered multiline field — matching the client message input. */
 export function Area({ value, onChange, testId, rows = 8, placeholder, invalid, mono }: { value: string; onChange: (v: string) => void; testId: string; rows?: number; placeholder?: string; invalid?: boolean; mono?: boolean }) {
   return (
     <div
@@ -63,7 +63,7 @@ export function Area({ value, onChange, testId, rows = 8, placeholder, invalid, 
   );
 }
 
-/** Переключатель — копия клиента. */
+/** Toggle switch — matching the client. */
 export function Toggle({ checked, onChange, testId, disabled }: { checked: boolean; onChange: (v: boolean) => void; testId: string; disabled?: boolean }) {
   return (
     <label className={cn("relative inline-flex items-center", disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer")}>
@@ -74,7 +74,7 @@ export function Toggle({ checked, onChange, testId, disabled }: { checked: boole
   );
 }
 
-/** Выбор из вариантов-«таблеток» (фильтры, класс риска). */
+/** Selection from pill options (filters, risk class). */
 export function Pills<T extends string>({ value, options, onChange, testId, disabled }: { value: T | ""; options: { value: T | ""; label: string }[]; onChange: (v: T | "") => void; testId: string; disabled?: boolean }) {
   return (
     <div className="flex flex-wrap gap-1.5" data-testid={testId}>
@@ -98,7 +98,7 @@ export function Pills<T extends string>({ value, options, onChange, testId, disa
   );
 }
 
-/** Карточка-список в стиле клиента; разделителя после последней строки нет. */
+/** Client-style list card; no divider after the last row. */
 export function List({ children, testId, empty }: { children: ReactNode; testId?: string; empty?: string }) {
   const t = useT();
   const has = Array.isArray(children) ? children.length > 0 : !!children;
@@ -134,7 +134,7 @@ export function Badge({ tone = "muted", children, testId }: { tone?: "muted" | "
   );
 }
 
-/** Карточка-блок с заголовком. */
+/** Block card with a header. */
 export function Card({ title, children, actions, testId }: { title?: string; children: ReactNode; actions?: ReactNode; testId?: string }) {
   return (
     <section className="rounded-2xl border border-border bg-card px-5 py-4" data-testid={testId}>

@@ -11,12 +11,12 @@ import {
 import type { RiskClass } from '@megabrain/contracts/cortex';
 
 export type ConnectionAuthMode = 'none' | 'service_account' | 'user_account';
-/** Вид подключения: обычный MCP-сервер или база данных за MCP Toolbox (раздел «Базы данных» консоли). */
+/** Connection kind: regular MCP server or database behind MCP Toolbox (the "Databases" console section). */
 export const CONNECTION_KINDS = ['mcp', 'database'] as const;
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 /**
- * Движок базы — для иконки и подписи в консоли. Список — источники баз данных MCP Toolbox
- * (googleapis/mcp-toolbox, internal/sources) плюс MariaDB; `other` — всё остальное.
+ * Database engine — for the console icon and label. List matches MCP Toolbox database sources
+ * (googleapis/mcp-toolbox, internal/sources) plus MariaDB; `other` — everything else.
  */
 export const DB_ENGINES = [
   'postgres',
@@ -60,12 +60,12 @@ export type DbEngine = (typeof DB_ENGINES)[number];
 export type ConnectionStatus = 'open' | 'closed';
 
 /**
- * MCP-подключение клиента (connection-registry, «Запись подключения»). Секрета нет: только ссылка
- * `путь#поле` в KV v2 хранилища секретов для режима сервисной учётки.
+ * Client MCP connection (connection-registry, "Connection entry"). No secret stored: only a
+ * `path#field` reference in KV v2 secret storage for service account mode.
  */
 @Entity({ name: 'connection' })
 export class Connection {
-  /** Короткое имя: `erp`. Во внутреннем API — `mcp:erp`, в правах — `connection:use:erp:{tool}`. */
+  /** Short name: `erp`. In the internal API — `mcp:erp`, in permissions — `connection:use:erp:{tool}`. */
   @PrimaryColumn({ type: 'varchar', length: 64 })
   id: string;
 
@@ -96,7 +96,7 @@ export class Connection {
   @Column({ type: 'timestamptz', nullable: true })
   toolsRefreshedAt: Date | null;
 
-  /** Последняя ошибка получения списка инструментов (без секретов). */
+  /** Last error while fetching the tool list (without secrets). */
   @Column({ type: 'text', nullable: true })
   lastError: string | null;
 
@@ -107,7 +107,7 @@ export class Connection {
   updatedAt: Date;
 }
 
-/** Инструмент подключения, полученный с MCP-сервера (connection-registry, «Получение списка инструментов»). */
+/** Connection tool fetched from the MCP server (connection-registry, "Fetching the tool list"). */
 @Entity({ name: 'connection_tool' })
 @Unique(['connection', 'name'])
 export class ConnectionTool {
@@ -129,7 +129,7 @@ export class ConnectionTool {
   @Column({ type: 'varchar', length: 20, nullable: true })
   riskClass: RiskClass | null;
 
-  /** Сервер больше не объявляет инструмент: в права новых запусков он не попадает. */
+  /** The server no longer advertises this tool: it is excluded from permissions for new runs. */
   @Column({ type: 'boolean', default: false })
   missing: boolean;
 

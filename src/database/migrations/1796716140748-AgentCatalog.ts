@@ -28,7 +28,7 @@ export class AgentCatalog1796716140748 implements MigrationInterface {
     await queryRunner.query(
       `ALTER TABLE "agent_version" ADD CONSTRAINT "FK_10af2b0fa264665c95523e59a76" FOREIGN KEY ("agentId") REFERENCES "agent"("id") ON DELETE CASCADE ON UPDATE NO ACTION`,
     );
-    // Версия агента неизменяема (agent-catalog, «Неизменяемость версии»): правка строки запрещена на уровне базы.
+    // Agent version is immutable (agent-catalog, "Version immutability"): row updates are forbidden at the database level.
     await queryRunner.query(
       `CREATE FUNCTION agent_version_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'agent_version is immutable'; END $$`,
     );

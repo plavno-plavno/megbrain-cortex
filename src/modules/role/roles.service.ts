@@ -75,7 +75,7 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
         throw new NotFoundException(`Role with id ${id} not found`);
       }
       const saved = await m.save(RoleEntity, role);
-      // Права и политика устройства роли влияют на токены её пользователей.
+      // Role permissions and device policy affect the tokens of its users.
       await this.moduleRef.get(PolicyVersionService, { strict: false }).bump(m);
       return saved;
     });
@@ -150,13 +150,11 @@ export class RolesService extends ServiceAbstract<RoleEntity> {
         });
       }
 
-      // Мягко удалённые пользователи не считаются держателями, но их связь с ролью удаляется вместе с ролью.
+      // Soft-deleted users do not count as role holders, but their role links are deleted along with the role.
       await m.query('DELETE FROM user_role WHERE "roleId" = $1', [id]);
 
       const deleteResult = await m.delete(RoleEntity, id);
-      await this.moduleRef
-        .get(PolicyVersionService, { strict: false })
-        .bump(m);
+      await this.moduleRef.get(PolicyVersionService, { strict: false }).bump(m);
       await this.moduleRef.get(AuditService, { strict: false }).record(m, {
         actor,
         action: 'role.deleted',

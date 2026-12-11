@@ -1,16 +1,16 @@
 import { ConfigService } from '@nestjs/config';
 import { AllConfigType } from '@config/config.type';
 
-/** Канал сессии MCP-клиента: токен с аудиторией ресурса `/mcp`, действует только там (cortex-mcp-server). */
+/** MCP client session channel: token scoped to `/mcp` resource audience, valid only there (cortex-mcp-server). */
 export const MCP_CHANNEL = 'mcp';
 
-/** Внешний адрес cortex (как у страниц входа). */
+/** External cortex URL (same as login pages). */
 export const publicBase = (config: ConfigService<AllConfigType>) =>
   (
     config.getOrThrow('sso', { infer: true }).publicUrl ||
     config.getOrThrow('cortex', { infer: true }).issuer
   ).replace(/\/+$/, '');
 
-/** Адрес ресурса MCP (RFC 8707/9728) — он же аудитория токенов MCP-клиентов. */
+/** MCP resource URL (RFC 8707/9728) — also the audience for MCP client tokens. */
 export const mcpResource = (config: ConfigService<AllConfigType>) =>
   `${publicBase(config)}/mcp`;

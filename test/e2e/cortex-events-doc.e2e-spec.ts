@@ -8,7 +8,7 @@ import { RoleEntity } from '../../src/modules/role/entities/role.entity';
 import { OutboxEvent } from '../../src/modules/outbox/outbox-event.entity';
 import { createUser, login, startApp, TestApp, unique } from '../utils/app';
 
-// Задачи 9.7, 10.7: примеры событий и регистрации устройства из docs/contracts проходят проверку.
+// Tasks 9.7, 10.7: event and device registration examples from docs/contracts pass validation.
 const read = (f: string) =>
   readFileSync(join(__dirname, '../../docs/contracts', f), 'utf8');
 const blocks = (doc: string, prefix: string) =>
@@ -42,7 +42,7 @@ describe('docs/contracts/cortex-events.md и devices.md', () => {
     const doc = read('devices.md');
     const [req] = blocks(doc, 'register-request');
     const [res] = blocks(doc, 'register-response');
-    // Своя роль с политикой из документа: общая роль `employee` могут менять другие тесты.
+    // Custom role with policy from the doc: shared `employee` role may be modified by other tests.
     const policy = res.json.policy as {
       allowRoots: boolean;
       allowWrite: boolean;

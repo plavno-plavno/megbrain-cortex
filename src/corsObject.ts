@@ -1,7 +1,7 @@
-// CORS для cortex: консоль администратора ходит в API через свой BFF (design, решение об админ-консоли),
-// клиент и runtime — не из браузера. Поэтому по умолчанию чужие origin не допускаются; список
-// разрешённых задаёт установка через CORTEX_CORS_ORIGINS (через запятую).
-// `preflightContinue: false` обязателен: иначе OPTIONS уходит в роутер и получает 404 без заголовков.
+// CORS for cortex: the admin console calls the API through its own BFF (design, admin console decision),
+// while the client and runtime are non-browser. Thus, external origins are disallowed by default; the list
+// of allowed origins is configured per installation via CORTEX_CORS_ORIGINS (comma-separated).
+// `preflightContinue: false` is required: otherwise OPTIONS reaches the router and returns 404 without headers.
 const origins = (process.env.CORTEX_CORS_ORIGINS ?? '')
   .split(',')
   .map((s) => s.trim())

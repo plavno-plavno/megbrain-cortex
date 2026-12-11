@@ -52,8 +52,8 @@ const unprocessable = (e: unknown) => {
 };
 
 /**
- * Контакты для уведомлений в своём профиле (задача 3.8). Меняет их только сам пользователь:
- * маршрута, задающего номер другому пользователю, нет ни у кого, в том числе у администратора.
+ * Notification contacts on the user's own profile (task 3.8). Only the user can change them:
+ * no route exists to set another user's phone number, not even for administrators.
  */
 @ApiBearerAuth()
 @ApiTags('Profile')
@@ -72,7 +72,7 @@ export class MyNotificationsController {
     return this.settings.view(req.user.id);
   }
 
-  /** Канал и удаление номера. Новый номер сохраняется только через подтверждение кодом. */
+  /** Channel update and phone removal. A new phone number is saved only after code verification. */
   @Put()
   async put(
     @Request() req: { user: User },
@@ -108,7 +108,7 @@ export class MyNotificationsController {
     return this.settings.view(req.user.id);
   }
 
-  /** Пробное уведомление по настроенному каналу: не чаще раза в 30 секунд. */
+  /** Test notification over the configured channel: rate-limited to once per 30 seconds. */
   @Post('test')
   @HttpCode(202)
   async test(@Request() req: { user: User }) {
@@ -138,7 +138,7 @@ export class MyNotificationsController {
   }
 }
 
-/** Подтверждение номера WhatsApp кодом. */
+/** Verify WhatsApp phone number with code. */
 @ApiBearerAuth()
 @ApiTags('Profile')
 @Controller({ path: 'me/phone', version: '1' })
@@ -180,7 +180,7 @@ export class MyPhoneController {
     return this.settings.view(req.user.id);
   }
 
-  /** Удалить номер: канал возвращается на почту. */
+  /** Remove phone number: reverts the channel to email. */
   @Delete()
   async remove(@Request() req: { user: User }) {
     await this.ds
@@ -193,7 +193,7 @@ export class MyPhoneController {
   }
 }
 
-/** Внутренний API контактов для megabrain-core (`UserContacts` контракта). */
+/** Internal contacts API for megabrain-core (contract `UserContacts`). */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/users', version: VERSION_NEUTRAL })
 export class InternalContactsController {
@@ -203,7 +203,7 @@ export class InternalContactsController {
     private readonly verification: PhoneVerificationService,
   ) {}
 
-  /** Номер и код подтверждения для отправки в WhatsApp. */
+  /** Phone number and verification code for sending via WhatsApp. */
   @Get(':userId/phone-verifications/:verificationId')
   @Internal('internal:runtime')
   async phoneVerification(
@@ -237,7 +237,7 @@ export class InternalContactsController {
         : null,
       email,
       phone: u.phone ?? null,
-      // Без номера и без e-mail внешнего канала нет: core оставляет уведомление в клиенте.
+      // Without a phone number or email there is no external channel: core keeps the notification in-app.
       preferredChannel: u.phone
         ? u.notificationChannel
         : email
@@ -247,7 +247,7 @@ export class InternalContactsController {
   }
 }
 
-/** Личные настройки текущего пользователя: язык системы. Меняет только сам пользователь, права не нужны. */
+/** Current user's personal preferences: system language. Editable only by the user themselves; no permissions required. */
 @ApiBearerAuth()
 @ApiTags('Profile')
 @Controller({ path: 'me/settings', version: '1' })

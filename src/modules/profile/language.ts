@@ -1,4 +1,4 @@
-/** Языки системы (9, в т. ч. RTL арабский и урду). Пока язык не выбран — русский. */
+/** System languages (9, including RTL Arabic and Urdu). Defaults to Russian until selected. */
 export const LANGUAGES = [
   'ru',
   'en',

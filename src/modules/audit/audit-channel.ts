@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
- * Канал, через который пришло действие (cortex-mcp-server, «Аудит действий через MCP»). Задаётся только
- * внутри процесса — модулем MCP вокруг ретрансляции в admin API; снаружи его подделать нельзя.
+ * Channel through which the action arrived (cortex-mcp-server, "Auditing actions via MCP"). Set only
+ * in-process by the MCP module around proxying to admin API; cannot be forged externally.
  */
 export interface AuditChannel {
   via: 'mcp';

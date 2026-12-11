@@ -49,8 +49,8 @@ export function buildRunningWorkflowQuery(
 }
 
 /**
- * Общий клиент Temporal (концепт observability 5.3): ленивое подключение для
- * подготовки пользователей (`ProvisioningService`) и наблюдаемости/отмены запусков (`ObservabilityService`).
+ * Shared Temporal client (observability concept 5.3): lazy connection for
+ * user provisioning (`ProvisioningService`) and run observability/cancellation (`ObservabilityService`).
  */
 @Injectable()
 export class TemporalService implements OnModuleDestroy {
@@ -84,7 +84,7 @@ export class TemporalService implements OnModuleDestroy {
         connection,
         client: new Client({ connection, namespace: t.namespace }),
       }));
-      // Неудачное подключение не кэшируем: следующий вызов попробует снова.
+      // Do not cache a failed connection: the next call will retry.
       this.connPromise.catch(() => {
         this.connPromise = undefined;
       });
@@ -99,7 +99,7 @@ export class TemporalService implements OnModuleDestroy {
     await c?.connection.close().catch(() => undefined);
   }
 
-  /** Список запущенных workflow по Visibility Search Attributes (tenant, owner, agent, space). */
+  /** List running workflows by Visibility Search Attributes (tenant, owner, agent, space). */
   async listRunningWorkflows(
     filter: RunningWorkflowFilter,
   ): Promise<RunningWorkflowInfo[]> {
@@ -121,8 +121,8 @@ export class TemporalService implements OnModuleDestroy {
   }
 
   /**
-   * Остановка запущенного workflow: приоритетно через сигнал `cancel` с причиной,
-   * с безопасным fallback на `handle.cancel()` при отсутствии обработчика.
+   * Stop a running workflow: preferentially via `cancel` signal with a reason,
+   * with a safe fallback to `handle.cancel()` if no handler is registered.
    */
   async cancelRunWorkflow(
     workflowId: string,

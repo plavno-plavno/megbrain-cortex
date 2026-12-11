@@ -4,11 +4,14 @@ import {
   type AgentSpec,
   type ApprovalPolicy,
 } from '@megabrain/contracts';
-import type { RiskClass } from '@megabrain/contracts/cortex';
+import {
+  PAGE_CREATE_TOOL_KEY,
+  type RiskClass,
+} from '@megabrain/contracts/cortex';
 
 /**
- * «Стало опаснее» (design agent-builder, решение 4): чистая функция над двумя спеками и доступом к запуску.
- * `model_changed` — только для сведения, риск не повышает.
+ * "Became riskier" (design agent-builder, decision 4): pure function over two specs and run access.
+ * `model_changed` is informational only and does not increase risk.
  */
 export type RiskCode =
   | 'tool_added'
@@ -20,7 +23,7 @@ export type RiskCode =
 
 export interface RiskChange {
   code: RiskCode;
-  /** Повышает ли риск: `false` только у `model_changed`. */
+  /** Whether it increases risk: `false` only for `model_changed`. */
   raises: boolean;
   path: string;
   tool?: string;
@@ -28,7 +31,7 @@ export interface RiskChange {
   to?: unknown;
 }
 
-/** Строгость политик: ослаблением считается переход к менее строгой. */
+/** Policy strictness: moving to a less strict one counts as weakening. */
 const STRICTNESS: Record<ApprovalPolicy, number> = {
   never: 0,
   steered: 1,
@@ -41,7 +44,7 @@ export const approvalWeakened = (from: ApprovalPolicy, to: ApprovalPolicy) =>
 
 export interface Side {
   spec: AgentSpec;
-  /** Роли, которым разрешён запуск агента. */
+  /** Roles allowed to run the agent. */
   run: readonly string[];
 }
 
@@ -55,6 +58,7 @@ export function riskDelta(
     (prev ? specTools(prev.spec) : []).map((t) => [t.key, t.approval]),
   );
   for (const t of specTools(next.spec)) {
+    if (t.key === PAGE_CREATE_TOOL_KEY) continue;
     const was = before.get(t.key);
     if (was === undefined) {
       const cls = classOf(t.key);
@@ -77,7 +81,7 @@ export function riskDelta(
       });
     }
   }
-  // Возможности: наблюдения и запуск других агентов (концепт конструктора 5.5).
+  // Capabilities: observations and running other agents (builder concept 5.5).
   if (
     next.spec.capabilities.canCreateWatch &&
     !prev?.spec.capabilities.canCreateWatch

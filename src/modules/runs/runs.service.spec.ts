@@ -1,10 +1,23 @@
-import { AgentVersion } from '@modules/agents/agent.entity';
+import {
+  PAGE_BUILDER_AGENT_ID,
+  PAGE_CREATE_TOOL_KEY,
+  PAGE_SYSTEM_TOOL_KEYS,
+  type CapabilityTokenClaims,
+} from '@megabrain/contracts/cortex';
+import { Agent, AgentVersion } from '@modules/agents/agent.entity';
 import { SpaceAgent } from '@modules/spaces/entities/space-agent.entity';
 import { SpaceConnection } from '@modules/spaces/entities/space-connection.entity';
 import { SpaceMember } from '@modules/spaces/entities/space-member.entity';
 import { Space } from '@modules/spaces/entities/space.entity';
-import { TenantPolicy } from './run.entity';
-import { RunsService } from './runs.service';
+import { StatusEnum } from '@modules/statuses/statuses.enum';
+import { User } from '@usersModule/entities/user.entity';
+import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
+import {
+  isForbiddenPageBuilderTool,
+  isValidDataSourcePath,
+  resolveClientFacing,
+  RunsService,
+} from './runs.service';
 
 describe('RunsService.compute (личная и Space авторизация)', () => {
   const sampleSpec = {
@@ -178,21 +191,28 @@ describe('RunsService.compute (личная и Space авторизация)', (
         getRepository: (entity: unknown) => {
           if (entity === Space) {
             return {
-              findOneBy: () => Promise.resolve({ id: 'spc_test', status: 'active' }),
+              findOneBy: () =>
+                Promise.resolve({ id: 'spc_test', status: 'active' }),
             };
           }
           if (entity === SpaceMember) {
             return {
               findOneBy: () =>
                 Promise.resolve(
-                  opts.role ? { spaceId: 'spc_test', subjectId: 2, role: opts.role } : null,
+                  opts.role
+                    ? { spaceId: 'spc_test', subjectId: 2, role: opts.role }
+                    : null,
                 ),
             };
           }
           if (entity === SpaceAgent) {
             return {
               findOneBy: () =>
-                Promise.resolve(opts.attached ? { spaceId: 'spc_test', agentId: 'sales-report' } : null),
+                Promise.resolve(
+                  opts.attached
+                    ? { spaceId: 'spc_test', agentId: 'sales-report' }
+                    : null,
+                ),
             };
           }
           throw new Error(`unexpected repository: ${String(entity)}`);
@@ -212,19 +232,646 @@ describe('RunsService.compute (личная и Space авторизация)', (
 
     it('допускает встроенного оркестратора harness для редактора без записи в SpaceAgent', async () => {
       const { svc, m } = makeAdmitMgr({ role: 'editor', attached: false });
-      await expect(svc.admitSpace(m, 2, 'harness', 'spc_test')).resolves.toBe('editor');
+      await expect(svc.admitSpace(m, 2, 'harness', 'spc_test')).resolves.toBe(
+        'editor',
+      );
     });
 
     it('отклоняет viewer даже для harness и неприкреплённых обычных агентов для editor', async () => {
-      const { svc: viewerSvc, m: viewerM } = makeAdmitMgr({ role: 'viewer', attached: false });
-      await expect(viewerSvc.admitSpace(viewerM, 2, 'harness', 'spc_test')).rejects.toMatchObject({
+      const { svc: viewerSvc, m: viewerM } = makeAdmitMgr({
+        role: 'viewer',
+        attached: false,
+      });
+      await expect(
+        viewerSvc.admitSpace(viewerM, 2, 'harness', 'spc_test'),
+      ).rejects.toMatchObject({
         response: { code: 'forbidden' },
       });
 
-      const { svc: editorSvc, m: editorM } = makeAdmitMgr({ role: 'editor', attached: false });
-      await expect(editorSvc.admitSpace(editorM, 2, 'sales-report', 'spc_test')).rejects.toMatchObject({
-        response: { code: 'forbidden', message: 'agent is not attached to space' },
+      const { svc: editorSvc, m: editorM } = makeAdmitMgr({
+        role: 'editor',
+        attached: false,
       });
+      await expect(
+        editorSvc.admitSpace(editorM, 2, 'sales-report', 'spc_test'),
+      ).rejects.toMatchObject({
+        response: {
+          code: 'forbidden',
+          message: 'agent is not attached to space',
+        },
+      });
+    });
+  });
+
+  describe('generic-page-agent: clientFacing, автоподключение page.create@1 и делегирование page-builder', () => {
+    it('resolveClientFacing: явный флаг, fallback harness/spaceId, fail-closed для обычных и всегда false для системного', () => {
+      const custom = { kind: 'custom' as const, origin: 'tenant' as const };
+      const system = { kind: 'system' as const, origin: 'platform' as const };
+      expect(
+        resolveClientFacing(
+          { agentId: 'sales-report', clientFacing: true },
+          custom,
+        ),
+      ).toBe(true);
+      expect(
+        resolveClientFacing(
+          { agentId: 'harness', clientFacing: false },
+          custom,
+        ),
+      ).toBe(false);
+      expect(
+        resolveClientFacing(
+          { agentId: 'sales-report', spaceId: 'spc_1', clientFacing: false },
+          custom,
+        ),
+      ).toBe(false);
+      expect(resolveClientFacing({ agentId: 'harness' }, custom)).toBe(true);
+      expect(
+        resolveClientFacing(
+          { agentId: 'sales-report', spaceId: 'spc_1' },
+          custom,
+        ),
+      ).toBe(true);
+      expect(resolveClientFacing({ agentId: 'sales-report' }, custom)).toBe(
+        false,
+      );
+      expect(
+        resolveClientFacing(
+          { agentId: PAGE_BUILDER_AGENT_ID, clientFacing: true },
+          system,
+        ),
+      ).toBe(false);
+      expect(
+        resolveClientFacing(
+          { agentId: PAGE_BUILDER_AGENT_ID, spaceId: 'spc_1' },
+          system,
+        ),
+      ).toBe(false);
+    });
+
+    it('isValidDataSourcePath принимает inbox/|docs/|artifacts/ и отклоняет .., /, .derived/ и управляющие символы', () => {
+      expect(isValidDataSourcePath('inbox/report.csv')).toBe(true);
+      expect(isValidDataSourcePath('docs/q3/sales.json')).toBe(true);
+      expect(
+        isValidDataSourcePath('artifacts/page-builder/run-1/old.html'),
+      ).toBe(true);
+
+      expect(isValidDataSourcePath('/docs/a.csv')).toBe(false);
+      expect(isValidDataSourcePath('docs/../secret.txt')).toBe(false);
+      expect(isValidDataSourcePath('docs/./a.csv')).toBe(false);
+      expect(isValidDataSourcePath('.derived/index.json')).toBe(false);
+      expect(isValidDataSourcePath('other/file.csv')).toBe(false);
+      expect(isValidDataSourcePath('docs/bad\nname.csv')).toBe(false);
+      expect(isValidDataSourcePath('docs/bad\x00.csv')).toBe(false);
+    });
+
+    it('isForbiddenPageBuilderTool блокирует page.create@1, space.*, fs.*, device, mcp:* и web.fetch*', () => {
+      expect(isForbiddenPageBuilderTool(PAGE_CREATE_TOOL_KEY, 'system')).toBe(
+        true,
+      );
+      expect(isForbiddenPageBuilderTool('space.read@1', 'space')).toBe(true);
+      expect(isForbiddenPageBuilderTool('space.save_artifact@1', 'space')).toBe(
+        true,
+      );
+      expect(isForbiddenPageBuilderTool('fs.read@1', 'device')).toBe(true);
+      expect(isForbiddenPageBuilderTool('custom.dev@1', 'device')).toBe(true);
+      expect(isForbiddenPageBuilderTool('mcp:erp/stock.get', 'mcp')).toBe(true);
+      expect(isForbiddenPageBuilderTool('web.fetch@1', 'web-fetch')).toBe(true);
+      expect(isForbiddenPageBuilderTool('page.write_files@1', 'sandbox')).toBe(
+        false,
+      );
+      expect(isForbiddenPageBuilderTool('page.review@1', 'llm')).toBe(false);
+    });
+
+    it('compute автоподключает page.create@1 и can_run_agents=[page-builder] для clientFacing=true при активном page-builder', async () => {
+      const { svc, m } = makeService([]);
+      const granted = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: true,
+        pageBuilderActive: true,
+      });
+      expect(granted.tools).toContainEqual({
+        key: PAGE_CREATE_TOOL_KEY,
+        approval: 'never',
+        risk: 'read',
+      });
+      expect(granted.canRunAgents).toEqual([PAGE_BUILDER_AGENT_ID]);
+
+      // Headless / watch (clientFacing=false) does NOT receive page.create@1.
+      const headless = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: false,
+        pageBuilderActive: true,
+      });
+      expect(headless.tools.some((t) => t.key === PAGE_CREATE_TOOL_KEY)).toBe(
+        false,
+      );
+      expect(headless.canRunAgents).toBeUndefined();
+
+      // Stopped page-builder removes page.create@1 and can_run_agents.
+      const stopped = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: true,
+        pageBuilderActive: false,
+      });
+      expect(stopped.tools.some((t) => t.key === PAGE_CREATE_TOOL_KEY)).toBe(
+        false,
+      );
+      expect(stopped.canRunAgents).toBeUndefined();
+    });
+
+    it('полный цикл authorize / renew / upgrade для клиентских запусков и делегированного page-builder (в т.ч. в Space и при остановке)', async () => {
+      const agents = new Map<string, Agent>([
+        [
+          'harness',
+          {
+            id: 'harness',
+            origin: 'tenant',
+            kind: 'custom',
+            status: 'active',
+            currentVersion: 1,
+          } as Agent,
+        ],
+        [
+          'sales-report',
+          {
+            id: 'sales-report',
+            origin: 'tenant',
+            kind: 'custom',
+            status: 'active',
+            currentVersion: 1,
+          } as Agent,
+        ],
+        [
+          PAGE_BUILDER_AGENT_ID,
+          {
+            id: PAGE_BUILDER_AGENT_ID,
+            origin: 'platform',
+            kind: 'system',
+            status: 'active',
+            currentVersion: 1,
+          } as Agent,
+        ],
+      ]);
+
+      const pageBuilderSpec = {
+        id: PAGE_BUILDER_AGENT_ID,
+        version: 1,
+        owner: { tenant: 'acme', createdBy: 'platform' },
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+        instructions: 'blob://agents/acme/page-builder/1/instructions.md',
+        tools: [
+          ...PAGE_SYSTEM_TOOL_KEYS.map((k) => ({
+            ref: `registry:${k}`,
+            approval: 'never',
+          })),
+          // Even if a corrupted spec contained forbidden tools, defense-in-depth MUST strip them:
+          { ref: 'registry:page.create@1' },
+          { ref: 'registry:space.save_artifact@1' },
+          { ref: 'registry:fs.read@1' },
+          { ref: 'registry:web.fetch@1' },
+          { ref: 'mcp:erp', allow: ['stock.get'] },
+        ],
+        capabilities: { canCreateWatch: false, canRunAgents: [] },
+        limits: { maxSteps: 80, maxTokens: 4_000_000, timeout: '15m' },
+      };
+      const parentSpec = {
+        id: 'sales-report',
+        version: 1,
+        owner: { tenant: 'acme', createdBy: 'user:1' },
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+        instructions: 'blob://sales.md',
+        tools: [
+          { ref: 'registry:fs.read@1' },
+          { ref: 'registry:web.fetch@1' },
+          { ref: 'mcp:erp', allow: ['stock.get'] },
+        ],
+        limits: { maxSteps: 50, maxTokens: 1_000_000, timeout: '1h' },
+      };
+
+      const runs = new Map<string, RunGrant>();
+      const permSets = new Map<
+        string,
+        { id: number; runId: string; hash: string; tools: any[] }[]
+      >();
+      let permSeq = 1;
+      const issuedTokens = new Map<string, CapabilityTokenClaims>();
+
+      const m: any = {
+        query: () => Promise.resolve([]),
+        createQueryBuilder: () => ({
+          insert: () => ({
+            into: () => ({
+              values: (val: any) => ({
+                orIgnore: () => ({
+                  execute: () => {
+                    const list = permSets.get(val.runId) ?? [];
+                    if (!list.some((x) => x.hash === val.hash)) {
+                      list.push({ id: permSeq++, ...val });
+                      permSets.set(val.runId, list);
+                    }
+                    return Promise.resolve();
+                  },
+                }),
+              }),
+            }),
+          }),
+        }),
+        getRepository: (entity: unknown) => {
+          if (entity === User) {
+            return {
+              findOne: ({ where: { id } }: any) =>
+                Promise.resolve({ id, status: { id: StatusEnum.active } }),
+            };
+          }
+          if (entity === Agent) {
+            return {
+              findOneBy: ({ id }: any) =>
+                Promise.resolve(agents.get(id) ?? null),
+            };
+          }
+          if (entity === AgentVersion) {
+            return {
+              findOneBy: ({ agent: { id }, version }: any) => {
+                if (version !== 1) return Promise.resolve(null);
+                const spec =
+                  id === PAGE_BUILDER_AGENT_ID
+                    ? pageBuilderSpec
+                    : { ...parentSpec, id };
+                return Promise.resolve({
+                  version: 1,
+                  spec: JSON.stringify(spec),
+                });
+              },
+            };
+          }
+          if (entity === RunGrant) {
+            return {
+              findOneBy: ({ runId }: any) =>
+                Promise.resolve(runs.get(runId) ?? null),
+              save: (row: RunGrant) => {
+                runs.set(row.runId, { ...row });
+                return Promise.resolve({ ...row });
+              },
+            };
+          }
+          if (entity === RunPermissionSet) {
+            return {
+              findOne: ({ where: { runId } }: any) => {
+                const list = permSets.get(runId) ?? [];
+                return Promise.resolve(list[list.length - 1] ?? null);
+              },
+            };
+          }
+          if (entity === TenantPolicy) {
+            return {
+              findOneBy: () =>
+                Promise.resolve({
+                  id: 1,
+                  deniedTools: [],
+                  maxSteps: null,
+                  maxTokens: null,
+                  maxRunSeconds: null,
+                }),
+            };
+          }
+          if (entity === Space) {
+            return {
+              findOneBy: ({ id }: any) =>
+                Promise.resolve(
+                  id === 'spc_01' ? { id: 'spc_01', status: 'active' } : null,
+                ),
+            };
+          }
+          if (entity === SpaceMember) {
+            return {
+              findOneBy: ({ spaceId, subjectId }: any) =>
+                Promise.resolve(
+                  spaceId === 'spc_01' && subjectId === 1
+                    ? { spaceId: 'spc_01', subjectId: 1, role: 'editor' }
+                    : null,
+                ),
+            };
+          }
+          if (entity === SpaceAgent) {
+            return {
+              findOneBy: ({ spaceId, agentId }: any) =>
+                Promise.resolve(
+                  spaceId === 'spc_01' && agentId === 'sales-report'
+                    ? { spaceId: 'spc_01', agentId: 'sales-report' }
+                    : null,
+                ),
+            };
+          }
+          if (entity === SpaceConnection) {
+            return { findBy: () => Promise.resolve([]) };
+          }
+          throw new Error(`unexpected repository: ${String(entity)}`);
+        },
+      };
+
+      const ds: any = {
+        manager: m,
+        transaction: async <T>(fn: (mgr: any) => Promise<T>) => fn(m),
+      };
+      const authz: any = {
+        permissionsOfUser: () =>
+          Promise.resolve([
+            'agent:run:harness',
+            'agent:run:sales-report',
+            'tool:use:fs.read',
+            'tool:use:web.fetch',
+            'connection:use:erp:stock.get',
+          ]),
+      };
+      const tools: any = {
+        check: (refs: string[]) =>
+          Promise.resolve(
+            refs.map((ref) => {
+              if ((PAGE_SYSTEM_TOOL_KEYS as readonly string[]).includes(ref)) {
+                return {
+                  ref,
+                  status: 'ok' as const,
+                  riskClass: 'read' as const,
+                  queue:
+                    ref === 'page.review@1'
+                      ? ('llm' as const)
+                      : ('sandbox' as const),
+                  systemOnly: true,
+                  autoAttach: 'none' as const,
+                  managedByPlatform: true,
+                };
+              }
+              if (ref === PAGE_CREATE_TOOL_KEY) {
+                return {
+                  ref,
+                  status: 'ok' as const,
+                  riskClass: 'read' as const,
+                  queue: 'system' as const,
+                  systemOnly: false,
+                  autoAttach: 'client-facing' as const,
+                  managedByPlatform: true,
+                };
+              }
+              if (ref === 'space.save_artifact@1') {
+                return {
+                  ref,
+                  status: 'ok' as const,
+                  riskClass: 'write' as const,
+                  queue: 'space' as const,
+                  systemOnly: false,
+                  autoAttach: 'none' as const,
+                  managedByPlatform: false,
+                };
+              }
+              return {
+                ref,
+                status: 'ok' as const,
+                riskClass: 'read' as const,
+                queue: ref.startsWith('fs.')
+                  ? ('device' as const)
+                  : ('web-fetch' as const),
+                systemOnly: false,
+                autoAttach: 'none' as const,
+                managedByPlatform: false,
+              };
+            }),
+          ),
+        availableWithQueueTo: (_granted: string[], refs: string[]) =>
+          Promise.resolve(
+            refs
+              .filter((r) => r === 'fs.read@1' || r === 'web.fetch@1')
+              .map((ref) => ({
+                ref,
+                riskClass: 'read' as const,
+                queue:
+                  ref === 'fs.read@1'
+                    ? ('device' as const)
+                    : ('web-fetch' as const),
+                systemOnly: false,
+              })),
+          ),
+      };
+      const connections: any = {
+        availableTo: (_granted: string[], refs: string[]) =>
+          Promise.resolve(
+            refs
+              .filter((r) => r === 'mcp:erp/stock.get')
+              .map((ref) => ({ ref, riskClass: 'read' as const })),
+          ),
+      };
+      const keys: any = {
+        sign: (_purpose: string, claims: CapabilityTokenClaims) => {
+          const tok = `tok:${claims.run_id}:${claims.jti}`;
+          issuedTokens.set(tok, claims);
+          return Promise.resolve(tok);
+        },
+        verify: (_purpose: string, token: string) => {
+          const c = issuedTokens.get(token);
+          if (!c) return Promise.reject(new Error('invalid'));
+          return Promise.resolve(c);
+        },
+      };
+      const policy: any = { current: () => Promise.resolve(1) };
+      const config: any = {
+        getOrThrow: () => ({
+          issuer: 'megabrain-cortex',
+          tenant: 'acme',
+          capabilityTokenTtlSec: 300,
+          toolsHashThresholdBytes: 8192,
+        }),
+      };
+
+      const svc = new RunsService(
+        ds,
+        authz,
+        tools,
+        connections,
+        keys,
+        policy,
+        config,
+      );
+
+      // 1. Client-facing parent run gets page.create@1 + can_run_agents.
+      const parentRes = await svc.authorize({
+        runId: 'run-parent',
+        userId: 'user:1',
+        agentId: 'sales-report',
+        version: 1,
+        clientFacing: true,
+      });
+      const parentClaims = issuedTokens.get(parentRes.token)!;
+      expect(parentClaims.tools?.map((t) => t.key)).toContain(
+        PAGE_CREATE_TOOL_KEY,
+      );
+      expect(parentClaims.can_run_agents).toEqual([PAGE_BUILDER_AGENT_ID]);
+
+      // 2. Delegated page-builder child run bypasses narrowToParent and gets EXACTLY 7 page.*@1 tools.
+      const childRes = await svc.authorize({
+        runId: 'run-pb-1',
+        userId: 'user:1',
+        agentId: PAGE_BUILDER_AGENT_ID,
+        version: 1,
+        parentRunId: 'run-parent',
+        dataSources: ['docs/sales.csv'],
+      });
+      const childClaims = issuedTokens.get(childRes.token)!;
+      expect(childClaims.tools).toEqual(
+        [...PAGE_SYSTEM_TOOL_KEYS].sort().map((key) => ({
+          key,
+          approval: 'never',
+          risk: 'read',
+        })),
+      );
+      expect(childClaims.can_run_agents).toBeUndefined();
+      expect(childClaims.space_access).toEqual({
+        read: ['docs/sales.csv'],
+        writePrefix: 'artifacts/page-builder/run-pb-1/',
+      });
+
+      // 3. Anti-recursion: page-builder cannot delegate to page-builder.
+      await expect(
+        svc.authorize({
+          runId: 'run-pb-rec',
+          userId: 'user:1',
+          agentId: PAGE_BUILDER_AGENT_ID,
+          version: 1,
+          parentRunId: 'run-pb-1',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+
+      // 4. Headless parent (without page.create@1) cannot delegate to page-builder.
+      await svc.authorize({
+        runId: 'run-headless',
+        userId: 'user:1',
+        agentId: 'sales-report',
+        version: 1,
+        clientFacing: false,
+      });
+      await expect(
+        svc.authorize({
+          runId: 'run-pb-no-perm',
+          userId: 'user:1',
+          agentId: PAGE_BUILDER_AGENT_ID,
+          version: 1,
+          parentRunId: 'run-headless',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+
+      // 5. Foreign user parent -> 404 not_found.
+      await expect(
+        svc.authorize({
+          runId: 'run-pb-other-user',
+          userId: 'user:2',
+          agentId: PAGE_BUILDER_AGENT_ID,
+          version: 1,
+          parentRunId: 'run-parent',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'not_found' } });
+
+      // 6. Direct headless page-builder without parentRunId and without clientFacing=true -> 403.
+      await expect(
+        svc.authorize({
+          runId: 'run-pb-headless',
+          userId: 'user:1',
+          agentId: PAGE_BUILDER_AGENT_ID,
+          version: 1,
+        }),
+      ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+
+      // 7. Direct clientFacing=true launch of page-builder succeeds with empty space_access.read.
+      const directRes = await svc.authorize({
+        runId: 'run-pb-direct',
+        userId: 'user:1',
+        agentId: PAGE_BUILDER_AGENT_ID,
+        version: 1,
+        clientFacing: true,
+      });
+      expect(issuedTokens.get(directRes.token)!.space_access).toEqual({
+        read: [],
+        writePrefix: 'artifacts/page-builder/run-pb-direct/',
+      });
+
+      // 8. Space parent -> delegated page-builder gets space_role='agent' without SpaceAgent, rejects spaceId mismatch.
+      await svc.authorize({
+        runId: 'run-space-parent',
+        userId: 'user:1',
+        agentId: 'sales-report',
+        version: 1,
+        spaceId: 'spc_01',
+      });
+      await expect(
+        svc.authorize({
+          runId: 'run-pb-bad-space',
+          userId: 'user:1',
+          agentId: PAGE_BUILDER_AGENT_ID,
+          version: 1,
+          parentRunId: 'run-space-parent',
+          spaceId: 'spc_other',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'forbidden' } });
+      const spaceChild = await svc.authorize({
+        runId: 'run-pb-space',
+        userId: 'user:1',
+        agentId: PAGE_BUILDER_AGENT_ID,
+        version: 1,
+        parentRunId: 'run-space-parent',
+        spaceId: 'spc_01',
+        dataSources: [],
+      });
+      expect(issuedTokens.get(spaceChild.token)).toMatchObject({
+        space_id: 'shared:spc_01',
+        space_role: 'agent',
+        space_access: {
+          read: [],
+          writePrefix: 'artifacts/page-builder/run-pb-space/',
+        },
+      });
+
+      // 9. Renew on page-builder preserves space_access.read from run_grant.
+      const childRenewed = await svc.renew('run-pb-1', childRes.token);
+      expect(issuedTokens.get(childRenewed.token)!.space_access).toEqual({
+        read: ['docs/sales.csv'],
+        writePrefix: 'artifacts/page-builder/run-pb-1/',
+      });
+
+      // 10. Emergency stop of page-builder: renew on page-builder -> 403 agent_stopped; renew on parent strips page.create@1.
+      agents.get(PAGE_BUILDER_AGENT_ID)!.status = 'stopped';
+      await expect(
+        svc.renew('run-pb-1', childRenewed.token),
+      ).rejects.toMatchObject({
+        response: { code: 'agent_stopped' },
+      });
+      const parentAfterStop = await svc.renew('run-parent', parentRes.token);
+      expect(
+        issuedTokens
+          .get(parentAfterStop.token)!
+          .tools?.some((t) => t.key === PAGE_CREATE_TOOL_KEY),
+      ).toBe(false);
+      expect(
+        issuedTokens.get(parentAfterStop.token)!.can_run_agents,
+      ).toBeUndefined();
+
+      // 11. Resume restores page.create@1 on parent renew.
+      agents.get(PAGE_BUILDER_AGENT_ID)!.status = 'active';
+      const parentAfterResume = await svc.renew(
+        'run-parent',
+        parentAfterStop.token,
+      );
+      expect(
+        issuedTokens
+          .get(parentAfterResume.token)!
+          .tools?.some((t) => t.key === PAGE_CREATE_TOOL_KEY),
+      ).toBe(true);
+      expect(issuedTokens.get(parentAfterResume.token)!.can_run_agents).toEqual(
+        [PAGE_BUILDER_AGENT_ID],
+      );
     });
   });
 });

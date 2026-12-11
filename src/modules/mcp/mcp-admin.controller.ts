@@ -48,9 +48,9 @@ const Patch = z
   .strict();
 
 /**
- * «Настройки системы → Доступ через MCP» (cortex-mcp-server, задачи 5.2, 1.2): включение сервера, адрес и
- * команда подключения, клиенты и их сессии, отзыв. Право `admin:mcp:use` объявлено здесь: оно открывает
- * подключение к `/mcp`, а не маршрут.
+ * "System settings → MCP access" (cortex-mcp-server, tasks 5.2, 1.2): server toggle, endpoint URL and
+ * connection command, clients and their sessions, revocation. Permission `admin:mcp:use` is declared here: it
+ * authorizes connecting to `/mcp`, not an individual route.
  */
 @ApiBearerAuth()
 @ApiTags('MCP access')
@@ -137,7 +137,7 @@ export class McpAdminController {
     return this.get();
   }
 
-  /** Отзыв клиента: новые входы и обновления отклоняются, все его сессии закрываются. */
+  /** Client revocation: new sign-ins and refreshes are rejected, and all client sessions are closed. */
   @Delete('clients/:id')
   @Permission(EDIT)
   async revokeClient(@Param('id') id: string, @Request() req: { user: User }) {

@@ -11,7 +11,7 @@ import { StatusEnum } from '@modules/statuses/statuses.enum';
 import { JwtPayloadType } from './types/jwt-payload.type';
 import { RequestWithSession } from './types/request-with-session.type';
 
-/** Параметры passport-jwt: подпись ключом `session` по `kid`, ES256, `aud` сессионного токена. */
+/** passport-jwt options: signed by `session` key via `kid`, ES256, session token `aud`. */
 export function sessionTokenOptions(
   keys: KeysService,
 ): StrategyOptionsWithRequest {
@@ -35,8 +35,8 @@ export function sessionTokenOptions(
 }
 
 /**
- * Пользователь по сессионному токену. Сессия проверяется в базе: отзыв сессии (выход, отключение
- * пользователя, отзыв устройства) действует в cortex сразу (design, решение 4).
+ * User from session token. Session is checked in the database: session revocation (sign-out, disabling
+ * user, device revocation) takes effect in cortex immediately (design, decision 4).
  */
 export async function userFromSessionToken(
   request: RequestWithSession,

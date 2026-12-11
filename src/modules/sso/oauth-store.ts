@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import Redis from 'ioredis';
 
 /**
- * Короткоживущие записи входа в Redis: незавершённый вход у провайдера, одноразовый код авторизации.
- * `take` читает и удаляет запись атомарно — код нельзя предъявить дважды.
+ * Short-lived login records in Redis: pending provider login, one-time authorization code.
+ * `take` reads and deletes the entry atomically so a code cannot be redeemed twice.
  */
 @Injectable()
 export class OAuthStore {

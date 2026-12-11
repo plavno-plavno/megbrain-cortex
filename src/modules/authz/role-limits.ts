@@ -1,6 +1,6 @@
 import { EntityManager } from 'typeorm';
 
-/** Лимиты и квоты пользователя: по каждому — наибольшее значение среди его ролей (несколько ролей — design 1б). */
+/** User limits and quotas: for each, the maximum value across their roles (multiple roles — design 1b). */
 export interface UserLimits {
   maxSteps: number;
   maxTokens: number;
@@ -28,7 +28,7 @@ export async function userLimits(
   };
 }
 
-/** Есть ли у пользователя право маршрута nova (`@Permission`, таблица `permission`) через его роли. */
+/** Whether the user has the nova route permission (`@Permission`, `permission` table) via their roles. */
 export async function userHasRoutePermission(
   m: EntityManager,
   userId: number,

@@ -69,7 +69,7 @@ describe('группа 10: реестр устройств', () => {
         allowWrite: false,
         uploadFileTypes: ['csv', 'docx', 'md', 'pdf', 'pptx', 'txt', 'xlsx'],
       });
-      // 10.2: claim device_id и отдельная сессия.
+      // 10.2: claim device_id and separate session.
       const c = claimsOf(res.body.session.access_token);
       expect(c.device_id).toBe(id);
       expect(c.sid).not.toBe(claimsOf(u.token).sid);

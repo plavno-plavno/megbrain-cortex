@@ -1,4 +1,4 @@
-# Консоль администратора cortex (admin-console, задача 11.12): Next standalone.
+# Cortex admin console (admin-console, task 11.12): Next standalone.
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

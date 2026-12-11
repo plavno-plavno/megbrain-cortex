@@ -30,7 +30,7 @@ const EDIT = {
   resource: 'admin',
 };
 
-/** Вид для админ-API: есть ли ключ — да, сам ключ — никогда (его нет в базе). */
+/** Admin API view: whether a key exists is exposed, never the key itself (it is not in the database). */
 const view = (c: LlmConnection) => ({
   id: c.id,
   title: c.title,
@@ -45,7 +45,7 @@ const view = (c: LlmConnection) => ({
   updatedAt: c.updatedAt,
 });
 
-/** Настройки системы → подключения к LLM. */
+/** System settings → LLM connections. */
 @ApiBearerAuth()
 @ApiTags('Settings')
 @Controller({ path: 'admin/settings/llm', version: '1' })
@@ -67,7 +67,7 @@ export class LlmAdminController {
     return view(await this.llm.create(body, userRef(req.user.id)));
   }
 
-  /** Проверка до сохранения или для сохранённого подключения: доступность и список моделей. */
+  /** Pre-save or saved connection check: reachability and model list. */
   @Post('probe')
   @HttpCode(200)
   @Permission(EDIT)
@@ -75,7 +75,7 @@ export class LlmAdminController {
     return this.llm.probe(body);
   }
 
-  /** Модель встроенного помощника cortex (конструктор агентов). */
+  /** Built-in cortex assistant model (agent builder). */
   @Get('harness')
   @Permission(READ)
   harness() {
@@ -106,7 +106,7 @@ export class LlmAdminController {
   }
 }
 
-/** Подключения к LLM для runtime (`LlmConnections`): ссылки на ключи в vault, значений нет. */
+/** LLM connections for runtime (`LlmConnections`): vault key references only, no secret values. */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/llm-connections', version: VERSION_NEUTRAL })
 export class InternalLlmController {

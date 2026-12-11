@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Разговор с помощником конструктора: свой у каждого администратора по каждому агенту, удаляется вместе с агентом. */
+/** Conversation with the builder assistant: per admin and per agent, deleted along with the agent. */
 export class AgentAssistantChat1796725000000 implements MigrationInterface {
   name = 'AgentAssistantChat1796725000000';
 

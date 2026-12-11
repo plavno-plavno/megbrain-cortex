@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Check, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** Чекбокс в стиле консоли: белая заливка при выборе, «—» — выбрана часть группы. */
+/** Console-style checkbox: white fill when checked, "—" when part of a group is selected. */
 export function Checkbox({ checked, indeterminate, onChange, disabled, testId, label }: { checked: boolean; indeterminate?: boolean; onChange: (v: boolean) => void; disabled?: boolean; testId?: string; label?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {

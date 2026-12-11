@@ -15,7 +15,7 @@ import {
   unique,
 } from '../utils/app';
 
-// Задача 6.7: примеры из docs/contracts/agent-catalog.md выполняются против сервиса.
+// Task 6.7: examples from docs/contracts/agent-catalog.md execute against the service.
 const doc = readFileSync(
   join(__dirname, '../../docs/contracts/agent-catalog.md'),
   'utf8',
@@ -45,7 +45,7 @@ describe('docs/contracts/agent-catalog.md', () => {
       .get(AuthzService)
       .setRolePermissions(run.id, ['agent:run:price-watch']);
     const author = await roles.findOneByOrFail({ name: 'agent-author' });
-    // `user:42` из документа — пример: подставляем владельца, созданного тестом.
+    // `user:42` from the doc is an example: substitute the owner created by the test.
     const created = await createUser(t, { roles: [author, run] });
     const ownerId = created.user.id;
     req.spec.owner.createdBy = `user:${ownerId}`;
@@ -62,7 +62,7 @@ describe('docs/contracts/agent-catalog.md', () => {
     expect(up.status).toBe(201);
     expect(up.body).toEqual(block('upload-response'));
 
-    // Публикует владелец: его сессионный токен.
+    // Published by the owner: using their session token.
     const token = (await login(t, created.email, created.password)).token;
     await request(t.url)
       .post('/api/v1/agents/price-watch/versions/1/publish')

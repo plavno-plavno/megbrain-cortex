@@ -25,7 +25,7 @@ export interface RoleRow {
   users: number;
 }
 
-/** Форма права `ресурс:действие[:уточнение]` — та же, что проверяет cortex (authz/permission.ts). */
+/** Permission format `resource:action[:qualifier]` — the same one checked by cortex (authz/permission.ts). */
 const PART = /^[a-z][a-z0-9_-]*$/;
 const QUALIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:/@-]*$/;
 export function grantError(g: string, t: T = (s, v) => translate({}, s, v)): string | null {
@@ -275,7 +275,7 @@ function RoleCard({
   );
 }
 
-/** Новая роль: имя (латиница) и описание; права и политика — в карточке роли после создания. */
+/** New role: name (Latin characters) and description; permissions and policy are set in the role card after creation. */
 function CreateRole({ onBack, onCreated }: { onBack: () => void; onCreated: (id: number) => Promise<void> }) {
   const t = useT();
   const [f, setF] = useState({ name: "", description: "" });

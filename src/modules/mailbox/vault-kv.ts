@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AllConfigType } from '@config/config.type';
 
-/** Секреты в хранилище с API Vault (на стенде — OpenBao), движок KV v2. Значения не логируются. */
+/** Secrets in a Vault-compatible store (OpenBao in dev/staging), KV v2 engine. Values are never logged. */
 @Injectable()
 export class VaultKv {
   constructor(private readonly config: ConfigService<AllConfigType>) {}
@@ -51,7 +51,7 @@ export class VaultKv {
     return body.data?.data ?? null;
   }
 
-  /** Есть ли секрет по пути — по метаданным, без чтения значения. */
+  /** Checks whether a secret exists at the path via metadata, without reading its value. */
   async exists(path: string): Promise<boolean> {
     const res = await fetch(this.url(path, 'metadata'), {
       headers: { 'x-vault-token': this.opts.token },
@@ -62,7 +62,7 @@ export class VaultKv {
     return true;
   }
 
-  /** Удаляет секрет со всеми версиями. */
+  /** Deletes a secret along with all its versions. */
   async remove(path: string): Promise<void> {
     const res = await fetch(this.url(path, 'metadata'), {
       method: 'DELETE',

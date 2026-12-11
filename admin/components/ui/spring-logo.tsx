@@ -4,10 +4,10 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Логотип-спираль megabrain с той же подложкой, что у надписи: тёмно-фиолетовый градиент и видео волны,
- * вырезанные по форме исходного логотипа (`/media/logo-mask.png`). Раскрывается как пружина: разворот
- * с затухающими колебаниями и проявление от центра к краю (стили — globals.css, `.spring-logo`).
- * Клик повторяет раскрытие. `compact` — светлее, для маленького размера в боковой панели.
+ * megabrain spiral logo with the same backdrop as the wordmark: dark purple gradient and wave video
+ * clipped to the original logo shape (`/media/logo-mask.png`). Expands like a spring: unrolling
+ * with damped oscillation and revealing from center to edge (styles in globals.css, `.spring-logo`).
+ * Clicking replays the reveal. `compact` uses a lighter treatment for the small sidebar size.
  */
 export function SpringLogo({ className, compact = false }: { className?: string; compact?: boolean }) {
   const [run, setRun] = useState(0);
@@ -28,8 +28,8 @@ export function SpringLogo({ className, compact = false }: { className?: string;
 }
 
 /**
- * Маленькая спираль-логотип (значок помощника и индикатор загрузки). `spin` — вращение пружиной:
- * каждый оборот с разгоном и торможением. Цвет — фиолетовый градиент, `tone="current"` — цвет текста.
+ * Small spiral logo (assistant icon and loading indicator). `spin` enables spring rotation:
+ * each turn accelerates and decelerates. Color is a purple gradient, or text color when `tone="current"`.
  */
 export function SpiralMark({ spin = false, tone = "brand", className }: { spin?: boolean; tone?: "brand" | "current"; className?: string }) {
   return <span aria-hidden="true" className={cn("spiral-mark inline-block shrink-0", tone === "current" ? "bg-current" : "spiral-brand", spin && "spiral-spin", className)} />;

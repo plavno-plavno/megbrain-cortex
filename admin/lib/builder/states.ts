@@ -6,7 +6,7 @@ export interface Issue {
   message: string;
 }
 
-/** Пути ошибок react-hook-form: вложенный объект ошибок → список `путь: сообщение`. */
+/** react-hook-form error paths: nested error object → list of `path: message`. */
 export function flattenErrors(errors: unknown, prefix = ""): Issue[] {
   if (!errors || typeof errors !== "object") return [];
   const e = errors as Record<string, unknown>;
@@ -15,8 +15,8 @@ export function flattenErrors(errors: unknown, prefix = ""): Issue[] {
 }
 
 /**
- * Состояние разделов слева: ошибка, если есть ошибка проверки в разделе; предупреждение — если есть предупреждение;
- * иначе готов. Разделы без содержимого в текущей спеке (Запуск, Журнал) — без состояния, если им не передано своё.
+ * Status of the left-hand sections: error if the section has a validation error; warning if it has a warning;
+ * otherwise ready. Sections without content in the current spec (Run, Log) have no status unless given their own.
  */
 export function sectionStates(errors: Issue[], warnings: Issue[], extra: Partial<Record<SectionKey, SectionState>> = {}): Record<SectionKey, SectionState> {
   const out = Object.fromEntries(SECTIONS.map((s) => [s.key, s.key === "launch" || s.key === "journal" ? "none" : "ok"])) as Record<SectionKey, SectionState>;

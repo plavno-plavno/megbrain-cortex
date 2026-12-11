@@ -14,14 +14,14 @@ import { OutboxService } from '@modules/outbox/outbox.service';
 import { userRef } from '@utils/ids/external-id';
 import { IdentityClaims } from './oidc-client';
 
-/** Пользователь отключён администратором: вход не выдаёт токенов. */
+/** User is disabled by an administrator: login issues no tokens. */
 export class UserDisabledError extends Error {}
 
 /**
- * Заведение пользователя при первом входе через OIDC и роли по группам (задача 3.3).
- * Роли из отображения групп пересчитываются при каждом входе (до SCIM другого способа узнать
- * об изменении групп нет); роли, назначенные администратором вне отображения, сохраняются.
- * Если ни одной роли не осталось — роль по умолчанию.
+ * User provisioning on first OIDC login and group-based role mapping (task 3.3).
+ * Mapped roles from groups are recomputed on every login (prior to SCIM there is no other way to detect
+ * group changes); roles assigned by an administrator outside the mapping are preserved.
+ * If no roles remain, the default role is assigned.
  */
 @Injectable()
 export class UserProvisioning {
@@ -44,7 +44,7 @@ export class UserProvisioning {
     const wantedNames = new Set(groups.flatMap((g) => sso.groupRoles[g] ?? []));
 
     return this.ds.transaction(async (m) => {
-      // Два одновременных первых входа одного сотрудника не создают двух пользователей.
+      // Two concurrent first logins for the same employee do not create two users.
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `sso:${id.sub}`,
       ]);
@@ -99,7 +99,7 @@ export class UserProvisioning {
       user = await m.save(User, user);
       if (!created && before !== after) {
         const pv = await this.policy.bump(m);
-        // Группы провайдера дали другие роли — runtime пересчитывает права запусков (задача 9.5).
+        // Provider groups yielded different roles — runtime recomputes run permissions (task 9.5).
         await this.outbox.enqueue(m, {
           type: 'user.roles_changed',
           pv,

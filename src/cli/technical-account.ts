@@ -1,9 +1,9 @@
 /**
- * Учётки внутреннего API:
- *   npm run account -- create <name> <permission>[,<permission>…]   — печатает токен один раз
+ * Internal API accounts:
+ *   npm run account -- create <name> <permission>[,<permission>…]   — prints token once
  *   npm run account -- disable <name>
- * Права: `internal:runtime` (megabrain-core), `internal:ci` (загрузка версий агентов),
- * `internal:tools` (регистрация инструментов при релизе воркеров), `internal:ping`.
+ * Permissions: `internal:runtime` (megabrain-core), `internal:ci` (uploading agent versions),
+ * `internal:tools` (tool registration on worker release), `internal:ping`.
  */
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';

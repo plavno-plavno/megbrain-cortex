@@ -24,7 +24,7 @@ interface RegistryServer {
   >;
 }
 
-/** Запись реестра → запись каталога; только удалённые серверы со streamable HTTP и без шаблонов в адресе. */
+/** Registry entry → catalog entry; only remote servers with streamable HTTP and no URL templates. */
 export function fromRegistry(
   s: RegistryServer,
 ): Omit<McpCatalogEntry, 'id' | 'updatedAt'> | null {
@@ -36,7 +36,7 @@ export function fromRegistry(
   if (meta?.status && meta.status !== 'active') return null;
   const title = (s.server.title || s.server.name).slice(0, 300);
   return {
-    // Имя без `io.github.`: иначе всё с GitHub-аккаунта автора попадало бы в «Разработку».
+    // Name without `io.github.`: otherwise everything from the author's GitHub account would fall into "Development".
     category: categoryOf(
       `${title} ${s.server.name.replace(/^io\.github\.[^/]+\//, '')} ${s.server.description ?? ''}`,
     ),
@@ -62,8 +62,8 @@ export function fromRegistry(
   };
 }
 
-/** Каталог MCP-серверов: поиск для мастера и загрузка из официального реестра MCP. */
-/** Продукты, официальный сервер которых публикует другая компания (Jira → Atlassian). */
+/** MCP server catalog: search for the wizard and loading from the official MCP registry. */
+/** Products whose official server is published by another company (Jira → Atlassian). */
 const VENDOR_ALIASES: Record<string, string[]> = {
   jira: ['atlassian'],
   confluence: ['atlassian'],
@@ -87,7 +87,7 @@ export class McpCatalogService {
   private readonly log = new Logger(McpCatalogService.name);
   private running: Promise<void> | null = null;
   private progress = { loaded: 0, error: null as string | null };
-  /** Иконки в памяти процесса: адрес → картинка (или `null` — не загрузилась). */
+  /** In-memory icons: URL → image (or `null` if failed to load). */
   private readonly icons = new Map<string, Icon | null>();
 
   constructor(
@@ -109,7 +109,7 @@ export class McpCatalogService {
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 5);
-    // Имя без `io.github.`: иначе «github» находит половину реестра.
+    // Name without `io.github.`: otherwise "github" matches half the registry.
     const name = `lower(regexp_replace(e.name, '^io\.github\.', ''))`;
     const hostOf = `('.' || lower(substring(e.url from '^https?://([^/:]+)')) || '.')`;
     const esc = (w: string) => w.replace(/[%_\\]/g, '\\$&');
@@ -119,7 +119,7 @@ export class McpCatalogService {
         { [`w${i}`]: `%${esc(w)}%`, [`h${i}`]: `%.${esc(w)}.%` },
       ),
     );
-    // Счётчики категорий — по поиску и фильтру «официальный», без фильтра категории.
+    // Category counters — based on search and the "official" filter, without the category filter.
     const facetsQb = qb.clone();
     if (filter.official !== undefined) {
       qb.andWhere('e.official = :official', { official: filter.official });
@@ -130,8 +130,8 @@ export class McpCatalogService {
     if (filter.category)
       qb.andWhere('e.category = :category', { category: filter.category });
     if (words.length) {
-      // Порядок: официальный сервер искомого сервиса (Jira → Atlassian) → прочие официальные →
-      // остальные; внутри — по близости совпадения в названии.
+      // Order: official server of the searched service (Jira → Atlassian) → other official servers →
+      // the rest; within each group — by title match proximity.
       const vendors = [words[0], ...(VENDOR_ALIASES[words[0]] ?? [])].map(esc);
       const own = vendors
         .map(
@@ -146,7 +146,7 @@ export class McpCatalogService {
       vendors.forEach((v, i) => {
         params[`own${i}a`] = `%.${v}/%`;
         params[`own${i}b`] = `io.github.${v}/%`;
-        // Основной домен сервиса (mcp.stripe.com), а не поддомен чужого (stripe.usefulapi.io).
+        // Root domain of the service (mcp.stripe.com), not a third-party subdomain (stripe.usefulapi.io).
         params[`own${i}c`] = `\\.${v.replace(/[^a-z0-9-]/g, '')}\\.[a-z]+\\.$`;
       });
       qb.orderBy(`CASE WHEN e.official AND (${own}) THEN 0 ELSE 1 END`)
@@ -193,7 +193,7 @@ export class McpCatalogService {
     };
   }
 
-  /** Загрузка в фоне; повторный вызов во время загрузки ничего не начинает. */
+  /** Background load; a repeated call while loading does not start a new one. */
   refresh(actor: string, fetchImpl: typeof fetch = fetch) {
     if (!this.running) {
       this.progress = { loaded: 0, error: null };
@@ -217,7 +217,7 @@ export class McpCatalogService {
       u.searchParams.set('limit', '100');
       u.searchParams.set('version', 'latest');
       if (cursor) u.searchParams.set('cursor', cursor);
-      // Реестр иногда рвёт соединение посреди загрузки: страница повторяется до 4 раз.
+      // The registry occasionally drops the connection mid-load: page fetch is retried up to 4 times.
       let j!: { servers: RegistryServer[]; metadata?: { nextCursor?: string } };
       for (let attempt = 1; ; attempt++) {
         try {
@@ -233,7 +233,7 @@ export class McpCatalogService {
       const rows = j.servers
         .map(fromRegistry)
         .filter((x): x is NonNullable<typeof x> => !!x);
-      // Одно имя может прийти дважды на странице — последняя версия побеждает.
+      // The same name can appear twice on a page — the latest version wins.
       const byName = new Map(rows.map((x) => [x.name, x]));
       if (byName.size)
         await this.ds

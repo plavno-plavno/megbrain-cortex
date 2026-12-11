@@ -27,6 +27,7 @@ import {
 import { TechnicalAccount } from '@modules/technical-accounts/technical-account.entity';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { AgentsService, InvalidSpecError } from './agents.service';
+import { assertNotReservedAgentId } from './platform/guards';
 
 const UploadBody = z.object({
   spec: z.unknown(),
@@ -45,7 +46,7 @@ const body = (raw: unknown) => {
   return r.data as { spec: unknown; title?: string; description?: string };
 };
 
-/** API для CI (задача 6.4): загрузка версии технической учёткой от имени автора — владельца из спеки. */
+/** CI API (task 6.4): upload a version with a technical account on behalf of the author — the owner from the spec. */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/agents', version: VERSION_NEUTRAL })
 export class CiAgentsController {
@@ -56,6 +57,14 @@ export class CiAgentsController {
   @Internal('internal:agents:upload')
   async upload(@Body() raw: unknown, @CurrentAccount() a: TechnicalAccount) {
     const b = body(raw);
+    const rawId =
+      typeof (b.spec as { id?: unknown } | null)?.id === 'string'
+        ? (b.spec as { id: string }).id
+        : null;
+    if (rawId) {
+      assertNotReservedAgentId(rawId);
+      await this.agents.assertMutableById(rawId);
+    }
     const author = parseUserRef(
       String(
         (b.spec as { owner?: { createdBy?: unknown } } | null)?.owner
@@ -73,7 +82,7 @@ export class CiAgentsController {
   }
 }
 
-/** Внутренний API каталога для runtime (задача 6.6; контракт `AgentInfo`, `AgentVersionResponse`, `AvailableAgents`). */
+/** Internal catalog API for runtime (task 6.6; contract `AgentInfo`, `AgentVersionResponse`, `AvailableAgents`). */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1', version: VERSION_NEUTRAL })
 export class InternalAgentsController {
@@ -87,7 +96,7 @@ export class InternalAgentsController {
     return a;
   }
 
-  /** Спека отдаётся строкой, как сохранена: повторное чтение побайтно одинаково. */
+  /** Spec is returned as a raw string as stored: repeated reads are byte-for-byte identical. */
   @Get('agents/:agentId/versions/:version')
   @Internal('internal:runtime')
   @Header('content-type', 'application/json; charset=utf-8')
@@ -110,7 +119,7 @@ export class InternalAgentsController {
   }
 }
 
-/** Каталог для администратора и автора (задачи 6.4, 6.5). */
+/** Catalog for admin and author (tasks 6.4, 6.5). */
 @ApiBearerAuth()
 @ApiTags('Agents')
 @Controller({ path: 'agents', version: '1' })
@@ -128,7 +137,10 @@ export class AgentsAdminController {
       id: a.id,
       title: a.title,
       description: a.description,
-      owner: userRef(a.owner.id),
+      owner: a.owner ? userRef(a.owner.id) : 'platform',
+      origin: a.origin,
+      kind: a.kind,
+      source: a.source,
       status: a.status,
       currentVersion: a.currentVersion,
       createdAt: a.createdAt,
@@ -148,7 +160,10 @@ export class AgentsAdminController {
       id: a.id,
       title: a.title,
       description: a.description,
-      owner: userRef(a.owner.id),
+      owner: a.owner ? userRef(a.owner.id) : 'platform',
+      origin: a.origin,
+      kind: a.kind,
+      source: a.source,
       status: a.status,
       currentVersion: a.currentVersion,
       versions: await this.agents.versions(agentId),
@@ -182,7 +197,7 @@ export class AgentsAdminController {
     return this.agents.upload(body(raw), req.user.id, userRef(req.user.id));
   }
 
-  /** Версия неизменяема: правка — только новой версией. */
+  /** Version is immutable: edits require a new version (and system agents return 403 system_agent_immutable). */
   @Put(':agentId/versions/:version')
   @Patch(':agentId/versions/:version')
   @Permission({
@@ -190,7 +205,8 @@ export class AgentsAdminController {
     description: 'Upload agent versions',
     resource: 'admin',
   })
-  immutable(): never {
+  async immutable(@Param('agentId') agentId: string): Promise<never> {
+    await this.agents.assertMutableById(agentId);
     throw new ConflictException({
       code: 'version_immutable',
       message: 'agent versions are immutable: upload a new version',

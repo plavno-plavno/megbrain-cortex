@@ -56,7 +56,7 @@ import { SpacesModule } from '@modules/spaces/spaces.module';
 import { ConsoleModule } from '@modules/console/console.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
-/** Модули cortex (design, решение 1): основа nova без магазина, платежей, AI и прочего. */
+/** cortex modules (design, decision 1): nova base without store, payments, AI, etc. */
 export const ModulesRunning = [
   McpModule,
   UtilServices,

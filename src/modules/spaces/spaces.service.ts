@@ -307,8 +307,7 @@ export class SpacesService {
       users: userRows.map((u) => ({
         userId: userRef(u.id),
         numericId: u.id,
-        name:
-          [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email,
+        name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email,
         email: u.email,
         departmentId: u.department_id ?? null,
         departmentName: u.department_name ?? null,
@@ -564,6 +563,13 @@ export class SpacesService {
       await this.lockActiveSpaceForOwner(m, spaceId, actor);
       const agent = await m.getRepository(Agent).findOneBy({ id: agentId });
       if (!agent) throw new NotFoundException({ code: 'agent_not_found' });
+      if (agent.kind === 'system' || agent.origin === 'platform') {
+        throw new ConflictException({
+          code: 'system_agent_managed',
+          message:
+            'system platform agents are available automatically and cannot be manually attached to a space',
+        });
+      }
       if (agent.currentVersion === null || agent.status !== 'active') {
         throw new ConflictException({
           code: 'agent_not_active',
@@ -862,7 +868,7 @@ export class SpacesService {
     return this.buildSpaceCard(this.ds.manager, spaceId, actor);
   }
 
-  // --- Internal API для megabrain-core ---
+  // --- Internal API for megabrain-core ---
 
   async internalGetSpace(spaceId: string) {
     const space = await this.ds
@@ -940,9 +946,16 @@ export class SpacesService {
       pv,
     });
 
+    const fullName = [user.firstName, user.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    const userName = fullName || user.email || ref;
+
     return {
       spaceId,
       userId: ref,
+      userName,
       role: member.role,
       spaceToken,
     };

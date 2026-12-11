@@ -23,19 +23,19 @@ import {
   DB_ENGINES,
 } from './connection.entity';
 
-/** Право на инструмент подключения: `connection:use:{подключение}:{инструмент}` (identity-access, «Формат прав»). */
+/** Connection tool permission: `connection:use:{connection}:{tool}` (identity-access, "Permission format"). */
 export const connectionUsePermission = (connection: string, tool: string) =>
   `connection:use:${connection}:${tool}`;
 
-/** Ключ инструмента подключения в спеке и правах запуска: `mcp:erp/stock.get`. */
+/** Connection tool key in the spec and launch permissions: `mcp:erp/stock.get`. */
 export const connectionToolKey = (connection: string, tool: string) =>
   `mcp:${connection}/${tool}`;
 
 const SECRET_REF = /^[^#\s]+#[^#\s]+$/;
 
 /**
- * Тело создания подключения. Строгая схема: любое лишнее поле (значение секрета, пароль, токен) — отказ,
- * значение не сохраняется и не попадает в ответ (connection-registry, «Секрет только ссылкой»).
+ * Connection creation body. Strict schema: any extra field (secret value, password, token) is rejected,
+ * the value is neither stored nor returned in the response (connection-registry, "Secret by reference only").
  */
 export const CreateConnection = z
   .object({
@@ -65,7 +65,7 @@ export interface ToolRefCheck {
   riskClass?: RiskClass;
 }
 
-/** Реестр MCP-подключений (connection-registry). */
+/** MCP connection registry (connection-registry). */
 @Injectable()
 export class ConnectionsService {
   private readonly log = new Logger(ConnectionsService.name);
@@ -79,9 +79,9 @@ export class ConnectionsService {
   ) {}
 
   /**
-   * Удаление подключения: запись, инструменты и права ролей на них. Секрет в vault не трогается.
-   * Нельзя удалить подключение, которое использует опубликованная версия агента: агент сломался бы.
-   * Идущие запуски получают `connection.closed` и теряют инструменты при пересчёте прав.
+   * Delete a connection: entry, tools, and role permissions for them. The secret in vault is left untouched.
+   * Cannot delete a connection used by a published agent version: the agent would break.
+   * Active runs receive `connection.closed` and lose the tools when permissions are recalculated.
    */
   async remove(id: string, actor: string, reason: string | null) {
     return this.ds.transaction(async (m) => {
@@ -138,7 +138,7 @@ export class ConnectionsService {
   async create(c: CreateConnection, actor: string): Promise<Connection> {
     const secretRef =
       c.auth.mode === 'service_account' ? c.auth.secretRef : null;
-    // Cortex значение не читает: проверяет только, что по ссылке что-то есть (design, решение 9г).
+    // Cortex does not read the value: it only checks that something exists at the reference (design, decision 9d).
     if (secretRef && this.vault.configured) {
       const path = secretRef.split('#')[0];
       if (!(await this.vault.exists(path)))
@@ -205,7 +205,7 @@ export class ConnectionsService {
     });
   }
 
-  /** Запись для runtime в виде контракта `ConnectionInfo`. */
+  /** Entry for runtime in the `ConnectionInfo` contract format. */
   info(c: Connection): ConnectionInfo {
     return {
       id: `mcp:${c.id}`,
@@ -220,10 +220,10 @@ export class ConnectionsService {
   }
 
   /**
-   * Получить `tools/list` с сервера. Недоступен — сохранённое не меняется, ошибка возвращается администратору.
-   * Исчезнувшие инструменты помечаются `missing` (их класс и права сохраняются на случай возврата).
-   * Сервисная учётка: cortex секрет не читает, поэтому список с таких серверов получает без него; если сервер
-   * требует авторизацию — это ошибка обновления, список заводит runtime (этап 2).
+   * Fetch `tools/list` from the server. If unavailable, saved data is unchanged and an error is returned to the admin.
+   * Missing tools are marked `missing` (their class and permissions are preserved in case they return).
+   * Service account: cortex does not read the secret, so it fetches the list from such servers without it; if the server
+   * requires auth, it is a refresh error and runtime populates the list (stage 2).
    */
   async refreshTools(
     id: string,
@@ -233,11 +233,11 @@ export class ConnectionsService {
     let listed: { name: string; description?: string; inputSchema?: unknown }[];
     let secret: string | undefined;
     try {
-      // Сервисная учётная запись: секрет читается из vault только для запроса и нигде не сохраняется.
+      // Service account: the secret is read from vault for the request only and never stored anywhere.
       secret = await this.serviceSecret(c);
       listed = await this.fetchTools(c.url, secret);
     } catch (e) {
-      // У ошибок транспорта MCP код HTTP — в `code`, в тексте его нет (401/403 — серверу нужен вход).
+      // For MCP transport errors, the HTTP status is in `code`, not in the message text (401/403 — server requires login).
       const code = (e as { code?: unknown }).code;
       let message =
         `MCP server is unavailable: ${e instanceof Error ? e.message.trim() : String(e)}${typeof code === 'number' ? ` (HTTP ${code})` : ''}`.slice(
@@ -302,7 +302,7 @@ export class ConnectionsService {
       await m
         .getRepository(Connection)
         .update({ id }, { toolsRefreshedAt: new Date(), lastError: null });
-      // Набор доступных инструментов изменился — права запуска пересчитываются.
+      // The set of available tools changed — launch permissions are recalculated.
       if (missing.length || restored.length) await this.policy.bump(m);
       await this.audit.record(m, {
         actor,
@@ -355,7 +355,7 @@ export class ConnectionsService {
     }
   }
 
-  /** Один класс риска для всех инструментов подключения (кнопки в карточке базы). */
+  /** Single risk class for all connection tools (buttons in the database card). */
   async setRiskClassAll(id: string, raw: unknown, actor: string) {
     const parsed = RiskClass.safeParse(raw);
     if (!parsed.success)
@@ -425,7 +425,7 @@ export class ConnectionsService {
     });
   }
 
-  /** Ссылки спеки `mcp:{подключение}/{инструмент}`: найдены ли и допущены ли. */
+  /** Spec references `mcp:{connection}/{tool}`: whether found and permitted. */
   async check(
     refs: readonly string[],
     m: EntityManager = this.ds.manager,
@@ -446,7 +446,7 @@ export class ConnectionsService {
     });
   }
 
-  /** Инструменты подключений из `refs`, доступные обладателю прав `granted` (задача 5.4). */
+  /** Connection tools from `refs` available to a holder of `granted` permissions (task 5.4). */
   async availableTo(
     granted: readonly string[],
     refs: readonly string[],

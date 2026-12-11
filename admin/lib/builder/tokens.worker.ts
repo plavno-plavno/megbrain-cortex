@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// Счётчик токенов вне основного потока: кодировка o200k_base грузится только здесь (design, решение 7).
+// Off-main-thread token counter: o200k_base encoding is loaded only here (design, decision 7).
 import { countTokens } from "gpt-tokenizer/encoding/o200k_base";
 
 self.onmessage = (e: MessageEvent<{ id: number; text: string }>) => {

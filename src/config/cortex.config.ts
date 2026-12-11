@@ -4,7 +4,7 @@ import validateConfig from 'src/utils/validate-config';
 import { CortexConfig } from './config.type';
 
 class EnvironmentVariablesValidator {
-  /** Решение 1а: клиент установки — настройка, а не значение из запроса. */
+  /** Decision 1a: installation tenant is a setting, not a request parameter. */
   @IsString()
   @Matches(/^[a-z0-9][a-z0-9-]*$/)
   CORTEX_TENANT: string;

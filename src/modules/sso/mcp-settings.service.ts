@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 
-/** Адреса возврата Claude (claude.ai и claude.com) — разрешены для динамических клиентов по умолчанию. */
+/** Claude redirect URIs (claude.ai and claude.com) — allowed for dynamic clients by default. */
 export const DEFAULT_ALLOWED_REDIRECTS = [
   'https://claude.ai/api/mcp/auth_callback',
   'https://claude.com/api/mcp/auth_callback',
@@ -29,12 +29,12 @@ export const AllowedRedirects = z
   .max(50);
 
 /**
- * Настройки доступа через MCP в `system_setting` (задача 1.3): включён ли сервер (по умолчанию —
- * из `CORTEX_MCP_ENABLED`, иначе выключен) и https-адреса возврата, разрешённые динамическим клиентам.
+ * MCP access settings in `system_setting` (task 1.3): whether the server is enabled (defaults to
+ * `CORTEX_MCP_ENABLED`, otherwise disabled) and https redirect URIs allowed for dynamic clients.
  */
 @Injectable()
 export class McpSettingsService {
-  /** Значение по умолчанию — из окружения на старте процесса. */
+  /** Default value is read from environment at process startup. */
   private readonly enabledByDefault = process.env.CORTEX_MCP_ENABLED === 'true';
 
   constructor(@InjectDataSource() private readonly ds: DataSource) {}

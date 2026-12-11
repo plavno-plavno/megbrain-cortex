@@ -131,10 +131,7 @@ export class SpacesController {
   @ApiOperation({ summary: 'Каталог отделов и сотрудников для приглашения' })
   @ApiQuery({ name: 'q', required: false })
   @ApiQuery({ name: 'departmentId', required: false, type: Number })
-  directory(
-    @Query('q') q?: string,
-    @Query('departmentId') depRaw?: string,
-  ) {
+  directory(@Query('q') q?: string, @Query('departmentId') depRaw?: string) {
     const query = typeof q === 'string' ? q.trim().slice(0, 100) : undefined;
     let departmentId: number | undefined;
     if (depRaw !== undefined && depRaw !== '') {

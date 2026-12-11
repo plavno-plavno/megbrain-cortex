@@ -27,7 +27,7 @@ import { TOOLS } from '../../src/modules/mcp/catalog';
 import { startFakeAd } from '../utils/fake-ad';
 import { startTestVault, TestVault } from '../utils/test-vault';
 
-/** cortex-mcp-server: вход MCP-клиента, токен только для /mcp, инструменты с правами и аудитом, без секретов. */
+/** cortex-mcp-server: MCP client login, /mcp-only token, tools with permissions and audit, no secrets. */
 describe('cortex как MCP-сервер', () => {
   let t: TestApp;
   let vault: TestVault;
@@ -52,7 +52,7 @@ describe('cortex как MCP-сервер', () => {
       new MemoryBlobStore();
     await resetRegistrations();
   });
-  /** Счётчик регистраций (не больше 20 в час с адреса) живёт в Redis между прогонами. */
+  /** Registration counter (max 20 per hour per address) persists in Redis across runs. */
   const resetRegistrations = async () => {
     const redis = t.app.get<Redis>('RedisClient');
     const keys = await redis.keys('oauth:register:*');
@@ -78,7 +78,7 @@ describe('cortex как MCP-сервер', () => {
     return r.body.client_id as string;
   };
 
-  /** Вход MCP-клиента локальной формой; `consent` — решение на экране согласия, если он показан. */
+  /** MCP client login via local form; `consent` is the decision on the consent screen if shown. */
   const mcpLogin = async (
     clientId: string,
     who: { email: string; password: string },
@@ -166,7 +166,7 @@ describe('cortex как MCP-сервер', () => {
     return c;
   };
 
-  /** Роль с заданными правами консоли (через admin API оператора). */
+  /** Role with specified console permissions (via operator admin API). */
   const roleWith = async (consolePerms: string[]) => {
     const role = await ds()
       .getRepository(RoleEntity)
@@ -494,14 +494,14 @@ describe('cortex как MCP-сервер', () => {
       );
       expect(row.texts.instructions).toBe('Отвечай кратко.');
       expect(row.meta.description).toBe('Создан через MCP');
-      // Конфликт ревизий.
+      // Revision conflict.
       const stale = await c.callTool({
         name: 'agent_draft_update',
         arguments: { agentId: id, revision: d.revision, meta: { title: 'x' } },
       });
       expect(stale.isError).toBe(true);
       expect(stale.structuredContent).toMatchObject({ code: 'draft_conflict' });
-      // Публикация черновика с ошибками проверки — тот же код, что у admin API.
+      // Publishing a draft with validation errors returns the same code as the admin API.
       await c.callTool({
         name: 'agent_draft_update',
         arguments: {
@@ -518,7 +518,7 @@ describe('cortex как MCP-сервер', () => {
       expect((pub.structuredContent as { code: string }).code).toBe(
         'invalid_draft',
       );
-      // Аудит: действие пользователя с пометкой канала и клиента.
+      // Audit: user action tagged with channel and client.
       const [a] = await ds().query(
         `SELECT actor, details FROM audit_record WHERE "subjectId" = $1 AND action = 'agent.created_in_builder' ORDER BY id DESC LIMIT 1`,
         [id],
@@ -597,7 +597,7 @@ describe('cortex как MCP-сервер', () => {
   });
 
   describe('разделы консоли через MCP', () => {
-    /** Последняя запись аудита по объекту — с пометкой канала MCP. */
+    /** Latest audit record for the object, tagged with the MCP channel. */
     const viaMcp = async (action: string, subjectId: string) => {
       const [a] = await ds().query(
         `SELECT details FROM audit_record WHERE action = $1 AND "subjectId" = $2 ORDER BY id DESC LIMIT 1`,
@@ -710,7 +710,7 @@ describe('cortex как MCP-сервер', () => {
         expect(
           await ds().query(`SELECT 1 FROM connection WHERE id = $1`, [id]),
         ).toHaveLength(0);
-        // Серверу нужен ключ: общий ключ вводит человек — ошибка со ссылкой на консоль.
+        // Server requires a key: a human enters the shared key — error with a link to the console.
         const needKey = await c.callTool({
           name: 'connection_create_mcp',
           arguments: { id: `${id}-k`, title: 'Jira', url: lockedUrl },
@@ -722,7 +722,7 @@ describe('cortex как MCP-сервер', () => {
         expect(
           (needKey.structuredContent as { console: string }).console,
         ).toMatch(/\/connections$/);
-        // Вход каждого сотрудника: пустое подключение без ключа.
+        // Per-employee login: empty connection without a key.
         const user = await ok(c, 'connection_create_mcp', {
           id: `${id}-u`,
           title: 'Jira',
@@ -800,7 +800,7 @@ describe('cortex как MCP-сервер', () => {
           u.user.id,
         ]);
 
-        // Пароль учётной записи AD через MCP не принимается — только в консоли.
+        // AD account password is not accepted via MCP — console only.
         const secret = await c.callTool({
           name: 'directory_update',
           arguments: { changes: { password: ad.password } },
@@ -899,7 +899,7 @@ describe('cortex как MCP-сервер', () => {
         true,
       );
       expect(ref.status).toBe(401);
-      // Выключение сервера.
+      // Server shutdown.
       await request(t.url)
         .put('/api/v1/admin/settings/mcp')
         .auth(op.token, { type: 'bearer' })

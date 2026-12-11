@@ -14,12 +14,12 @@ import {
   type SessionTokenClaims,
 } from '@megabrain/contracts/cortex';
 
-/** Claims сессионного токена cortex: контракт core плюс признак второго фактора для локального входа. */
+/** Cortex session token claims: core contract plus second-factor flag for local sign-in. */
 export type CortexSessionClaims = SessionTokenClaims & { twofa?: boolean };
 
 /**
- * Сессионный токен (identity-access, «Сессионный токен»; задача 3.6): ES256 ключом `session` из `keys`,
- * клиент установки, пользователь, роли, версия политики, сессия, устройство. Срок — настройка (1 час).
+ * Session token (identity-access, "Session token"; task 3.6): ES256 signed with `session` key from `keys`,
+ * installation client, user, roles, policy version, session, device. TTL is configurable (1 hour).
  */
 @Injectable()
 export class SessionTokenService {
@@ -36,14 +36,14 @@ export class SessionTokenService {
     deviceId?: string | null;
     twofa?: boolean;
     /**
-     * Время последнего отзыва устройства: шлюз отклоняет токены устройства с `iat` не позже него,
-     * поэтому токен после восстановления выпускается строго позже (device-registry, «Отзыв и
-     * немедленное восстановление»).
+     * Timestamp of the last device revocation: the gateway rejects device tokens with `iat` not later than this,
+     * so a token after restoration is issued strictly later (device-registry, "Revocation and
+     * immediate restoration").
      */
     revokedAt?: Date | null;
-    /** Аудитория: по умолчанию — сессионный токен; для MCP-клиента — адрес `/mcp`. */
+    /** Audience: session token by default; `/mcp` URL for an MCP client. */
     audience?: string;
-    /** Срок жизни вместо настройки (внутренний токен ретрансляции MCP — 60 с). */
+    /** Override TTL instead of configured value (internal MCP proxy token — 60s). */
     ttlSec?: number;
   }): Promise<{ token: string; tokenExpires: number }> {
     const c = this.config.getOrThrow('cortex', { infer: true });
@@ -60,7 +60,7 @@ export class SessionTokenService {
       aud: input.audience ?? SESSION_TOKEN_AUDIENCE,
       sub: userRef(input.user.id),
       tenant: c.tenant,
-      // Итоговые роли из базы, а не загруженные с пользователем: так claim одинаков на любом пути выдачи.
+      // Effective roles from DB rather than preloaded on user: ensures the claim is consistent across all issuance paths.
       roles: await effectiveRoleNames(this.ds.manager, input.user.id),
       pv: await this.policy.current(),
       sid: String(input.sessionId),

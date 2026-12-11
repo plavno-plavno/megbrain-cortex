@@ -184,7 +184,7 @@ describe('мастер MCP-подключения и каталог', () => {
   });
 
   it('каталог: загрузка из реестра (без сети), поиск по названию и описанию', async () => {
-    // Каталог общий для наборов e2e: другие наборы добавляют свои записи.
+    // Catalog is shared across e2e suites: other suites add their own entries.
     await ds().query(`DELETE FROM mcp_catalog_entry`);
     const pages = [
       {

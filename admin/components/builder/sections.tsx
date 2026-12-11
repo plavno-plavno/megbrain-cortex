@@ -30,13 +30,13 @@ export function RiskBadge({ risk }: { risk: Risk | null }) {
   );
 }
 
-/** Ошибка у поля (концепт конструктора 4: ошибка показана у поля). */
+/** Field-level error (builder concept 4: error shown next to the field). */
 function useErr() {
   const t = useT();
   return (e: { message?: string } | undefined) => (e?.message ? t(e.message) : null);
 }
 
-/** Переведённая строка с `{ключ}`, где на месте ключей — элементы разметки. */
+/** Translated string with `{key}` placeholders replaced by markup elements. */
 function rich(text: string, nodes: Record<string, ReactNode>) {
   return text.split(/(\{\w+\})/g).map((part, i) => {
     const m = /^\{(\w+)\}$/.exec(part);
@@ -98,7 +98,7 @@ export function Basics() {
   );
 }
 
-/** Запуск (концепт 5.2) — только в макете: триггеров в спеке пока нет. */
+/** Triggers (concept 5.2) — mockup only: triggers are not in the spec yet. */
 export function Launch() {
   const { mock } = useBuilder();
   const t = useT();
@@ -152,7 +152,7 @@ export function useMentionTools(): MentionTool[] {
   const { catalog } = useBuilder();
   const tools = useWatch<BuilderForm, "tools">({ name: "tools" });
   const on = new Set(tools.map((t) => t.key));
-  return catalog.flatMap((g) => g.tools.map((t) => ({ name: shortName(t.key), risk: t.risk, connected: on.has(t.key), group: g.title })));
+  return catalog.flatMap((g) => g.tools.map((t) => ({ name: shortName(t.key), risk: t.risk, connected: Boolean(t.locked) || on.has(t.key), group: g.title })));
 }
 
 export function Instructions() {
@@ -272,7 +272,7 @@ export function Tools() {
   const policyOptions = POLICIES.map((p) => ({ value: p, label: t(POLICY_LABEL[p]) }));
   const tools = useWatch({ control, name: "tools" });
   const toggle = (key: string, on: boolean) => setValue("tools", on ? [...tools, { key, approval: "never" }] : tools.filter((t) => t.key !== key), { shouldDirty: true, shouldValidate: true });
-  // Вся группа (подключение или встроенные) разом: включаются только инструменты с классом риска, политика новых — «без согласования».
+  // Enable entire group (connection or built-in) at once: only tools with a risk class are enabled, default policy is "no approval".
   const toggleGroup = (keys: string[], on: boolean) => {
     const rest = tools.filter((x) => !keys.includes(x.key));
     setValue("tools", on ? [...rest, ...keys.map((key) => tools.find((x) => x.key === key) ?? { key, approval: "never" as Policy })] : rest, { shouldDirty: true, shouldValidate: true });
@@ -289,7 +289,7 @@ export function Tools() {
         {t("Только одобренные подключения и встроенные инструменты. Класс риска задаёт администратор в карточке подключения. Новые инструменты подключения попадают в агента только новой версией.")}
       </p>
       {catalog.map((g) => {
-        const usable = g.tools.filter((x) => x.risk).map((x) => x.key);
+        const usable = g.tools.filter((x) => x.risk && !x.locked).map((x) => x.key);
         const on = usable.filter((k) => tools.some((x) => x.key === k)).length;
         return (
           <div key={g.ref} data-testid="tool-group">
@@ -310,6 +310,23 @@ export function Tools() {
             </div>
             <List>
               {g.tools.map((tool) => {
+                if (tool.locked) {
+                  return (
+                    <Row key={tool.key} testId="tool-row">
+                      <Checkbox checked disabled onChange={() => {}} testId={`tool-${shortName(tool.key)}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-sm">{shortName(tool.key)}</p>
+                        {tool.note ? <p className="truncate text-xs text-muted-foreground">{tool.note}</p> : null}
+                      </div>
+                      <Badge testId="tool-platform-badge">
+                        <Lock className="mr-1 inline h-3 w-3" />
+                        {t("Предоставлен платформой")}
+                      </Badge>
+                      <RiskBadge risk={tool.risk} />
+                      <span className="w-52 text-xs text-muted-foreground">{t("без согласования")}</span>
+                    </Row>
+                  );
+                }
                 const sel = tools.find((x) => x.key === tool.key);
                 const constraint = mock?.constraints.find((c) => c.tool === tool.key);
                 return (
@@ -340,8 +357,8 @@ export function Tools() {
 }
 
 /**
- * Возможности главного агента (концепт конструктора 5.5): наблюдения и группа «Агенты» — кого он может запускать.
- * Действуют, когда агент работает главным агентом сотрудника; список проверяет runtime при каждом запуске.
+ * Main agent capabilities (builder concept 5.5): observations and the "Agents" group — which agents it can invoke.
+ * Active when acting as an employee's main agent; the list is checked by runtime on every run.
  */
 function Capabilities() {
   const { control, setValue } = useFormContext<BuilderForm>();
@@ -351,7 +368,7 @@ function Capabilities() {
   const self = useWatch({ control, name: "id" });
   const list = agents.filter((a) => a.id !== self);
   const runs = caps?.canRunAgents ?? [];
-  // Агенты из спеки, которых нет в каталоге (остановлены или удалены), остаются видны, чтобы их можно было снять.
+  // Agents in the spec that are missing from the catalog (stopped or deleted) remain visible so they can be removed.
   const missing = runs.filter((id) => !list.some((a) => a.id === id));
   const setRuns = (next: string[]) => setValue("capabilities.canRunAgents", next, { shouldDirty: true, shouldValidate: true });
   const toggle = (id: string, on: boolean) => setRuns(on ? [...runs, id] : runs.filter((x) => x !== id));
@@ -679,7 +696,7 @@ function LiveJournal({ agentId }: { agentId: string }) {
   );
 }
 
-/** Строка исключения: политика и кто согласует (`role:x` показывается как «роль x»). */
+/** Exception row: policy and approver (`role:x` is displayed as "role x"). */
 function approverLine(t: T, approval: Policy, approver: string) {
   const policy = t(POLICY_LABEL[approval]);
   return approver.startsWith("role:") ? t("{policy} → роль {role}", { policy, role: approver.slice(5) }) : `${policy} → ${approver}`;

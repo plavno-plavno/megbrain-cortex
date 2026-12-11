@@ -3,10 +3,10 @@ import { User } from '@usersModule/entities/user.entity';
 export const SUPERUSER_ROLE_NAME = 'superuser';
 
 /**
- * Есть ли у пользователя право nova `@Permission` (имя права хранится в `description`, см.
- * PermissionSeedService). Набор прав — объединение прав итоговых ролей: прямых и от департаментов
- * (org-structure, «Итоговые роли пользователя»), если они загружены.
- * Роль оператора установки (`superuser`) имеет все права, в том числе добавленные после сида.
+ * Checks whether the user has the nova `@Permission` (permission name is stored in `description`, see
+ * PermissionSeedService). The permission set is the union of effective role permissions: direct and from departments
+ * (org-structure, "User effective roles"), if loaded.
+ * The installation operator role (`superuser`) has all permissions, including those added after seeding.
  */
 export const hasPermission = (
   user: User | undefined,

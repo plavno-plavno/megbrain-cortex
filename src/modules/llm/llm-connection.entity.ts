@@ -13,8 +13,8 @@ export interface LlmModel {
 }
 
 /**
- * Подключение к LLM в настройках системы. `id` — ключ маршрутизации (`AgentSpec.model.provider`).
- * Ключ API лежит в vault, здесь — только ссылка `путь#поле`.
+ * LLM connection in system settings. `id` is the routing key (`AgentSpec.model.provider`).
+ * The API key is stored in vault; only a `path#field` reference is kept here.
  */
 @Entity({ name: 'llm_connection' })
 export class LlmConnection {

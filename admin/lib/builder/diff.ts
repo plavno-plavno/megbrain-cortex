@@ -2,7 +2,7 @@ import diff from "microdiff";
 import type { T } from "@/lib/i18n";
 import { POLICY_LABEL, RISK_LABEL, shortName, type BuilderForm, type Policy, type Risk } from "./model";
 
-/** Разделы конструктора (концепт конструктора 5.1–5.9 и 8). Подписи — ключи перевода, переводятся при показе. */
+/** Builder sections (builder concept 5.1–5.9 and 8). Labels are translation keys, translated on render. */
 export const SECTIONS = [
   { key: "basics", label: "Основное" },
   { key: "launch", label: "Запуск" },
@@ -17,7 +17,7 @@ export const SECTIONS = [
 ] as const;
 export type SectionKey = (typeof SECTIONS)[number]["key"];
 
-/** Раздел по пути поля формы или спеки (design, решение 5). */
+/** Section resolved by form or spec field path (design, decision 5). */
 export function sectionOf(path: string): SectionKey {
   const head = path.split(/[.[]/)[0];
   switch (head) {
@@ -60,7 +60,7 @@ const FIELD_LABEL: Record<string, string> = {
   "limits.timeout": "Время запуска",
   "capabilities.canCreateWatch": "Создаёт наблюдения",
 };
-/** Подпись поля для отличий: `starters.1` → «Пример 2», `access.run.0` → «Запуск: роль». */
+/** Field label for diffs: `starters.1` → "Example 2", `access.run.0` → "Run: role". */
 export function fieldLabel(path: string, t: T): string {
   if (FIELD_LABEL[path]) return t(FIELD_LABEL[path]);
   let m = /^starters\.(\d+)$/.exec(path);
@@ -75,7 +75,7 @@ export function fieldLabel(path: string, t: T): string {
 
 const show = (v: unknown) => (v === undefined ? undefined : typeof v === "string" ? v : JSON.stringify(v));
 
-/** Отличия формы от действующей версии — по разделам, тексты инструкций и навыков отдельно (их показывает merge-вид). */
+/** Diff between the form and the active version by section; instruction and skill texts are separate (shown in merge view). */
 export function formChanges(prev: BuilderForm, next: BuilderForm, t: T): Change[] {
   const out: Change[] = [];
   const toolsPrev = new Map(prev.tools.map((x) => [x.key, x.approval]));
@@ -115,18 +115,21 @@ export interface Danger {
   text: string;
 }
 
-/** Порядок строгости политик: ослаблением считается переход к менее строгой (design, решение 4). */
+/** Policy strictness order: moving to a less strict level counts as relaxation (design, decision 4). */
 const STRICTNESS: Record<Policy, number> = { never: 0, steered: 1, auto: 1, once: 2, always: 3 };
 export const weakened = (from: Policy, to: Policy) => STRICTNESS[to] < STRICTNESS[from];
 
 /**
- * «Стало опаснее» для показа в консоли. Сервер считает то же самое при публикации (`riskDelta`),
- * здесь — для макета и мгновенной подсказки до сохранения.
+ * "Became riskier" indicator for console display. The server computes the same on publish (`riskDelta`),
+ * kept here for the mockup and instant pre-save feedback.
  */
+const PLATFORM_LOCKED_TOOLS = new Set(["registry:page.create@1", "page.create@1"]);
+
 export function dangers(prev: BuilderForm | null, next: BuilderForm, riskOf: (key: string) => Risk | null, t: T): Danger[] {
   const out: Danger[] = [];
   const before = new Map((prev?.tools ?? []).map((x) => [x.key, x.approval]));
   for (const tool of next.tools) {
+    if (PLATFORM_LOCKED_TOOLS.has(tool.key)) continue;
     const risk = riskOf(tool.key);
     const was = before.get(tool.key);
     if (was === undefined) {

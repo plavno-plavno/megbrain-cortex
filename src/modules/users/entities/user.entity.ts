@@ -69,7 +69,7 @@ export class User extends EntityHelper {
   @Column({ type: String, nullable: true })
   lastName: string | null;
 
-  /** Язык системы, выбранный пользователем (`LANGUAGES`); null — по умолчанию. */
+  /** System language selected by the user (`LANGUAGES`); null means default. */
   @Column({ type: 'varchar', length: 5, nullable: true })
   language: string | null;
 
@@ -111,7 +111,7 @@ export class User extends EntityHelper {
   @DeleteDateColumn()
   deletedAt: Date;
 
-  /** Роли пользователя (design, решение 1б): права — объединение прав всех ролей. */
+  /** User roles (design, decision 1b): permissions are the union of all role permissions. */
   @ManyToMany(() => RoleEntity, { eager: true })
   @JoinTable({
     name: 'user_role',
@@ -148,47 +148,47 @@ export class User extends EntityHelper {
     this.title = this.firstName + ' ' + this.lastName;
   }
 
-  /** Неизменный идентификатор в каталоге (`objectGUID` AD); уникален вместе с `directorySource`. */
+  /** Immutable directory identifier (AD `objectGUID`); unique together with `directorySource`. */
   @Column({ type: String, nullable: true })
   directoryId: string | null;
 
-  /** Каталог, из которого пришёл пользователь (`ad`); null — заведён в cortex или через OIDC. */
+  /** Directory the user originated from (`ad`); null if created in cortex or via OIDC. */
   @Column({ type: 'varchar', length: 16, nullable: true })
   directorySource: 'ad' | null;
 
-  /** DN учётной записи для проверки пароля bind'ом. */
+  /** Account DN for bind-based password verification. */
   @Column({ type: 'text', nullable: true })
   @Exclude({ toPlainOnly: true })
   directoryDn: string | null;
 
-  /** Логины каталога в нижнем регистре: `userPrincipalName`, `sAMAccountName`. */
+  /** Lowercase directory logins: `userPrincipalName`, `sAMAccountName`. */
   @Column({ type: 'text', array: true, default: '{}' })
   @Exclude({ toPlainOnly: true })
   directoryLogins: string[];
 
-  /** Отключён синхронизацией: только такого пользователя синхронизация включает обратно. */
+  /** Disabled by sync: sync only re-enables users disabled this way. */
   @Column({ type: 'boolean', default: false })
   disabledByDirectory: boolean;
 
   /**
-   * Итоговые роли (прямые и от департаментов, org-structure «Итоговые роли»). Не колонка: заполняет
-   * `UsersService.attachEffectiveRoles` там, где загружается пользователь запроса.
+   * Effective roles (direct and inherited from departments, org-structure "Effective roles"). Not a column: populated by
+   * `UsersService.attachEffectiveRoles` wherever the request user is loaded.
    */
   @Exclude({ toPlainOnly: true })
   effectiveRoles?: RoleEntity[];
 
-  /** Идентификатор пользователя у OIDC-провайдера клиента (`sub`); по нему находится пользователь при входе. */
+  /** User identifier at the client's OIDC provider (`sub`); used to look up the user on login. */
   @Index({ unique: true })
   @Column({ type: String, nullable: true })
   @Exclude({ toPlainOnly: true })
   ssoSubject: string | null;
 
-  /** Номер для уведомлений WhatsApp в формате E.164; задаёт только сам пользователь. */
+  /** Phone number for WhatsApp notifications in E.164 format; can only be set by the user themselves. */
   @Column({ type: 'varchar', length: 16, nullable: true })
   @Exclude({ toPlainOnly: true })
   phone: string | null;
 
-  /** Предпочитаемый канал уведомлений: `email` или `whatsapp`. */
+  /** Preferred notification channel: `email` or `whatsapp`. */
   @Column({ type: 'varchar', length: 16, default: 'email' })
   @Exclude({ toPlainOnly: true })
   notificationChannel: 'email' | 'whatsapp';

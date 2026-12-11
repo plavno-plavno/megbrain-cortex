@@ -1,11 +1,11 @@
 import { isUnder, normalizeDn, parseDn } from './ldap';
 
 /**
- * План синхронизации (active-directory-sync, задача 2.2; design, решение 4): чистая функция «снимок каталога +
- * текущее состояние → действия». Без базы и LDAP — её проверяют юнит-тесты; применяет план DirectorySyncService.
+ * Sync plan (active-directory-sync, task 2.2; design, decision 4): pure function "directory snapshot +
+ * current state -> actions". No DB or LDAP — verified by unit tests; applied by DirectorySyncService.
  */
 
-/** Учётная запись из каталога, уже нормализованная клиентом. */
+/** Directory account already normalized by the client. */
 export interface DirUser {
   guid: string;
   dn: string;
@@ -16,11 +16,11 @@ export interface DirUser {
   lastName: string | null;
   displayName: string | null;
   disabled: boolean;
-  /** Значение атрибута департамента (для источника «атрибут»). */
+  /** Department attribute value (for the "attribute" source). */
   department: string | null;
 }
 
-/** Подразделение (OU) из каталога. */
+/** Organizational unit (OU) from the directory. */
 export interface DirOu {
   guid: string;
   dn: string;
@@ -34,16 +34,16 @@ export interface DirectorySnapshot {
 
 export interface PlanOptions {
   source: 'ou' | 'attribute';
-  /** Корень поиска (`baseDn`). */
+  /** Search root (`baseDn`). */
   baseDn: string;
-  /** Подразделения поиска: если заданы, каждое — корневой департамент. */
+  /** Search OUs: when specified, each is a root department. */
   searchOus: string[];
   disableThreshold: number;
-  /** Подтверждённый запуск: порог доли отключений не проверяется (пустой каталог — всегда стоп). */
+  /** Confirmed run: deactivation ratio threshold is skipped (an empty directory always stops). */
   confirmed: boolean;
 }
 
-/** Департамент каталога, уже существующий в cortex. */
+/** Directory department already existing in cortex. */
 export interface KnownDepartment {
   id: number;
   externalId: string;
@@ -52,7 +52,7 @@ export interface KnownDepartment {
   archived: boolean;
 }
 
-/** Пользователь cortex: из каталога или кандидат на привязку по e-mail. */
+/** Cortex user: from directory or a candidate for e-mail linking. */
 export interface KnownUser {
   id: number;
   email: string;
@@ -67,14 +67,14 @@ export interface KnownUser {
   directoryLogins: string[];
 }
 
-/** Ссылка на департамент: существующий (`id`) или создаваемый в этом запуске (`key` = externalId). */
+/** Department reference: existing (`id`) or created in this run (`key` = externalId). */
 export type DeptRef = { id: number } | { key: string } | null;
 
 export interface PlannedDepartment {
   key: string;
   name: string;
   parent: DeptRef;
-  /** Глубина от корня — создавать родителей раньше детей. */
+  /** Depth from root — create parents before children. */
   depth: number;
 }
 
@@ -104,7 +104,7 @@ export interface SyncPlan {
   };
   errors: { dn: string; code: string; message: string }[];
   counts: { found: number; withoutDepartment: number };
-  /** Остановка без изменений: пустой каталог или слишком много отключений. */
+  /** Abort with no changes: empty directory or too many deactivations. */
   abort: {
     reason: 'directory_empty' | 'directory_mass_disable';
     detail: string;
@@ -113,14 +113,14 @@ export interface SyncPlan {
 
 const lower = (s: string | null) => (s ? s.trim().toLowerCase() : null);
 
-/** Логины для входа: UPN и sAMAccountName в нижнем регистре, без повторов. */
+/** Sign-in usernames: lowercase UPN and sAMAccountName, deduplicated. */
 export function loginsOf(u: DirUser): string[] {
   return [
     ...new Set([lower(u.upn), lower(u.sam)].filter((x): x is string => !!x)),
   ].sort();
 }
 
-/** E-mail учётной записи: `mail`, иначе `userPrincipalName`. */
+/** Account e-mail: `mail`, falling back to `userPrincipalName`. */
 export function emailOf(u: DirUser): string | null {
   return lower(u.mail) ?? lower(u.upn);
 }
@@ -142,8 +142,8 @@ interface DesiredDepartment {
 }
 
 /**
- * Желаемые департаменты и департамент каждого пользователя. Источник «подразделения»: путь OU от корня до
- * учётной записи; контейнеры (`CN=Users`) — не департаменты. Источник «атрибут»: значение — корневой департамент.
+ * Desired departments and each user's department. OU source: OU path from root to the account;
+ * containers (`CN=Users`) are not departments. Attribute source: attribute value is a root department.
  */
 function desiredDepartments(
   snap: DirectorySnapshot,
@@ -173,7 +173,7 @@ function desiredDepartments(
     ? opts.searchOus.map((d) => normalizeDn(d))
     : [normalizeDn(opts.baseDn)];
   const rootIsDept = opts.searchOus.length > 0;
-  /** Путь OU от корня до `dn` (включительно, если `dn` — OU), или null, если `dn` вне корней. */
+  /** OU path from root to `dn` (inclusive if `dn` is an OU), or null if `dn` is outside the roots. */
   const pathOf = (dn: string): DirOu[] | null => {
     const root = roots
       .filter((r) => isUnder(dn, r))
@@ -187,7 +187,7 @@ function desiredDepartments(
       if (at === root && !rootIsDept) break;
       const ou = ous.get(at);
       if (!ou) {
-        // Контейнер (CN=…) между OU: департаментом становится только непрерывная цепочка OU от корня.
+        // Container (CN=...) between OUs: only a contiguous OU chain from the root becomes a department.
         path.length = 0;
         continue;
       }
@@ -236,7 +236,7 @@ export function planSync(
     return plan;
   }
 
-  // Департаменты.
+  // Departments.
   const { departments, userDept } = desiredDepartments(snap, opts);
   const knownDept = new Map(known.departments.map((d) => [d.externalId, d]));
   const ref = (key: string | null): DeptRef => {
@@ -283,7 +283,7 @@ export function planSync(
   plan.departments.restore.sort((a, b) => a.depth - b.depth);
   plan.departments.update.sort((a, b) => a.depth - b.depth);
 
-  // Пользователи.
+  // Users.
   const byGuid = new Map(
     known.users.filter((u) => u.directoryId).map((u) => [u.directoryId!, u]),
   );
@@ -380,7 +380,7 @@ export function planSync(
     )
       plan.users.disable.push({ id: u.id, email: u.email, reason: 'missing' });
 
-  // Защита от массовых отключений: доля от активных пользователей каталога.
+  // Mass deactivation guard: ratio of active directory users.
   const activeFromDirectory = known.users.filter(
     (u) => u.directorySource === 'ad' && u.active,
   ).length;
@@ -399,7 +399,7 @@ export function planSync(
   return plan;
 }
 
-/** Пустой ли план: повторный запуск без изменений в каталоге ничего не меняет. */
+/** Whether the plan is empty: a rerun with no directory changes makes no modifications. */
 export function isEmptyPlan(p: SyncPlan): boolean {
   const d = p.departments;
   const u = p.users;

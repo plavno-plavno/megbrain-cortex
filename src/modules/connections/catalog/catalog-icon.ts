@@ -12,7 +12,7 @@ const TYPES = new Set([
 ]);
 const MAX = 256 * 1024;
 
-/** Адрес из частной, служебной или локальной сети: туда cortex за иконкой не ходит. */
+/** Address from a private, reserved, or local network: cortex does not fetch icons from there. */
 export function privateAddress(ip: string): boolean {
   if (isIP(ip) === 6) {
     const v = ip.toLowerCase();
@@ -48,8 +48,8 @@ export interface Icon {
 }
 
 /**
- * Иконка сервера каталога: только https, только публичные адреса, без перенаправлений, до 256 КБ,
- * только картинки. Адреса в реестр пишут авторы серверов — cortex не должен ходить по ним во внутреннюю сеть.
+ * Catalog server icon: https only, public addresses only, no redirects, up to 256 KB,
+ * images only. Registry URLs are provided by server authors — cortex must not follow them into the internal network.
  */
 export async function fetchIcon(
   src: string,

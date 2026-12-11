@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Иконка сервера из реестра MCP (адрес; картинку отдаёт cortex через себя). */
+/** Server icon from the MCP registry (URL; cortex proxies the image). */
 export class McpCatalogIcon1796718175695 implements MigrationInterface {
   name = 'McpCatalogIcon1796718175695';
 

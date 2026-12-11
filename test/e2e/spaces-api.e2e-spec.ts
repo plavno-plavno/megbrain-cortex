@@ -70,14 +70,14 @@ describe('spaces-api: клиентские и админские API совме�
       await login(t, noCreateUser.email, noCreateUser.password)
     ).token;
 
-    // Без права space:create -> 403.
+    // Without space:create permission -> 403.
     await request(t.url)
       .post('/api/v1/spaces')
       .auth(noCreateTok, bearer)
       .send({ title: 'Denied Space' })
       .expect(403);
 
-    // Создание Space пользователем с правом space:create.
+    // Creating a Space by a user with space:create permission.
     const createRes = await request(t.url)
       .post('/api/v1/spaces')
       .auth(ownerTok, bearer)
@@ -89,7 +89,7 @@ describe('spaces-api: клиентские и админские API совме�
     expect(createRes.body.role).toBe('owner');
     expect(createRes.body.status).toBe('active');
 
-    // Попытка удалить или понизить последнего owner -> 409.
+    // Attempt to remove or demote the last owner -> 409.
     await request(t.url)
       .patch(`/api/v1/spaces/${spaceId}/members/${ownerUser.user.id}`)
       .auth(ownerTok, bearer)
@@ -100,7 +100,7 @@ describe('spaces-api: клиентские и админские API совме�
       .auth(ownerTok, bearer)
       .expect(409);
 
-    // Приглашение editor и смена роли на viewer.
+    // Inviting an editor and changing role to viewer.
     await request(t.url)
       .post(`/api/v1/spaces/${spaceId}/members`)
       .auth(ownerTok, bearer)
@@ -117,7 +117,7 @@ describe('spaces-api: клиентские и админские API совме�
       .send({ role: 'viewer' })
       .expect(200);
 
-    // Viewer читает карточку, но не может менять состав/ростер/архивировать -> 403.
+    // Viewer can read the card, but cannot modify members/roster/archive -> 403.
     const viewerView = await request(t.url)
       .get(`/api/v1/spaces/${spaceId}`)
       .auth(viewerTok, bearer)
@@ -129,13 +129,13 @@ describe('spaces-api: клиентские и админские API совме�
       .send({})
       .expect(403);
 
-    // Посторонний не имеет доступа даже на чтение -> 403.
+    // Outsider has no access, not even read -> 403.
     await request(t.url)
       .get(`/api/v1/spaces/${spaceId}`)
       .auth(outsiderTok, bearer)
       .expect(403);
 
-    // Опубликованный активный агент добавляется, черновик/остановленный отклоняются (409).
+    // Published active agent is added, draft/stopped agents are rejected (409).
     const agentsSvc = t.app.get(AgentsService);
     const activeAg = slug('sp-ag');
     await agentsSvc.upload(
@@ -205,7 +205,7 @@ describe('spaces-api: клиентские и админские API совме�
       .auth(ownerTok, bearer)
       .expect(409);
 
-    // Подключение и allowedTools.
+    // Connection and allowedTools.
     const connId = slug('erp');
     await t.app.get(ConnectionsService).create(
       {
@@ -226,7 +226,7 @@ describe('spaces-api: клиентские и админские API совме�
       'orders.read',
     ]);
 
-    // Удаление участника и открепление агента -> outbox события.
+    // Removing a member and detaching an agent -> outbox events.
     await request(t.url)
       .delete(`/api/v1/spaces/${spaceId}/members/${editorUser.user.id}`)
       .auth(ownerTok, bearer)
@@ -236,7 +236,7 @@ describe('spaces-api: клиентские и админские API совме�
       .auth(ownerTok, bearer)
       .expect(200);
 
-    // Админ-маршруты: список, переназначение владельца и архивирование.
+    // Admin routes: listing, owner reassignment, and archiving.
     const admList = await request(t.url)
       .get(
         `/api/v1/admin/spaces?status=active&q=${encodeURIComponent(spaceId.slice(0, 6))}`,

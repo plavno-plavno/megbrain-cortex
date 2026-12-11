@@ -2,12 +2,12 @@ export type Channel = 'email' | 'whatsapp';
 
 export const E164 = /^\+[1-9]\d{6,14}$/;
 
-/** Домен заглушки, которую ставит вход через SSO, если IdP не передал e-mail. */
+/** Placeholder domain assigned during SSO login when the IdP does not provide an email. */
 export const PLACEHOLDER_EMAIL_DOMAIN = '@sso.invalid';
 
 /**
- * Настоящий адрес для уведомлений или `null`, если его нет (заглушка SSO). Без адреса и без номера
- * уведомления остаются только в клиенте megabrain (спека core `notifications`).
+ * Real notification email address or `null` if absent (SSO placeholder). Without an address or phone
+ * number, notifications stay in-app only in the megabrain client (core spec `notifications`).
  */
 export const notificationEmail = (email: string | null | undefined) =>
   email && !email.endsWith(PLACEHOLDER_EMAIL_DOMAIN) ? email : null;
@@ -22,8 +22,8 @@ export class ContactsError extends Error {
 }
 
 /**
- * Проверка изменения контактов: номер — E.164 или `null`; канал WhatsApp — только при номере.
- * Пробелы, скобки и дефисы в номере допускаются при вводе и убираются.
+ * Contact update validation: phone is E.164 or `null`; WhatsApp channel requires a phone number.
+ * Spaces, parentheses, and hyphens are accepted on input and stripped.
  */
 export function validateContacts(input: {
   phone?: unknown;

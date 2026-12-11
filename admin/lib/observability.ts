@@ -1,4 +1,4 @@
-/** Типы и чистые helper-ы наблюдаемости для консоли администратора (Tier 1 метаданные). */
+/** Observability types and pure helpers for the admin console (Tier 1 metadata). */
 
 export interface AgentRunView {
   runId: string;

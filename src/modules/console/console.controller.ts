@@ -63,7 +63,7 @@ const userRow = (u: User) => ({
   createdAt: u.createdAt,
 });
 
-/** Что видит и может текущий пользователь консоли (задача 11.3): меню строится по правам маршрутов. */
+/** What the current console user can see and do (task 11.3): the menu is built from route permissions. */
 @ApiBearerAuth()
 @ApiTags('Console')
 @Controller({ path: 'me/access', version: '1' })
@@ -96,7 +96,7 @@ export class MyAccessController {
   }
 }
 
-/** Списки и карточки для консоли администратора (задачи 11.4–11.9): `{data,total,page,limit}`. */
+/** Lists and detail cards for the admin console (tasks 11.4–11.9): `{data,total,page,limit}`. */
 @ApiBearerAuth()
 @ApiTags('Console')
 @Controller({ path: 'admin', version: '1' })
@@ -125,7 +125,7 @@ export class ConsoleController {
     const all = await this.ds
       .getRepository(User)
       .find({ relations: { roles: true, status: true } });
-    // Фильтр по роли — по итоговым ролям: роль от департамента тоже считается (org-structure).
+    // Role filter uses effective roles: department-inherited roles count too (org-structure).
     const effective = new Map<number, string[]>(
       (
         (await this.ds.query(
@@ -134,7 +134,7 @@ export class ConsoleController {
         )) as { userId: number; names: string[] }[]
       ).map((x) => [x.userId, x.names]),
     );
-    // Фильтр по департаменту — вместе с вложенными, если не передано `nested=false`.
+    // Department filter includes nested departments unless `nested=false` is passed.
     const inDepartment = await this.usersInDepartment(q.department, q.nested);
     const visible =
       allowedDepartments === null
@@ -182,7 +182,7 @@ export class ConsoleController {
       relations: { user: true },
       order: { registeredAt: 'DESC' },
     });
-    // Роли с источником: «напрямую» или «от департамента {путь}» (org-structure, «Происхождение ролей»).
+    // Roles with source: "direct" or "from department {path}" (org-structure, "Role provenance").
     const roles = await effectiveRolesWithOrigin(this.ds.manager, id);
     const paths = new Map<number, string>();
     for (const s of roles.flatMap((r) => r.sources))
@@ -212,7 +212,7 @@ export class ConsoleController {
     };
   }
 
-  /** Назначение и снятие ролей: через UsersService — растёт версия политики, уходит `user.roles_changed`. */
+  /** Assign and revoke roles via UsersService: increments policy version and emits `user.roles_changed`. */
   @Put('users/:id/roles')
   @Permission({
     name: 'admin:users:update',
@@ -243,7 +243,7 @@ export class ConsoleController {
     return this.buildUserCard(id);
   }
 
-  /** Перенос пользователя в департамент (`departmentId: null` — без департамента). */
+  /** Move user to a department (`departmentId: null` removes department assignment). */
   @Put('users/:id/department')
   @Permission({
     name: 'admin:users:update',
@@ -370,7 +370,10 @@ export class ConsoleController {
       id: a.id,
       title: a.title,
       description: a.description,
-      owner: a.owner.email,
+      owner: a.owner ? a.owner.email : 'platform',
+      origin: a.origin,
+      kind: a.kind,
+      source: a.source,
       status: a.status,
       currentVersion: a.currentVersion,
       versions: versions.find((v) => v.agentId === a.id)?.n ?? 0,
@@ -407,7 +410,7 @@ export class ConsoleController {
     }));
   }
 
-  /** Проверка спеки без сохранения: ошибки с полями для формы загрузки. */
+  /** Dry-run spec validation without saving: returns field-level errors for the upload form. */
   @Post('agents/validate')
   @HttpCode(200)
   @Permission({

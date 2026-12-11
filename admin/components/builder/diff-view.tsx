@@ -20,7 +20,7 @@ const mergeTheme = EditorView.theme({
   ".cm-deletedChunk del": { textDecoration: "none", background: "rgba(255,107,107,0.25)" },
 });
 
-/** Построчные отличия текста от действующей версии (unified-вид @codemirror/merge). */
+/** Line-by-line text diff against the active version (unified @codemirror/merge view). */
 export function TextDiff({ before, after, testId }: { before: string; after: string; testId: string }) {
   const ext = useMemo(() => [markdown(), EditorView.lineWrapping, EditorState.readOnly.of(true), proseTheme, proseHighlight, mergeTheme, unifiedMergeView({ original: before, mergeControls: false, gutter: false })], [before]);
   return (

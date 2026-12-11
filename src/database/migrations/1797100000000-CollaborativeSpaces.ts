@@ -1,9 +1,9 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Совместные пространства (collaborative-spaces, задача 1.1):
- * таблицы `space`, `space_member`, `space_agent`, `space_connection` и поля
- * `space_id`, `thread_id` в `run_grant`.
+ * Collaborative spaces (collaborative-spaces, task 1.1):
+ * `space`, `space_member`, `space_agent`, `space_connection` tables and
+ * `space_id`, `thread_id` columns in `run_grant`.
  */
 export class CollaborativeSpaces1797100000000 implements MigrationInterface {
   name = 'CollaborativeSpaces1797100000000';

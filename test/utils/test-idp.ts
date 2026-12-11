@@ -13,10 +13,10 @@ import {
 } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
-/** Пользователь тестового провайдера: утверждения ID-токена. */
+/** Test provider user: ID token claims. */
 export interface IdpUser {
   sub: string;
-  /** Без e-mail — провайдер не передаёт адрес (сценарий «Нет ни e-mail, ни WhatsApp»). */
+  /** Without e-mail — provider does not pass an address ("Neither e-mail nor WhatsApp" scenario). */
   email?: string;
   given_name?: string;
   family_name?: string;
@@ -27,16 +27,16 @@ export interface TestIdp {
   readonly issuer: string;
   readonly clientId: string;
   readonly clientSecret: string;
-  /** Кого провайдер «впустит» на следующем `/authorize` (вход без формы). */
+  /** Who the provider will "let in" on the next `/authorize` (formless login). */
   login(user: IdpUser | null): void;
-  /** Подписывать ID-токен ключом, которого нет в JWKS (сценарий «неверная подпись»). */
+  /** Sign the ID token with a key absent from JWKS ("invalid signature" scenario). */
   forgeSignature(on: boolean): void;
   close(): Promise<void>;
 }
 
 /**
- * Минимальный OIDC-провайдер (authorization code + PKCE, RS256) для интеграционных тестов и
- * ручной проверки на стенде (`npm run dev:idp`). Не для работы с реальными пользователями.
+ * Minimal OIDC provider (authorization code + PKCE, RS256) for integration tests and
+ * manual verification on a test environment (`npm run dev:idp`). Not for use with real users.
  */
 export async function startTestIdp(
   opts: {

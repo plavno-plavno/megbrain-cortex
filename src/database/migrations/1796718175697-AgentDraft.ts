@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Конструктор агентов: черновик агента (не больше одного) и источник версий агента (design agent-builder, решения 1, 6). */
+/** Agent builder: agent draft (at most one) and agent version source (design agent-builder, decisions 1, 6). */
 export class AgentDraft1796718175697 implements MigrationInterface {
   name = 'AgentDraft1796718175697';
 

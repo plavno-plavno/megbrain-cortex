@@ -265,7 +265,7 @@ export class ObservabilityIngestService {
       }
 
       if (event.type === 'run.completed') {
-        // Fallback-токены применяем только если ранее не было turn.completed, чтобы не задвоить счётчики.
+        // Apply fallback tokens only if no turn.completed was received earlier, to avoid double-counting.
         const turnCheck: { has_turns: boolean }[] = await m.query(
           `SELECT EXISTS (
              SELECT 1 FROM "agent_run_event"

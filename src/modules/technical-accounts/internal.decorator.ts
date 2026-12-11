@@ -13,8 +13,8 @@ import { TechnicalAccount } from './technical-account.entity';
 export const INTERNAL_PERMISSION_KEY = 'internalPermission';
 
 /**
- * Маршрут внутреннего API: пользовательский JWT-guard его пропускает (`@Public`), а техническая учётка
- * с правом `permission` обязательна. Пользовательский токен здесь не принимается.
+ * Internal API route: bypassed by user JWT guard (`@Public`), while a service account
+ * with `permission` is required. User tokens are not accepted here.
  */
 export const Internal = (permission: string) =>
   applyDecorators(
@@ -24,7 +24,7 @@ export const Internal = (permission: string) =>
     ApiBearerAuth(),
   );
 
-/** Учётка, предъявившая запрос внутреннего API. */
+/** Service account presenting the internal API request. */
 export const CurrentAccount = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): TechnicalAccount =>
     ctx.switchToHttp().getRequest().technicalAccount,

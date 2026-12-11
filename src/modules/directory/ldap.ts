@@ -1,4 +1,4 @@
-/** Разбор и сравнение DN, `objectGUID`, экранирование фильтров LDAP (active-directory-sync, задача 2.1). */
+/** DN parsing and comparison, `objectGUID`, LDAP filter escaping (active-directory-sync, task 2.1). */
 
 export interface Rdn {
   type: string;
@@ -6,8 +6,8 @@ export interface Rdn {
 }
 
 /**
- * DN → список RDN от листа к корню. Учитывает экранирование `\,` `\=` `\+` и `\XX` (RFC 4514); многозначные
- * RDN (`a=1+b=2`) не разбираются — в AD у пользователей и подразделений их нет.
+ * DN -> list of RDNs from leaf to root. Handles escaping `\,` `\=` `\+` and `\XX` (RFC 4514); multi-valued
+ * RDNs (`a=1+b=2`) are not parsed — AD does not use them for users or OUs.
  */
 export function parseDn(dn: string): Rdn[] {
   const out: Rdn[] = [];
@@ -53,7 +53,7 @@ export function parseDn(dn: string): Rdn[] {
   return out;
 }
 
-/** Канонический вид DN для сравнения: типы и значения в нижнем регистре, без лишних пробелов. */
+/** Canonical DN form for comparison: types and values in lowercase, without extra whitespace. */
 export function normalizeDn(dn: string | Rdn[]): string {
   const rdns = typeof dn === 'string' ? parseDn(dn) : dn;
   return rdns
@@ -61,18 +61,18 @@ export function normalizeDn(dn: string | Rdn[]): string {
     .join(',');
 }
 
-/** DN родителя (без первого RDN); у корня — пустая строка. */
+/** Parent DN (without the first RDN); empty string for the root. */
 export function parentDn(dn: string): string {
   return normalizeDn(parseDn(dn).slice(1));
 }
 
-/** Лежит ли `dn` внутри `root` (или совпадает с ним). Оба — в каноническом виде. */
+/** Whether `dn` is inside `root` (or equal to it). Both must be in canonical form. */
 export function isUnder(dn: string, root: string): boolean {
   return dn === root || dn.endsWith(`,${root}`);
 }
 
 /**
- * `objectGUID` (16 байт) → строка GUID в виде, принятом в AD: первые три группы — в обратном порядке байтов.
+ * `objectGUID` (16 bytes) -> GUID string in AD format: the first three groups are in little-endian byte order.
  */
 export function guidToString(buf: Buffer): string {
   if (buf.length !== 16) throw new Error('objectGUID must be 16 bytes');
@@ -81,7 +81,7 @@ export function guidToString(buf: Buffer): string {
   return `${r(3, 2, 1, 0)}-${r(5, 4)}-${r(7, 6)}-${r(8, 9)}-${r(10, 11, 12, 13, 14, 15)}`;
 }
 
-/** Строка GUID → 16 байт `objectGUID` (для фикстур и поиска по GUID). */
+/** GUID string -> 16-byte `objectGUID` (for fixtures and GUID lookups). */
 export function guidToBuffer(guid: string): Buffer {
   const hex = guid.replace(/-/g, '');
   if (!/^[0-9a-fA-F]{32}$/.test(hex)) throw new Error('invalid GUID');
@@ -90,7 +90,7 @@ export function guidToBuffer(guid: string): Buffer {
   return Buffer.from(order.map((i) => b[i]));
 }
 
-/** Экранирование значения в фильтре LDAP (RFC 4515): `*`, `(`, `)`, `\`, NUL и байты вне ASCII. */
+/** Escape a value for an LDAP filter (RFC 4515): `*`, `(`, `)`, `\`, NUL, and non-ASCII bytes. */
 export function escapeFilterValue(value: string): string {
   let out = '';
   for (const byte of Buffer.from(value, 'utf8')) {
@@ -103,7 +103,7 @@ export function escapeFilterValue(value: string): string {
   return out;
 }
 
-/** `userAccountControl`: флаг ACCOUNTDISABLE (0x2). */
+/** `userAccountControl`: ACCOUNTDISABLE flag (0x2). */
 export const ACCOUNTDISABLE = 0x2;
 export const isDisabledUac = (uac: number | null): boolean =>
   uac !== null && (uac & ACCOUNTDISABLE) !== 0;

@@ -19,7 +19,7 @@ import {
 
 const bearer = { type: 'bearer' } as const;
 
-/** org-structure: дерево департаментов, роли департамента, итоговые роли (active-directory-sync, задачи 1.1–1.5). */
+/** org-structure: department tree, department roles, effective roles (active-directory-sync, tasks 1.1–1.5). */
 describe('оргструктура и итоговые роли', () => {
   let t: TestApp;
   let ds: DataSource;
@@ -170,7 +170,7 @@ describe('оргструктура и итоговые роли', () => {
   describe('Роли департамента и итоговые роли', () => {
     const authz = () => t.app.get(AuthzService);
 
-    /** Роль с грантом и правом консоли — чтобы проверить оба расчёта прав. */
+    /** Role with both a grant and a console permission, to verify both permission calculations. */
     const grantedRole = async (grant: string, nova: string[] = []) => {
       const role = await createRole(t, nova);
       await authz().setRolePermissions(role.id, [grant]);
@@ -199,7 +199,7 @@ describe('оргструктура и итоговые роли', () => {
       expect(mskPerms).toContain('tool:run:web.fetch');
       expect(mskPerms).not.toContain('tool:run:files.read');
 
-      // Права консоли (nova `@Permission`) — тоже по итоговым ролям.
+      // Console permissions (nova `@Permission`) also follow effective roles.
       const token = (await login(t, inSales.email, inSales.password)).token;
       const access = await api('get', '/me/access', token);
       expect(access.body.roles).toEqual([employee.name, author.name].sort());
@@ -352,7 +352,7 @@ describe('оргструктура и итоговые роли', () => {
         [d],
       );
       expect(left).toHaveLength(1);
-      // Перенос самого себя из департамента — тоже потеря права.
+      // Moving oneself out of a department also revokes the permission.
       const move = await putUserIn(u.user.id, null).auth(token, bearer);
       expect(move.status).toBe(409);
       expect(move.body.code).toBe('self_lockout');
@@ -382,7 +382,7 @@ describe('оргструктура и итоговые роли', () => {
       expect(
         byName(both.name).sources.map((s: { source: string }) => s.source),
       ).toEqual(['direct', 'department']);
-      // Снятие прямой роли оставляет её действующей через департамент.
+      // Removing a direct role keeps it active via the department.
       await api('put', `/admin/users/${u.user.id}/roles`).send({ roleIds: [] });
       const after = await api('get', `/admin/users/${u.user.id}`);
       expect(after.body.roles).toEqual([]);

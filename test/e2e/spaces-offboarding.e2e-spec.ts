@@ -61,7 +61,7 @@ describe('spaces-offboarding: передача владения и orphaned пр
       .expect(201);
     const spaceWithHeadId = sp1.body.id as string;
 
-    // Отключение владельца -> передача руководителю unitHead.
+    // Disabling the owner -> transfer to unitHead manager.
     await request(t.url)
       .post(`/api/v1/users/${ownerWithHead.user.id}/disable`)
       .auth(officerToken, bearer)
@@ -101,7 +101,7 @@ describe('spaces-offboarding: передача владения и orphaned пр
       ),
     ).toBe(true);
 
-    // Владелец без департамента/руководителя -> Space помечается orphaned.
+    // Owner without department/manager -> Space is marked orphaned.
     const orphanOwner = await createUser(t, {
       roles: [await role('employee')],
     });

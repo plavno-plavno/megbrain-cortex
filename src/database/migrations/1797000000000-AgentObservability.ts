@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Проекции наблюдаемости агентов (user-agent-observability, задача 2.1):
- * `agent_run`, `agent_run_event`, `agent_watch` и `usage_daily` (только метаданные Tier 1).
+ * Agent observability projections (user-agent-observability, task 2.1):
+ * `agent_run`, `agent_run_event`, `agent_watch`, and `usage_daily` (Tier 1 metadata only).
  */
 export class AgentObservability1797000000000 implements MigrationInterface {
   name = 'AgentObservability1797000000000';

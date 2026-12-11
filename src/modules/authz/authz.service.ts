@@ -10,8 +10,8 @@ import {
 } from './permission';
 
 /**
- * Права `ресурс:действие[:уточнение]`, назначенные ролям (задача 2.4). Набор прав пользователя —
- * объединение прав всех его ролей; прав «мимо ролей» нет (identity-access, «Права назначаются через роли»).
+ * `resource:action[:qualifier]` permissions assigned to roles (task 2.4). A user's permission set is
+ * the union of all their roles' permissions; there are no permissions outside roles (identity-access, "Permissions are assigned via roles").
  */
 @Injectable()
 export class AuthzService {
@@ -20,7 +20,7 @@ export class AuthzService {
     private readonly policy: PolicyVersionService,
   ) {}
 
-  /** Права пользователя: объединение прав его итоговых ролей (прямых и от департаментов), без повторов. */
+  /** User permissions: union of their effective roles' permissions (direct and from departments), without duplicates. */
   async permissionsOfUser(
     userId: number,
     m: EntityManager = this.ds.manager,
@@ -48,7 +48,7 @@ export class AuthzService {
     return rows.map((r) => r.permission);
   }
 
-  /** Заменить права роли; версия политики растёт в той же транзакции, если набор изменился. */
+  /** Replace role permissions; the policy version increments in the same transaction if the set changed. */
   async setRolePermissions(
     roleId: number,
     permissions: readonly string[],

@@ -33,8 +33,8 @@ type Engine = { label: string; group: Group; icon?: SimpleIcon; mono?: { text: s
 type Group = "Реляционные" | "Google Cloud" | "Аналитические" | "Документы и ключ-значение" | "Поиск и графы" | "Другое";
 
 /**
- * Движки баз MCP Toolbox (googleapis/mcp-toolbox, internal/sources) — порядок и ключи как DB_ENGINES в cortex.
- * Логотипы — simple-icons (CC0); у кого логотипа там нет (Oracle, SQL Server, Valkey, YugabyteDB…), — монограмма на фирменном цвете.
+ * MCP Toolbox database engines (googleapis/mcp-toolbox, internal/sources) — order and keys match DB_ENGINES in cortex.
+ * Logos come from simple-icons (CC0); engines missing there (Oracle, SQL Server, Valkey, YugabyteDB...) use a monogram on brand color.
  */
 export const ENGINES: Record<string, Engine> = {
   postgres: { label: "PostgreSQL", group: "Реляционные", icon: siPostgresql },
@@ -79,7 +79,7 @@ export const ENGINE_LABEL: Record<string, string> = Object.fromEntries(Object.en
 
 const lightHex = (hex: string) => parseInt(hex.slice(0, 2), 16) * 0.299 + parseInt(hex.slice(2, 4), 16) * 0.587 + parseInt(hex.slice(4, 6), 16) * 0.114 > 160;
 
-/** Плитка с логотипом движка (или монограммой) на фирменном цвете. */
+/** Tile with engine logo (or monogram) on its brand color. */
 export function DbIcon({ engine, className }: { engine: string; className?: string }) {
   const t = useT();
   const e = ENGINES[engine];

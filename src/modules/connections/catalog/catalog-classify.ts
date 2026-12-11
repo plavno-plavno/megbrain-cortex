@@ -1,6 +1,6 @@
 /**
- * Категория и признак «официальный» для записи каталога. В реестре MCP категорий нет — они выводятся
- * по ключевым словам названия, имени и описания (первое совпадение по порядку списка).
+ * Category and "official" flag for a catalog entry. The MCP registry has no categories — they are derived
+ * from keywords in the title, name, and description (first match in list order).
  */
 export const CATALOG_CATEGORIES = [
   {
@@ -298,8 +298,8 @@ const hostLabels = (url: string) => {
 };
 
 /**
- * Официальный — сервер на домене самого сервиса: имя реестра `com.notion/…` и адрес mcp.notion.com
- * (или домен, начинающийся с имени: `io.github.github/…` → api.githubcopilot.com).
+ * Official means a server hosted on the service's own domain: registry name `com.notion/…` and address mcp.notion.com
+ * (or a domain starting with the name: `io.github.github/…` → api.githubcopilot.com).
  */
 export function isOfficial(name: string, url: string): boolean {
   const m =
@@ -309,10 +309,10 @@ export function isOfficial(name: string, url: string): boolean {
   if (!m) return false;
   const vendor = m[1];
   if (vendor.length < 3) return false;
-  // Только основной домен (notion.com), а не поддомен чужого сайта (notion.insightfulmcp.com).
+  // Only the root domain (notion.com), not a subdomain of a third-party site (notion.insightfulmcp.com).
   const labels = hostLabels(url);
   const site = labels.length >= 2 ? labels[labels.length - 2] : '';
-  // Аккаунт часто называют с приставкой или хвостом: getsentry → sentry.dev, linear-app → linear.app.
+  // Accounts are often named with a prefix or suffix: getsentry → sentry.dev, linear-app → linear.app.
   const core = vendor
     .replace(/^(?:get|use|try|go)(?=[a-z]{4})/, '')
     .replace(/-?(?:hq|app|inc|labs|ai|io|dev|official)$/, '');

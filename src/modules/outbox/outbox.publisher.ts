@@ -9,7 +9,7 @@ import { Kafka, logLevel, Producer } from 'kafkajs';
 import { DataSource } from 'typeorm';
 import { OutboxEvent } from './outbox-event.entity';
 
-/** Отправка сообщений в шину; подменяется в тестах. */
+/** Sends messages to the bus; mocked in tests. */
 export interface EventSink {
   send(
     messages: { topic: string; key: string; value: string }[],
@@ -64,9 +64,9 @@ export class KafkaSink implements EventSink {
 }
 
 /**
- * Публикация outbox (задача 9.1): пачками в порядке записи, с повторами при недоступной шине.
- * Доставка «хотя бы один раз»: событие помечается опубликованным после подтверждения брокера;
- * при повторе уходит с тем же `id`, дубли runtime отсекает по нему.
+ * Outbox publisher (task 9.1): sends batches in write order, retrying when the bus is unavailable.
+ * At-least-once delivery: an event is marked published after broker acknowledgment;
+ * retries reuse the same `id`, which runtime uses to deduplicate.
  */
 @Injectable()
 export class OutboxPublisher implements OnModuleInit, OnModuleDestroy {
@@ -105,7 +105,7 @@ export class OutboxPublisher implements OnModuleInit, OnModuleDestroy {
     this.timer.unref?.();
   }
 
-  /** Отправить неопубликованные события; возвращает число отправленных. */
+  /** Publish unpublished events; returns the count of published events. */
   async flush(limit = 100): Promise<number> {
     if (!this.sink || this.running) return 0;
     this.running = true;

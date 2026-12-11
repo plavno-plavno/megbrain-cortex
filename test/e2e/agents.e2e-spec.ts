@@ -145,7 +145,7 @@ describe('группа 6: каталог агентов', () => {
       const a = await ds()
         .getRepository(Agent)
         .findOneOrFail({ where: { id }, relations: { owner: true } });
-      expect(a.owner.id).toBe(author.id);
+      expect(a.owner?.id).toBe(author.id);
       expect(a.title).toBe('Монитор');
       const put = await request(t.url)
         .put(`/api/v1/agents/${id}/versions/1`)
@@ -400,8 +400,80 @@ describe('группа 6: каталог агентов', () => {
       );
       const ids = list.agents.map((x) => x.id);
       expect(ids).toContain(ok);
+      expect(ids).toContain('page-builder');
       expect(ids).not.toContain(noRight);
       expect(ids).not.toContain(stopped);
+      expect(list.agents.find((x) => x.id === 'page-builder')).toMatchObject({
+        origin: 'platform',
+        kind: 'system',
+      });
+    });
+  });
+
+  describe('generic-page-agent: systemOnly валидация и защита page-builder от мутаций', () => {
+    it('отклоняет systemOnly-инструмент page.write_files@1 в спеке пользовательского агента', async () => {
+      const id = slug('bad-sys');
+      const r = await upload({
+        spec: spec(id, {
+          tools: [{ ref: 'registry:page.write_files@1' }],
+        }),
+      });
+      expect(r.status).toBe(422);
+      expect(r.body.code).toBe('invalid_spec');
+      expect(r.body.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'tools',
+          tool: 'registry:page.write_files@1',
+        }),
+      );
+    });
+
+    it('отклоняет загрузку (REST и CI), правку, публикацию и удаление page-builder с 403 system_agent_immutable', async () => {
+      const adm = await user([await role('client-admin')]);
+
+      const restUp = await upload({
+        spec: spec('page-builder', { tools: [] }),
+      });
+      expect([restUp.status, restUp.body.code]).toEqual([
+        403,
+        'system_agent_immutable',
+      ]);
+
+      const ciUp = await request(t.url)
+        .post('/internal/v1/agents/versions')
+        .set('Authorization', `Bearer ${ci}`)
+        .send({ spec: spec('page-builder', { tools: [] }) });
+      expect([ciUp.status, ciUp.body.code]).toEqual([
+        403,
+        'system_agent_immutable',
+      ]);
+
+      const putVer = await request(t.url)
+        .put('/api/v1/agents/page-builder/versions/1')
+        .auth(author.token, bearer)
+        .send({});
+      expect([putVer.status, putVer.body.code]).toEqual([
+        403,
+        'system_agent_immutable',
+      ]);
+
+      const pub = await request(t.url)
+        .post('/api/v1/agents/page-builder/versions/1/publish')
+        .auth(adm.token, bearer)
+        .send({});
+      expect([pub.status, pub.body.code]).toEqual([
+        403,
+        'system_agent_immutable',
+      ]);
+
+      const del = await request(t.url)
+        .delete('/api/v1/agents/page-builder')
+        .auth(adm.token, bearer)
+        .send({ reason: 'try delete' });
+      expect([del.status, del.body.code]).toEqual([
+        403,
+        'system_agent_immutable',
+      ]);
     });
   });
 });

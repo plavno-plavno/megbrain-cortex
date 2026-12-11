@@ -30,7 +30,7 @@ const EDIT = {
   resource: 'admin',
 };
 
-/** Ошибка каталога → 422 с кодом; текст без пароля. */
+/** Directory error -> 422 with code; message without password. */
 const asHttp = (e: unknown): never => {
   if (e instanceof DirectoryError)
     throw new UnprocessableEntityException({
@@ -40,7 +40,7 @@ const asHttp = (e: unknown): never => {
   throw e;
 };
 
-/** Настройки системы → Active Directory: подключение, проверка, запуск и отчёты (directory-sync). */
+/** System settings -> Active Directory: connection, test, sync run, and reports (directory-sync). */
 @ApiBearerAuth()
 @ApiTags('Settings')
 @Controller({ path: 'admin/directory', version: '1' })
@@ -50,7 +50,7 @@ export class DirectoryController {
     private readonly sync: DirectorySyncService,
   ) {}
 
-  /** Настройки без пароля: только признак `hasPassword`. */
+  /** Settings without password: only the `hasPassword` flag. */
   @Get()
   @Permission(READ)
   async get() {
@@ -76,7 +76,7 @@ export class DirectoryController {
     return this.sync.test().catch(asHttp);
   }
 
-  /** Запуск: 202 с номером; `wait=true` — дождаться отчёта; `confirm` — подтвердить массовое отключение. */
+  /** Trigger sync: 202 with run ID; `wait=true` awaits the report; `confirm` confirms mass deactivation. */
   @Post('sync')
   @HttpCode(202)
   @Permission(EDIT)

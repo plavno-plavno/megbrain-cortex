@@ -11,7 +11,7 @@ import { VaultKv } from '@modules/mailbox/vault-kv';
 import { Connection } from './connection.entity';
 import { ConnectionsService } from './connections.service';
 
-/** Ключ доступа MCP-сервера в vault; в cortex хранится только ссылка `путь#token`. */
+/** MCP server access key in vault; cortex stores only the `path#token` reference. */
 export const mcpSecretPath = (id: string) => `megabrain/connections/${id}`;
 
 const McpWizardInput = z
@@ -23,15 +23,15 @@ const McpWizardInput = z
       .refine((u) => /^https?:\/\//.test(u), 'http(s) only')
       .max(1000),
     token: z.string().trim().max(4000).optional(),
-    /** `service` — общий ключ cortex (или без ключа); `user` — вход выполняет сотрудник, запускающий агента. */
+    /** `service` — shared cortex key (or no key); `user` — sign-in is performed by the employee running the agent. */
     access: z.enum(['service', 'user']).default('service'),
     catalogName: z.string().max(300).optional(),
   })
   .strict();
 
 /**
- * Мастер подключения MCP-сервера (из каталога или вручную): ключ — в vault, затем подключение и проверка
- * списка инструментов. Сервер не ответил — подключение и ключ удаляются, ответ объясняет причину.
+ * MCP server connection wizard (from catalog or manual): stores the key in vault, then connects and
+ * verifies the tool list. If the server does not respond, the connection and key are deleted and the response explains why.
  */
 @Injectable()
 export class McpWizardService {
@@ -117,8 +117,8 @@ export class McpWizardService {
           : text;
       const needsAuth =
         /\b401\b|\b403\b|unauthori[sz]ed|forbidden|invalid_token/i.test(msg);
-      // Вход сотрудника: сервер без учётки и не должен отдавать инструменты — подключение остаётся пустым,
-      // инструменты появятся после первого входа пользователя (user-connections).
+      // User sign-in: the server should not expose tools without credentials — the connection stays empty,
+      // tools will appear after the user's first sign-in (user-connections).
       if (userAccess && needsAuth) {
         pendingLogin = true;
         tools = [];
@@ -129,7 +129,7 @@ export class McpWizardService {
         await rollback();
         throw new UnprocessableEntityException({
           code: needsAuth ? 'mcp_needs_auth' : 'mcp_unavailable',
-          // Текст для человека консоль строит сама по коду и параметрам; message — для журналов и старых клиентов.
+          // Human-readable text is built by the console from code and parameters; message is for logs and legacy clients.
           params: needsAuth
             ? { variant: token ? 'key_rejected' : 'login_required' }
             : {

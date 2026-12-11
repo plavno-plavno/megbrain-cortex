@@ -18,7 +18,7 @@ import { startTestVault, TestVault } from '../utils/test-vault';
 const bearer = { type: 'bearer' } as const;
 const KEY = 'sk-llm-key-NOT-in-cortex-7';
 
-/** Провайдер-заглушка: `/v1/models` отвечает только с правильным ключом (Bearer или x-api-key). */
+/** Stub provider: `/v1/models` responds only with a valid key (Bearer or x-api-key). */
 function fakeProvider() {
   const seen: Record<string, string | undefined>[] = [];
   const srv = createServer((req, res) => {
@@ -75,7 +75,7 @@ describe('настройки системы: подключения к LLM', () 
       CORTEX_VAULT_TOKEN: vault.token,
     });
     const ds = t.app.get(DataSource);
-    // Тесты идут на базе разработки: запоминаем подключение по умолчанию, чтобы вернуть флаг.
+    // Tests run against the dev database: save the default connection to restore its flag.
     const [d] = await ds.query(
       `SELECT id FROM llm_connection WHERE "isDefault"`,
     );
@@ -313,7 +313,7 @@ describe('настройки системы: подключения к LLM', () 
     );
     expect(providers).toContain(open);
     expect(providers).not.toContain(closed);
-    // Подключения deepseek в настройках нет — его модели остаются (запасной DeepSeek runtime).
+    // No deepseek connection in settings — its models remain (fallback DeepSeek runtime).
     expect(r.body.models).toContainEqual(
       expect.objectContaining({ provider: 'deepseek', id: 'deepseek-chat' }),
     );

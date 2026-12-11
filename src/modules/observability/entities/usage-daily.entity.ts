@@ -15,7 +15,7 @@ export class UsageDaily {
   @PrimaryColumn({ name: 'agent_id', type: 'varchar', length: 100 })
   agentId: string;
 
-  /** Пустая строка `''` вместо NULL, чтобы составной PK и ON CONFLICT работали детерминированно. */
+  /** Empty string `''` instead of NULL so the composite PK and ON CONFLICT work deterministically. */
   @PrimaryColumn({
     name: 'model_id',
     type: 'varchar',
@@ -24,7 +24,7 @@ export class UsageDaily {
   })
   modelId: string;
 
-  /** Пустая строка `''` вместо NULL для детерминированной дедупликации. */
+  /** Empty string `''` instead of NULL for deterministic deduplication. */
   @PrimaryColumn({
     name: 'space_id',
     type: 'varchar',

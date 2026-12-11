@@ -17,8 +17,8 @@ import { User } from '@usersModule/entities/user.entity';
 import { userRef } from '@utils/ids/external-id';
 
 /**
- * Экстренное отключение (emergency-shutdown): одна операция — одна транзакция со сменой статуса,
- * ростом версии политики, событием в outbox (доставится и при недоступной шине) и записью аудита.
+ * Emergency shutdown (emergency-shutdown): one operation per transaction with status change,
+ * policy version bump, outbox event (delivered even if bus is unavailable), and audit record.
  */
 @Injectable()
 export class ShutdownService {
@@ -44,7 +44,7 @@ export class ShutdownService {
     return u;
   }
 
-  /** Отключение пользователя (задача 9.2): статус, сессии, все устройства, `user.disabled`. */
+  /** Disable user (task 9.2): status, sessions, all devices, `user.disabled`. */
   async disableUser(id: number, actor: string, reason: string | null) {
     return this.ds.transaction(async (m) => {
       const u = await this.user(m, id);
@@ -196,7 +196,7 @@ export class ShutdownService {
     return null;
   }
 
-  /** Обратное включение пользователя: может снова войти, `user.enabled`. Устройства остаются отозванными. */
+  /** Re-enable user: can sign in again, `user.enabled`. Devices remain revoked. */
   async enableUser(id: number, actor: string, reason: string | null) {
     return this.ds.transaction(async (m) => {
       const u = await this.user(m, id);
@@ -222,7 +222,7 @@ export class ShutdownService {
     });
   }
 
-  /** Остановка и включение агента (задача 9.3): версии и указатель «текущая» не трогаются. */
+  /** Stop and enable agent (task 9.3): versions and the "current" pointer are untouched. */
   async setAgentStatus(
     agentId: string,
     stop: boolean,
@@ -262,7 +262,7 @@ export class ShutdownService {
     });
   }
 
-  /** Закрытие и открытие подключения (задача 9.3a): запись, классы и права ролей сохраняются. */
+  /** Close and open connection (task 9.3a): record, classes, and role permissions are preserved. */
   async setConnectionStatus(
     id: string,
     close: boolean,

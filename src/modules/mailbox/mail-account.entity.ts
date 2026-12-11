@@ -10,8 +10,8 @@ import { User } from '@usersModule/entities/user.entity';
 import type { MailProviderId } from '@config/mailbox.config';
 
 /**
- * Подключённый для уведомлений ящик пользователя (один на пользователя). Refresh-токен — только в vault
- * по `secretPath`, в базе его нет.
+ * User mailbox connected for notifications (one per user). The refresh token is stored only in vault
+ * at `secretPath`, not in the database.
  */
 @Entity({ name: 'mail_account' })
 export class MailAccount {
@@ -28,7 +28,7 @@ export class MailAccount {
   @Column({ type: 'varchar', length: 320 })
   address: string;
 
-  /** `connected` — работает; `reauth_required` — провайдер отверг обновление токена. */
+  /** `connected` — active; `reauth_required` — provider rejected token refresh. */
   @Column({ type: 'varchar', length: 16, default: 'connected' })
   state: 'connected' | 'reauth_required';
 

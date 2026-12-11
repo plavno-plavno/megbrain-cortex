@@ -7,8 +7,8 @@ import {
 } from 'typeorm';
 
 /**
- * Запись об административном действии (design, решение 11): отключения, отзывы устройств,
- * изменения ролей, публикации. Кто, когда, над чем, основание.
+ * Administrative action audit record (design, decision 11): disables, device revocations,
+ * role changes, publications. Who, when, target, reason.
  */
 @Entity({ name: 'audit_record' })
 @Index(['subjectType', 'subjectId'])
@@ -19,7 +19,7 @@ export class AuditRecord {
   @CreateDateColumn({ type: 'timestamptz' })
   at: Date;
 
-  /** Исполнитель: `user:{id}` или `account:{имя}`. */
+  /** Actor: `user:{id}` or `account:{name}`. */
   @Column({ type: 'varchar', length: 200 })
   actor: string;
 

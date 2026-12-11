@@ -1,19 +1,19 @@
 import { z } from 'zod';
 
-/** Ответ admin API на внутренний запрос: статус и тело. */
+/** Admin API response to an internal request: status and body. */
 export interface ApiResult {
   status: number;
   body: unknown;
 }
 
-/** Вызов admin API от имени пользователя (ретрансляция; путь — без `/api/v1`). */
+/** Calls the admin API on behalf of the user (relayed; path without `/api/v1`). */
 export type Api = (
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   opts?: { query?: Record<string, unknown>; body?: unknown },
 ) => Promise<ApiResult>;
 
-/** Ошибка инструмента с кодом, как у admin API. */
+/** Tool error with an admin-API-style error code. */
 export class ToolError extends Error {
   constructor(
     readonly code: string,
@@ -25,21 +25,21 @@ export class ToolError extends Error {
 }
 
 /**
- * Инструмент MCP — описание поверх существующей операции admin API (design, решение 1): права, валидация,
- * ошибки и аудит — от маршрута. `permission` только скрывает инструмент из `tools/list`; проверяет право
- * сам маршрут. `routes` — маршруты, которые инструмент вызывает (сверяются тестом каталога).
+ * MCP tool — wrapper over an existing admin API operation (design, decision 1): permissions, validation,
+ * errors, and auditing come from the route. `permission` only hides the tool from `tools/list`; the route
+ * itself enforces the permission. `routes` lists the routes called by the tool (verified by the catalog test).
  */
 export interface ToolDef {
   name: string;
   title: string;
   description: string;
-  /** Право, без которого инструмент не показывается; `null` — виден всем, кто вошёл через MCP. */
+  /** Permission required for the tool to be visible; `null` means visible to everyone signed in via MCP. */
   permission: string | null;
   readOnly: boolean;
   destructive?: boolean;
   input: z.ZodObject;
   routes: readonly string[];
-  /** Экран консоли для ввода секретов этой операции (если она их требует). */
+  /** Console screen for entering secrets for this operation (if required). */
   consolePath?: (input: Record<string, unknown>) => string;
   run: (input: Record<string, unknown>, api: Api) => Promise<ApiResult>;
 }
@@ -68,7 +68,7 @@ const page = (i: Record<string, unknown>) => ({
   limit: i.limit ?? 50,
 });
 
-/** Отбор полей объекта по ключам схемы (без `undefined`). */
+/** Picks object fields matching schema keys (excluding `undefined`). */
 const pick = (i: Record<string, unknown>, keys: string[]) =>
   Object.fromEntries(
     keys.filter((k) => i[k] !== undefined).map((k) => [k, i[k]]),
@@ -77,7 +77,7 @@ const pick = (i: Record<string, unknown>, keys: string[]) =>
 const t = (d: ToolDef) => d;
 
 export const TOOLS: readonly ToolDef[] = [
-  // Профиль
+  // Profile
   t({
     name: 'whoami',
     title: 'Who am I',
@@ -90,7 +90,7 @@ export const TOOLS: readonly ToolDef[] = [
     run: (_i, api) => api('GET', '/me/access'),
   }),
 
-  // Агенты
+  // Agents
   t({
     name: 'agents_list',
     title: 'List agents',
@@ -346,7 +346,7 @@ export const TOOLS: readonly ToolDef[] = [
       }),
   }),
 
-  // Роли
+  // Roles
   t({
     name: 'roles_list',
     title: 'List roles',
@@ -440,7 +440,7 @@ export const TOOLS: readonly ToolDef[] = [
     run: (i, api) => api('DELETE', `/roles/${i.roleId}`),
   }),
 
-  // Пользователи и устройства
+  // Users and devices
   t({
     name: 'users_list',
     title: 'List users',
@@ -571,7 +571,7 @@ export const TOOLS: readonly ToolDef[] = [
       }),
   }),
 
-  // MCP-подключения
+  // MCP connections
   t({
     name: 'connections_list',
     title: 'List MCP connections',
@@ -688,7 +688,7 @@ export const TOOLS: readonly ToolDef[] = [
       api('DELETE', `/connections/${enc(String(i.connectionId))}`),
   }),
 
-  // Базы данных
+  // Databases
   t({
     name: 'databases_list',
     title: 'List databases',
@@ -747,7 +747,7 @@ export const TOOLS: readonly ToolDef[] = [
     run: (i, api) => api('PUT', '/admin/databases/access', { body: i.access }),
   }),
 
-  // Реестр инструментов
+  // Tool registry
   t({
     name: 'tools_list',
     title: 'List registry tools',
@@ -776,7 +776,7 @@ export const TOOLS: readonly ToolDef[] = [
       }),
   }),
 
-  // Департаменты
+  // Departments
   t({
     name: 'departments_tree',
     title: 'Department tree',
@@ -1007,7 +1007,7 @@ export const TOOLS: readonly ToolDef[] = [
       }),
   }),
 
-  // Аудит
+  // Audit
   t({
     name: 'audit_search',
     title: 'Search audit log',

@@ -14,25 +14,25 @@ import {
 
 export interface TestApp {
   readonly app: NestFastifyApplication;
-  /** Базовый адрес, например `http://127.0.0.1:41234`. */
+  /** Base URL, e.g. `http://127.0.0.1:41234`. */
   readonly url: string;
   close(): Promise<void>;
 }
 
-/** Приложение cortex в процессе теста на случайном порту, с той же настройкой, что `main.ts`. */
+/** In-process cortex test application on a random port, with the same setup as `main.ts`. */
 export async function startApp(
   env: Record<string, string | undefined> = {},
   port = 0,
 ): Promise<TestApp> {
-  // MCP Toolbox из .env разработчика тестам не достаётся: мастер базы писал бы в настоящую папку toolbox.
-  // Фоновый Kafka-консьюмер наблюдаемости в E2E включается только явно, чтобы не читать общий брокер стенда.
+  // Tests do not inherit MCP Toolbox from developer .env: the DB wizard would write to the real toolbox folder.
+  // Background observability Kafka consumer is only enabled explicitly in E2E to avoid reading from the shared staging broker.
   env = {
     CORTEX_TOOLBOX_URL: undefined,
     CORTEX_TOOLBOX_CONFIG_DIR: undefined,
     CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART: 'false',
     ...env,
   };
-  // Настройки читаются при сборке модулей: окружение подменяется только на время сборки.
+  // Settings are read during module compilation: the environment is overridden only for the build duration.
   const saved = Object.fromEntries(
     Object.keys(env).map((k) => [k, process.env[k]]),
   );
@@ -74,7 +74,7 @@ let seq = 0;
 export const unique = (p: string) =>
   `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
-/** Роль с правами nova `@Permission` (по имени права, колонка `description`). */
+/** Role with nova `@Permission` rights (by permission name, `description` column). */
 export async function createRole(
   t: TestApp,
   novaPermissions: string[] = [],
@@ -98,7 +98,7 @@ export async function createRole(
   });
 }
 
-/** Пользователь с паролем и ролями; `id` можно задать (фикстуры контракта: `user:42`). */
+/** User with password and roles; `id` can be specified (contract fixtures: `user:42`). */
 export async function createUser(
   t: TestApp,
   opts: {
@@ -129,7 +129,7 @@ export async function createUser(
   return { user, email, password };
 }
 
-/** Вход по паролю: токены nova-ответа. */
+/** Password login: nova response tokens. */
 export async function login(
   t: TestApp,
   email: string,
@@ -144,11 +144,11 @@ export async function login(
   return res.body;
 }
 
-/** Claims без проверки подписи (для чтения в тестах). */
+/** Claims without signature verification (for reading in tests). */
 export const claimsOf = (token: string): Record<string, any> =>
   JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
 
-/** Свободный порт: для адреса возврата OIDC, известного до запуска приложения. */
+/** Free port: for the OIDC redirect URI, known before starting the app. */
 export async function freePort(): Promise<number> {
   const net = await import('node:net');
   return new Promise((resolve) => {

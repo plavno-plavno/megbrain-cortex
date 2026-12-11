@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Настройки системы: подключения к LLM (ключ — в vault, здесь ссылка). */
+/** System settings: LLM connections (API key is in vault, reference stored here). */
 export class LlmConnection1796718175699 implements MigrationInterface {
   name = 'LlmConnection1796718175699';
 
@@ -19,7 +19,7 @@ export class LlmConnection1796718175699 implements MigrationInterface {
       "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
       "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
       CONSTRAINT "PK_llm_connection" PRIMARY KEY ("id"))`);
-    // Подключение по умолчанию — не больше одного.
+    // At most one default connection.
     await q.query(
       `CREATE UNIQUE INDEX "IDX_llm_connection_default" ON "llm_connection" ("isDefault") WHERE "isDefault"`,
     );

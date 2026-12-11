@@ -17,7 +17,7 @@ export class DepartmentService extends ServiceAbstract<Department> {
     this.logger.setContext('DepartmentService');
   }
 
-  /** Подразделение всегда принадлежит организации установки; выбрать другую в запросе нельзя. */
+  /** A department always belongs to the installation's organization; another cannot be chosen in the request. */
   async create(dto: DeepPartial<Department>): Promise<Department> {
     const organization = await installationOrganization(
       this.repository.manager,

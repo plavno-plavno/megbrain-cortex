@@ -88,7 +88,7 @@ describe('«Стало опаснее» (riskDelta)', () => {
     ]);
   });
 
-  // Все 25 пар политик: ослабление — только переход к менее строгой.
+  // All 25 policy pairs: weakening is strictly transitioning to a less strict one.
   const order: Record<ApprovalPolicy, number> = {
     never: 0,
     steered: 1,

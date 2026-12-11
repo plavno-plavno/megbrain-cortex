@@ -1,7 +1,7 @@
 /**
- * Безопасное отображение ответа модели (как в клиенте megabrain, renderer/lib/markdown.tsx): подмножество Markdown
- * разбирается в элементы React, HTML не интерпретируется. Ссылки — только http(s), открываются в новой вкладке.
- * Сверх клиента: таблицы, цитаты и разделители — модели помощника часто отвечают ими.
+ * Safe rendering of model responses (as in the megabrain client, renderer/lib/markdown.tsx): a subset of Markdown
+ * is parsed into React elements, and raw HTML is not interpreted. Links are http(s)-only and open in a new tab.
+ * Beyond the client: tables, blockquotes, and horizontal rules — assistant models frequently use them in replies.
  */
 import { Fragment, type ReactNode } from "react";
 
@@ -19,7 +19,7 @@ export function isSafeUrl(url: string): boolean {
 
 type OpenLink = (url: string) => void;
 
-/** Встроенная разметка: `код`, **жирный**, *курсив*, [текст](ссылка). */
+/** Inline formatting: `code`, **bold**, *italic*, [text](url). */
 export function renderInline(text: string, openLink: OpenLink, key = "i"): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\([^)\s]+\))/g;
@@ -62,7 +62,7 @@ export function renderInline(text: string, openLink: OpenLink, key = "i"): React
   return out;
 }
 
-/** Блоки: код в ```, заголовки, списки, абзацы. */
+/** Blocks: fenced code in ```, headings, lists, paragraphs. */
 export function Markdown({ text, openLink }: { text: string; openLink: OpenLink }) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];

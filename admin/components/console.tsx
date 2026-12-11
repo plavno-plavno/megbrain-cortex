@@ -20,9 +20,9 @@ import { DepartmentsSection } from "./sections/departments";
 import { AuditSection } from "./sections/audit";
 import { SpacesSection } from "./sections/spaces";
 
-// Конструктор агентов и его библиотеки грузятся только на его экране (design agent-builder, решение 7).
+// Agent builder and its libraries are lazy-loaded only on its screen (design agent-builder, decision 7).
 const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });
-// Настройки системы используют выпадающие списки конструктора — тоже грузятся по требованию.
+// System settings reuse builder dropdown components — also loaded on demand.
 const McpAccessSection = dynamic(() => import("./sections/mcp-access").then((m) => m.McpAccessSection), { ssr: false });
 const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
 const DirectorySection = dynamic(() => import("./sections/directory").then((m) => m.DirectorySection), { ssr: false });
@@ -39,13 +39,13 @@ interface Section {
   key: string;
   label: string;
   icon: LucideIcon;
-  /** Право, открывающее раздел; у группы — пусто: она видна, если виден хотя бы один пункт. */
+  /** Permission gating the section; empty for a group, which is visible if at least one item is visible. */
   need: readonly string[];
-  /** Подменю: раскрывается в боковом меню, адрес — /{раздел}/{пункт}; пункт без прав виден всем. */
+  /** Submenu: expands in the sidebar, route is /{section}/{item}; an item without permissions is visible to all. */
   children?: readonly { key: string; label: string; icon: LucideIcon; need: readonly string[] }[];
 }
 
-/** Разделы и право, открывающее каждый (задача 11.3). Скрытие — удобство: каждую операцию проверяет cortex. */
+/** Sections and the permission gating each (task 11.3). Hiding is UI convenience only: cortex enforces every operation. */
 const SECTIONS = [
   {
     key: "users",
@@ -114,7 +114,7 @@ const csrf = () =>
 
 const LANGS = ["ru", "en", "de", "es", "sv", "fi", "pl", "ar", "ur"];
 
-/** Язык консоли: из профиля после входа; до входа — последний выбранный в этом браузере или язык браузера. */
+/** Console language: from the user profile after login; before login, last selected in this browser or browser locale. */
 export function Console({ error }: { error?: string }) {
   const [lang, setLang] = useState("ru");
   useEffect(() => {
@@ -126,7 +126,7 @@ export function Console({ error }: { error?: string }) {
   }, []);
   const change = useCallback((l: string) => {
     localStorage.setItem("mb_lang", l);
-    // Для страницы входа cortex: маршрут /auth/login передаёт язык в `ui_locales`.
+    // For the cortex login page: route /auth/login passes the language in `ui_locales`.
     document.cookie = `mb_lang=${l}; path=/; max-age=31536000; samesite=lax`;
     applyLanguage(l);
     setLang(l);
@@ -141,9 +141,9 @@ export function Console({ error }: { error?: string }) {
 function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: string) => void }) {
   const t = useT();
   const [access, setAccess] = useState<Access | null | "anon">(null);
-  // Раздел — в адресе (/users, /databases, …): ссылки в меню открываются в новой вкладке, работают «назад» и обновление.
+  // Section is in the URL (/users, /databases, ...): menu links open in a new tab, and browser back/reload work.
   const [screen, setScreenState] = useState<Key | null>(null);
-  // Вложенный адрес раздела: «{id}/edit» у агентов, пункт настроек.
+  // Nested section path: "{id}/edit" for agents, or a settings sub-item.
   const [sub, setSub] = useState<string | null>(null);
   useEffect(() => {
     const read = () => {
@@ -161,7 +161,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
     setScreenState(key);
     setSub(child ?? null);
   };
-  // Раскрытые группы меню; пока группу не сворачивали, раскрыта группа текущего раздела.
+  // Expanded menu groups; until manually collapsed, the current section's group stays expanded.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
@@ -184,7 +184,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
   const can: Can = (p) => access.permissions.includes(p);
   const childrenOf = (s: Section) => s.children?.filter((c) => c.need.length === 0 || c.need.some(can));
   const visible = SECTIONS.filter((s) => ("children" in s ? !!childrenOf(s)?.length : s.need.some(can)));
-  // Без прав администратора консоль закрыта, даже если виден пункт «Язык».
+  // Without admin permissions the console is inaccessible, even if the "Language" item is visible.
   const admin = SECTIONS.some((s) => s.need.some(can)) || SECTIONS.some((s) => "children" in s && s.children.some((c) => c.need.some(can)));
   const logout = async () => {
     await fetch("/auth/logout", {
@@ -208,7 +208,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
     );
 
   const current = visible.find((s) => s.key === screen) ?? visible[0];
-  // Пункт настроек: из адреса, если он виден, иначе первый видимый.
+  // Settings item: from the URL if visible, otherwise the first visible item.
   const settingsItems = childrenOf(SECTIONS.find((s) => s.key === "settings")!) ?? [];
   const settingsSub = settingsItems.find((c) => c.key === sub)?.key ?? settingsItems[0]?.key;
   return (

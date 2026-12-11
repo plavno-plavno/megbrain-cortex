@@ -1,7 +1,7 @@
 import { EntityManager } from 'typeorm';
 import { Organization } from './entities/organization.entity';
 
-/** Организация установки — единственная запись, сам клиент (design, решение 1а). */
+/** Installation organization — a single record representing the tenant itself (design, decision 1a). */
 export async function installationOrganization(
   m: EntityManager,
 ): Promise<Organization> {

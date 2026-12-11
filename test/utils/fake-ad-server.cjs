@@ -1,9 +1,9 @@
-// LDAP-сервер с атрибутами AD для e2e (active-directory-sync). Отдельный процесс: ldapjs не работает в окружении jest.
-// Управление — JSON-строки в stdin: {id, op: 'set', entries, bindDn, password} | {id, op: 'stats'}; ответ — {id, ...} в stdout.
+// LDAP server with AD attributes for e2e (active-directory-sync). Separate process: ldapjs does not work in the jest environment.
+// Control via JSON lines on stdin: {id, op: 'set', entries, bindDn, password} | {id, op: 'stats'}; response — {id, ...} on stdout.
 const ldap = require('ldapjs');
 const readline = require('node:readline');
 
-// DN к виду ключа из теста: \XX → UTF-8, части без пробелов, нижний регистр.
+// Normalize DN to test key format: \XX → UTF-8, parts without spaces, lowercase.
 const unhex = (s) => s.replace(/(?:\\[0-9a-fA-F]{2})+/g, (m) => Buffer.from(m.replace(/\\/g, ''), 'hex').toString('utf8'));
 const norm = (dn) => unhex(dn).split(',').map((p) => p.trim().toLowerCase()).join(',');
 const under = (dn, root) => dn === root || dn.endsWith(',' + root);
@@ -23,8 +23,8 @@ server.bind(BASE, (req, res, next) => {
 server.search(BASE, (req, res, next) => {
   if (norm(req.connection.ldap.bindDN.toString()) !== norm(state.bindDn)) return next(new ldap.InsufficientAccessRightsError());
   const base = norm(req.dn.toString());
-  // Без отбора атрибутов: ldapjs сравнивает имя в нижнем регистре с запрошенным как есть и выбрасывает
-  // objectGUID; клиенту лишние атрибуты не мешают.
+  // Without attribute filtering: ldapjs compares the lowercase name with the requested one as-is and drops
+  // objectGUID; extra attributes do not bother the client.
   res.attributes = [];
   for (const e of state.entries) {
     if (!under(e.key, base)) continue;
@@ -34,7 +34,7 @@ server.search(BASE, (req, res, next) => {
       attrs[k] = v && v.$hex ? Buffer.from(v.$hex, 'hex') : v;
       plain[k] = v && v.$hex ? v.$hex : v;
     }
-    // Имена атрибутов в LDAP без учёта регистра.
+    // LDAP attribute names are case-insensitive.
     if (!req.filter.matches(plain, false)) continue;
     res.send({ dn: e.dn, attributes: attrs }, true);
   }

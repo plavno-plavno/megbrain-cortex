@@ -4,16 +4,16 @@ import { createContext, useContext } from "react";
 import type { CatalogGroup, MockAgent } from "@/lib/builder/fixture";
 import type { Risk } from "@/lib/builder/model";
 
-/** Данные вокруг формы: каталог инструментов, модели, роли; в макете — ещё разделы следующих этапов. */
+/** Supporting form data: tool catalog, models, roles; in the mockup, also sections for upcoming stages. */
 export interface BuilderEnv {
   agentId?: string;
   catalog: CatalogGroup[];
   models: { provider: string; id: string; label: string; hint: string }[];
   roles: { id: string; label: string }[];
-  /** Опубликованные действующие агенты, которых этот агент может запускать (группа «Агенты»). */
+  /** Published active agents that this agent can invoke ("Agents" group). */
   agents?: { id: string; title: string; description: string }[];
   readOnly: boolean;
-  /** Идентификатор нельзя менять после первой публикации. */
+  /** Identifier cannot be changed after the first publication. */
   idLocked: boolean;
   mock?: MockAgent;
 }

@@ -1,4 +1,4 @@
-/** Типы и чистые helper-ы раздела «Пространства» в админ-консоли. */
+/** Types and pure helpers for the "Spaces" section in the admin console. */
 
 export type SpaceStatus = "active" | "archived";
 export type SpaceRole = "owner" | "editor" | "viewer";

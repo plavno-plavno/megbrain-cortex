@@ -6,18 +6,18 @@ import {
 } from '@aws-sdk/client-s3';
 
 /**
- * Хранилище текстов агентов по ссылкам `blob://…` (design agent-builder, решение 3).
- * Ключ объекта = префикс + путь ссылки — так же читает core (`packages/activities/src/blob/store.ts`).
+ * Storage for agent texts via `blob://…` references (design agent-builder, decision 3).
+ * Object key = prefix + reference path — matching how core reads it (`packages/activities/src/blob/store.ts`).
  */
 export interface BlobStore {
   putText(ref: string, text: string): Promise<void>;
-  /** Текст объекта или `null`, если объекта нет. */
+  /** Object text, or `null` if the object does not exist. */
   getText(ref: string): Promise<string | null>;
 }
 
 export const BLOB_STORE = Symbol('BLOB_STORE');
 
-/** Хранилище не настроено (`CORTEX_S3_*` пусты): публикация из конструктора выключена. */
+/** Storage is not configured (`CORTEX_S3_*` are empty): publishing from the builder is disabled. */
 export class BlobStoreDisabledError extends Error {
   constructor() {
     super('object storage is not configured (CORTEX_S3_*)');
@@ -31,7 +31,7 @@ export function blobKey(ref: string): string {
   return m[1];
 }
 
-/** Ссылки текстов версии агента; номер версии в пути — тексты прежних версий не перезаписываются. */
+/** Text references for an agent version; the version number is in the path so texts of previous versions are not overwritten. */
 export const agentBlobRefs = (
   tenant: string,
   agentId: string,
@@ -44,7 +44,7 @@ export const agentBlobRefs = (
 
 export class MemoryBlobStore implements BlobStore {
   readonly objects = new Map<string, string>();
-  /** Для теста «Сбой хранилища»: следующая запись падает. */
+  /** For the "Storage failure" test: the next write fails. */
   failNextPut = false;
   putText(ref: string, text: string): Promise<void> {
     if (this.failNextPut) {

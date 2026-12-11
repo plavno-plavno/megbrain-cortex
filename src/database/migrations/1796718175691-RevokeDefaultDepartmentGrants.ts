@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Права на отделы ошибочно были «по умолчанию» и выдавались каждой роли. Снимаем их со всех ролей,
- * кроме оператора, администратора клиента и (только чтение) руководителя подразделения.
+ * Department permissions were mistakenly marked as default and granted to every role. Revoke them from all roles
+ * except platform operator, client admin, and (read-only) department head.
  */
 export class RevokeDefaultDepartmentGrants1796718175691
   implements MigrationInterface
@@ -21,6 +21,6 @@ export class RevokeDefaultDepartmentGrants1796718175691
   }
 
   public async down(): Promise<void> {
-    // Выданные по ошибке права не возвращаем.
+    // Do not restore permissions that were granted by mistake.
   }
 }

@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Настройки системы «ключ → значение» (модель встроенного помощника cortex и следующие). */
+/** Key-value system settings (cortex built-in assistant model and future settings). */
 export class SystemSetting1796718175701 implements MigrationInterface {
   name = 'SystemSetting1796718175701';
 

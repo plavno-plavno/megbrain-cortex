@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/** Каталог удалённых MCP-серверов для мастера подключения. */
+/** Catalog of remote MCP servers for the connection wizard. */
 export class McpCatalog1796718175694 implements MigrationInterface {
   name = 'McpCatalog1796718175694';
 

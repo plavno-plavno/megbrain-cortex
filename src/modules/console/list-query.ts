@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
-/** Единый вид списков админ-API (admin-console, задача 11.4). */
+/** Unified list response shape for the admin API (admin-console, task 11.4). */
 export interface Page<T> {
   data: T[];
   total: number;
@@ -12,14 +12,14 @@ export interface ListQuery {
   q?: string;
   page?: string;
   limit?: string;
-  /** Поле сортировки; `-поле` — по убыванию. */
+  /** Sort field; `-field` sorts descending. */
   sort?: string;
   [filter: string]: string | undefined;
 }
 
 /**
- * Поиск по `q` (без учёта регистра по полям `search`), точные фильтры `filters`, сортировка из `sortable`,
- * постраничная выдача (по умолчанию 50, не больше 200). На этапе 1 объёмы малы — в памяти.
+ * Search by `q` (case-insensitive across `search` fields), exact `filters`, sorting from `sortable`,
+ * and pagination (default 50, max 200). Volumes are small in phase 1, so filtering runs in memory.
  */
 export function paginate<T extends object>(
   rows: T[],

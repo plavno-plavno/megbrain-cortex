@@ -4,6 +4,10 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "typeCheck": true,
-    "assets": [{ "include": "i18n/**/*", "watchAssets": true }]
+    "assets": [
+      { "include": "i18n/**/*", "watchAssets": true },
+      { "include": "modules/agents/platform/page-builder/**/*.md", "watchAssets": true },
+      { "include": "modules/agents/platform/page-builder/LICENSE*", "watchAssets": true }
+    ]
   }
 }

@@ -11,13 +11,13 @@ import { AppModule } from 'src/app.module';
 import validationOptions from 'src/utils/validation-options';
 import { AllConfigType } from 'src/config/config.type';
 
-/** Общая настройка HTTP-приложения: одна и та же в `main.ts` и в e2e-тестах. */
+/** Shared HTTP application setup: identical in `main.ts` and in e2e tests. */
 export function configureApp(app: NestFastifyApplication): Promise<void> {
-  // form-urlencoded (`/oauth/login`, `/oauth/token` по RFC 6749) разбирает FastifyAdapter Nest.
+  // form-urlencoded (`/oauth/login`, `/oauth/token` per RFC 6749) is parsed by Nest FastifyAdapter.
   useContainer(app.select(AppModule), { fallbackOnErrors: true });
   const configService = app.get(ConfigService<AllConfigType>);
   app.enableShutdownHooks();
-  // Адреса стандартов (JWKS, OIDC) и внутренний API живут вне префикса пользовательского API.
+  // Standard endpoints (JWKS, OIDC) and internal API live outside the user API prefix.
   app.setGlobalPrefix(
     configService.getOrThrow('app.apiPrefix', { infer: true }),
     {

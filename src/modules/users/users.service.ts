@@ -37,8 +37,8 @@ export class UsersService extends ServiceAbstract<User> {
   }
 
   /**
-   * Изменение пользователя. Смена ролей или статуса меняет права, поэтому версия политики растёт
-   * в той же транзакции (design, решение 5; задача 2.7).
+   * Update user. Changing roles or status affects permissions, so the policy version increments
+   * in the same transaction (design, decision 5; task 2.7).
    */
   async update(id: User['id'], payload: DeepPartial<User>): Promise<User> {
     const changesPolicy =
@@ -56,7 +56,7 @@ export class UsersService extends ServiceAbstract<User> {
         where: { id },
         relations: { roles: true, status: true },
       });
-      // Изменение итоговых ролей (прямых или через департамент) и статуса — событие для runtime (задача 9.5).
+      // Changes to effective roles (direct or via department) and status emit an event for runtime (task 9.5).
       if (rolesBefore !== (await effectiveRoleIds(m, id)).join(','))
         await this.outbox.enqueue(m, {
           type: 'user.roles_changed',
@@ -81,12 +81,12 @@ export class UsersService extends ServiceAbstract<User> {
     });
   }
 
-  /** Итоговые роли с правами (`user.effectiveRoles`) для проверки прав запроса. */
+  /** Effective roles with permissions (`user.effectiveRoles`) for request authorization checks. */
   attachEffectiveRoles(user: User): Promise<User> {
     return attachEffectiveRoles(this.repository.manager, user);
   }
 
-  /** Пользователь всегда принадлежит организации установки (design, решение 1а). */
+  /** User always belongs to the installation's organization (design, decision 1a). */
   async create(dto: DeepPartial<User>): Promise<User> {
     const organization = await installationOrganization(
       this.repository.manager,

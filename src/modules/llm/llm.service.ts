@@ -19,10 +19,10 @@ import { LlmConnection, type LlmModel } from './llm-connection.entity';
 import { languageModelOf } from './llm-client';
 import { SystemSetting } from './system-setting.entity';
 
-/** Ключ API провайдера в vault; в cortex хранится только ссылка `путь#apiKey`. */
+/** Provider API key in vault; cortex stores only the `path#apiKey` reference. */
 export const llmSecretPath = (id: string) => `megabrain/llm/${id}`;
 
-/** Адрес API по умолчанию для вида провайдера (для OpenAI-совместимого адрес обязателен). */
+/** Default API URL for the provider kind (required for OpenAI-compatible providers). */
 export const LLM_DEFAULT_URL: Record<LlmProviderKind, string | null> = {
   deepseek: 'https://api.deepseek.com/v1',
   openai: 'https://api.openai.com/v1',
@@ -32,7 +32,7 @@ export const LLM_DEFAULT_URL: Record<LlmProviderKind, string | null> = {
 
 export const LLM_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-/** Ключ настройки: модель встроенного помощника cortex (конструктор агентов). */
+/** Setting key: built-in cortex assistant model (agent builder). */
 const HARNESS_KEY = 'llm.harness_model';
 const HarnessModel = z.object({
   provider: z.string().regex(LLM_ID),
@@ -59,7 +59,7 @@ const Create = z.object({
 const Update = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   baseUrl: z.url().max(1000).optional(),
-  /** Новый ключ — заменяет прежний в vault; пустая строка — убрать ключ. */
+  /** New key replaces the existing one in vault; empty string removes the key. */
   apiKey: z.string().max(4000).optional(),
   models: z.array(Model).max(200).optional(),
   defaultModel: z.string().max(200).nullable().optional(),
@@ -71,7 +71,7 @@ const Probe = z.object({
   kind: LlmProviderKind,
   baseUrl: z.url().max(1000).optional(),
   apiKey: z.string().max(4000).optional(),
-  /** Проверка сохранённого подключения: ключ берётся из vault, если новый не передан. */
+  /** Saved connection check: key is fetched from vault if a new one is not provided. */
   id: z.string().regex(LLM_ID).optional(),
 });
 
@@ -95,11 +95,11 @@ const cleanKey = (k: string | undefined) =>
 export interface ProbeResult {
   ok: boolean;
   models: LlmModel[];
-  /** Причина отказа без ключа и тела ответа: код HTTP или сетевая ошибка. */
+  /** Failure reason without key or response body: HTTP status code or network error. */
   error?: string;
 }
 
-/** Подключения к LLM в настройках системы: ключи — в vault, runtime получает только ссылки. */
+/** LLM connections in system settings: keys live in vault, runtime receives references only. */
 @Injectable()
 export class LlmService {
   constructor(
@@ -126,7 +126,7 @@ export class LlmService {
     return c;
   }
 
-  /** Открытые подключения с моделями — для выбора модели в конструкторе агентов. */
+  /** Open connections with models for model selection in the agent builder. */
   async models() {
     const open = await this.repo.find({
       where: { status: 'open' },
@@ -171,7 +171,7 @@ export class LlmService {
       });
   }
 
-  /** Подключение по умолчанию одно: перед установкой флага снимаем его с остальных. */
+  /** Only one connection can be the default: clear the flag on others before setting it. */
   private async clearDefault(m: EntityManager, except: string) {
     await m
       .createQueryBuilder()
@@ -308,8 +308,8 @@ export class LlmService {
   }
 
   /**
-   * Проверка подключения: запрос списка моделей провайдера. Ключ — переданный или из vault для `id`.
-   * Ответ не содержит ни ключа, ни тела ответа провайдера.
+   * Connection check: queries the provider's model list using the supplied key or the vault key for `id`.
+   * The response contains neither the key nor the provider response body.
    */
   async probe(raw: unknown): Promise<ProbeResult> {
     const input = parse(Probe, raw);
@@ -374,7 +374,7 @@ export class LlmService {
     return { ok: true, models };
   }
 
-  /** Запись для runtime (`LlmConnectionInfo`): ссылка на ключ, значения нет. */
+  /** Runtime entry (`LlmConnectionInfo`): key reference only, no value. */
   info(c: LlmConnection): LlmConnectionInfo {
     return {
       id: c.id,
@@ -391,8 +391,8 @@ export class LlmService {
   }
 
   /**
-   * Модель встроенного помощника cortex: из настройки; без неё — модель по умолчанию основного подключения.
-   * `source` — откуда взята; `null` — модели нет (нет ни настройки, ни основного подключения с моделью).
+   * Built-in cortex assistant model: from the setting, or the default model of the primary connection if unset.
+   * `source` indicates where it came from; `null` if no model is configured (neither setting nor primary connection with a model).
    */
   async harnessModel(): Promise<{
     model: HarnessModelRef | null;
@@ -410,7 +410,7 @@ export class LlmService {
       : { model: null, source: null };
   }
 
-  /** Выбор модели помощника; `null` — снова по умолчанию. Подключение — открытое, модель — из его списка. */
+  /** Sets the assistant model; `null` resets to default. The connection must be open and the model from its list. */
   async setHarnessModel(raw: unknown, actor: string) {
     const value =
       raw === null || (raw as { model?: unknown })?.model === null
@@ -448,7 +448,7 @@ export class LlmService {
     return this.harnessModel();
   }
 
-  /** Модель AI SDK для помощника cortex; ключ — из vault на каждый вызов, нигде не хранится. */
+  /** AI SDK model for the cortex assistant; the key is fetched from vault per call and never stored. */
   async harnessLanguageModel(): Promise<{
     model: LanguageModel;
     ref: HarnessModelRef;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Bot, ChevronRight, PencilLine, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight, Eye, Lock, PencilLine, Plus, Trash2, Upload } from "lucide-react";
 import { navigate } from "@/lib/nav";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -21,10 +21,14 @@ interface AgentRow {
   title: string | null;
   description: string | null;
   owner: string;
+  origin?: "tenant" | "platform";
+  kind?: "custom" | "system";
+  source?: "ci" | "builder" | "platform";
   status: "active" | "stopped";
   currentVersion: number | null;
   versions: number;
 }
+const isSystemAgent = (a: Pick<AgentRow, "kind" | "origin">) => a.kind === "system" || a.origin === "platform";
 interface Version {
   version: number;
   uploadedBy: string;
@@ -95,7 +99,7 @@ function DeleteAgentConfirm({
   );
 }
 
-/** Список агентов; `openId` — карточка агента по адресу /agents/{id}[/telemetry[/{runId}]]. */
+/** Agent list; `openId` opens the agent card at /agents/{id}[/telemetry[/{runId}]]. */
 export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
   const t = useT();
   const parsed = parseAgentSub(openId);
@@ -109,7 +113,7 @@ export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
   const [status, setStatus] = useState<"" | "active" | "stopped">("");
   const [p, setP] = useState(1);
   const list = useList<AgentRow>("/admin/agents", { q, status, page: p, limit: 25 });
-  // Агента может не быть на первой странице списка: карточку по ссылке ищем отдельным запросом.
+  // The agent might not be on the first page of the list: fetch the linked card with a separate request.
   const direct = useOne<PageOf<AgentRow>>(open ? `/admin/agents?q=${encodeURIComponent(open)}&limit=25` : null);
   if (creating) return <CreateView onBack={() => setCreating(false)} />;
   if (upload) return <UploadView onBack={() => (setUpload(false), void list.reload())} onOpen={(id) => (setUpload(false), setOpen(id), void list.reload())} />;
@@ -196,36 +200,45 @@ export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
       ) : null}
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
       <List testId="agents-list" empty={t("Агентов пока нет.")}>
-        {(list.page?.data ?? []).map((a) => (
-          <Row key={a.id} testId="agent-row" className="group" onClick={() => setOpen(a.id)}>
-            <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
-              <Bot className="h-4 w-4 text-muted-foreground" />
-            </span>
-            <div className="row-title min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{a.title ?? a.id}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                <span className="font-mono">{a.id}</span> · {a.owner} · {a.currentVersion ? t("версий {n}, опубликована v{v}", { n: a.versions, v: a.currentVersion }) : t("версий {n}, не опубликован", { n: a.versions })}
-              </p>
-            </div>
-            <Badge tone={a.status === "active" ? "ok" : "bad"}>{a.status === "active" ? t("работает") : t("остановлен")}</Badge>
-            {can("admin:agents:delete") ? (
-              <button
-                type="button"
-                title={t("Удалить агента")}
-                aria-label={t("Удалить {name}", { name: a.title ?? a.id })}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRemoving(a);
-                }}
-                className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground opacity-60 transition-[opacity,color,background-color] duration-500 hover:bg-red-500/10 hover:text-red-300 group-hover:opacity-100"
-                data-testid="agent-delete"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            ) : null}
-            <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
-          </Row>
-        ))}
+        {(list.page?.data ?? []).map((a) => {
+          const system = isSystemAgent(a);
+          return (
+            <Row key={a.id} testId="agent-row" className="group" onClick={() => setOpen(a.id)}>
+              <span className="row-thumb grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent">
+                <Bot className="h-4 w-4 text-muted-foreground" />
+              </span>
+              <div className="row-title min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{a.title ?? a.id}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  <span className="font-mono">{a.id}</span> · {a.owner === "platform" ? t("Платформа") : a.owner} · {a.currentVersion ? t("версий {n}, опубликована v{v}", { n: a.versions, v: a.currentVersion }) : t("версий {n}, не опубликован", { n: a.versions })}
+                </p>
+              </div>
+              {system ? (
+                <Badge testId="agent-system-badge">
+                  <Lock className="mr-1 inline h-3 w-3" />
+                  {t("Системный агент платформы")}
+                </Badge>
+              ) : null}
+              <Badge tone={a.status === "active" ? "ok" : "bad"}>{a.status === "active" ? t("работает") : t("остановлен")}</Badge>
+              {!system && can("admin:agents:delete") ? (
+                <button
+                  type="button"
+                  title={t("Удалить агента")}
+                  aria-label={t("Удалить {name}", { name: a.title ?? a.id })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRemoving(a);
+                  }}
+                  className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground opacity-60 transition-[opacity,color,background-color] duration-500 hover:bg-red-500/10 hover:text-red-300 group-hover:opacity-100"
+                  data-testid="agent-delete"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              ) : null}
+              <ChevronRight className="row-arrow h-4 w-4 text-muted-foreground" />
+            </Row>
+          );
+        })}
       </List>
       <Pager page={list.page as PageOf<unknown> | null} onPage={setP} />
       {removing ? (
@@ -276,6 +289,7 @@ function AgentCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const id = encodeURIComponent(agent.id);
+  const system = isSystemAgent(agent);
   if (tab === "telemetry" && runId) {
     return (
       <RunTraceView
@@ -310,7 +324,7 @@ function AgentCard({
     <Page
       testId="agent-card"
       title={agent.title ?? agent.id}
-      lead={t("{id} · владелец {owner}", { id: agent.id, owner: agent.owner })}
+      lead={t("{id} · владелец {owner}", { id: agent.id, owner: agent.owner === "platform" ? t("Платформа") : agent.owner })}
       actions={
         <Button variant="ghost" onClick={onBack} data-testid="back">
           <ArrowLeft className="h-4 w-4" /> {t("К списку")}
@@ -321,12 +335,26 @@ function AgentCard({
         <Badge tone={agent.status === "active" ? "ok" : "bad"} testId="agent-status">
           {agent.status === "active" ? t("работает") : t("остановлен")}
         </Badge>
+        {system ? (
+          <Badge testId="agent-system-badge">
+            <Lock className="mr-1 inline h-3 w-3" />
+            {t("Системный агент платформы")}
+          </Badge>
+        ) : null}
         <span className="text-xs text-muted-foreground" data-testid="agent-current">
           {agent.currentVersion ? t("опубликована v{v}", { v: agent.currentVersion }) : t("не опубликован")}
         </span>
         <div className="flex-1" />
         <Button variant="outline" onClick={() => navigate(`/agents/${encodeURIComponent(agent.id)}/edit`)} data-testid="agent-edit">
-          <PencilLine className="h-4 w-4" /> {can("admin:agents:edit") ? t("Редактировать") : t("Открыть в конструкторе")}
+          {system ? (
+            <>
+              <Eye className="h-4 w-4" /> {t("Просмотреть в конструкторе")}
+            </>
+          ) : (
+            <>
+              <PencilLine className="h-4 w-4" /> {can("admin:agents:edit") ? t("Редактировать") : t("Открыть в конструкторе")}
+            </>
+          )}
         </Button>
         {can("admin:agents:stop") && agent.status === "active" ? (
           <Button variant="destructive" onClick={() => setConfirm(true)} data-testid="agent-stop">
@@ -338,7 +366,7 @@ function AgentCard({
             {t("Включить")}
           </Button>
         ) : null}
-        {can("admin:agents:delete") ? (
+        {!system && can("admin:agents:delete") ? (
           <Button variant="outline" onClick={() => setConfirmDelete(true)} data-testid="agent-card-delete">
             <Trash2 className="h-4 w-4" /> {t("Удалить")}
           </Button>
@@ -399,7 +427,7 @@ function AgentCard({
                 <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setShown(shown === v.version ? null : v.version)} data-testid="version-show">
                   {shown === v.version ? t("Скрыть") : t("Спецификация")}
                 </Button>
-                {can("admin:agents:publish") && agent.currentVersion !== v.version ? (
+                {!system && can("admin:agents:publish") && agent.currentVersion !== v.version ? (
                   <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => void publish(v.version)} data-testid="version-publish">
                     {t("Опубликовать")}
                   </Button>
@@ -439,7 +467,7 @@ function AgentCard({
   );
 }
 
-/** Загрузка версии: проверка без сохранения, ошибки с полями; при ошибках загрузка недоступна. */
+/** Version upload: dry-run validation, field-level errors; upload is disabled when errors exist. */
 function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string) => void }) {
   const t = useT();
   const [text, setText] = useState("");
@@ -521,7 +549,7 @@ function UploadView({ onBack, onOpen }: { onBack: () => void; onOpen: (id: strin
   );
 }
 
-/** Новый агент: название и идентификатор (предложен из названия); дальше — экран конструктора. */
+/** New agent: name and identifier (suggested from the name); proceeds to the builder screen. */
 function CreateView({ onBack }: { onBack: () => void }) {
   const t = useT();
   const [title, setTitle] = useState("");
@@ -536,7 +564,7 @@ function CreateView({ onBack }: { onBack: () => void }) {
       const r = await api<{ id: string }>(`/admin/agents/builder/suggest-id?title=${encodeURIComponent(value)}`);
       setSuggested(r.id);
     } catch {
-      /* подсказка не обязательна */
+      /* hint is optional */
     }
   };
   const create = async () => {

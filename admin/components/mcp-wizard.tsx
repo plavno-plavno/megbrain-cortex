@@ -80,7 +80,7 @@ const CATEGORIES: { key: string; label: string }[] = [
 ];
 const fmt = (d: string | null, locale: string) => (d ? new Date(d).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" }) : "—");
 
-/** Мастер MCP-подключения: из каталога (официальный реестр MCP) или вручную → ключ и название → проверка. */
+/** MCP connection wizard: from catalog (official MCP registry) or manual → key and name → test. */
 export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id: string) => void }) {
   const t = useT();
   const [step, setStep] = useState(0);
@@ -376,7 +376,7 @@ const chip = (on: boolean) => cn("rounded-full border px-3 py-1 text-xs transiti
 
 type Brand = { path: string; hex: string };
 let brands: Promise<Map<string, Brand>> | null = null;
-/** Логотипы брендов simple-icons — отдельным куском, только когда открыт каталог. */
+/** simple-icons brand logos — split into a separate chunk, loaded only when the catalog is open. */
 const loadBrands = () =>
   (brands ??= import("simple-icons").then((m) => {
     const out = new Map<string, Brand>();
@@ -387,7 +387,7 @@ const loadBrands = () =>
     return out;
   }));
 
-/** Ключи бренда для официального сервера: имя сервиса и основной домен (mcp.notion.com → notion). */
+/** Brand keys for an official server: service name and primary domain (mcp.notion.com → notion). */
 const brandKeys = (e: Entry) => {
   if (!e.official) return [];
   const labels = host(e.url).toLowerCase().split(".");
@@ -395,7 +395,7 @@ const brandKeys = (e: Entry) => {
   return [vendorOf(e), site].filter((x): x is string => !!x).map((x) => x.replace(/[^a-z0-9]/g, ""));
 };
 
-/** Иконка сервера: логотип бренда (официальные) → иконка из реестра через cortex → буква. */
+/** Server icon: brand logo (official servers) → registry icon via cortex → initial letter. */
 function ServerIcon({ entry }: { entry: Entry }) {
   const [brand, setBrand] = useState<Brand | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
@@ -441,7 +441,7 @@ function Mono({ text }: { text: string }) {
   );
 }
 
-/** Каталог: поиск по названию, описанию и адресу; загрузка из официального реестра MCP. */
+/** Catalog: search by name, description, and URL; fetched from the official MCP registry. */
 function Catalog({ selected, onPick }: { selected: Entry | null; onPick: (e: Entry) => void }) {
   const { t, locale } = useI18n();
   const [q, setQ] = useState("");

@@ -1,8 +1,8 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 
 /**
- * Версия политики клиента (design, решение 5): монотонный счётчик установки. Одна строка `id = 1`.
- * Растёт в той же транзакции, что и изменение ролей, прав, реестров, статусов агентов и пользователей.
+ * Tenant policy version (design, decision 5): monotonic installation counter. Single row `id = 1`.
+ * Incremented in the same transaction as changes to roles, permissions, registries, and agent/user statuses.
  */
 @Entity({ name: 'policy_version' })
 export class PolicyVersion {

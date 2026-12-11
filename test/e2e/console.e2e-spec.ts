@@ -91,5 +91,49 @@ describe('группа 11: админ-API для консоли', () => {
         (await get('/admin/users?sort=password', 'client-admin')).status,
       ).toBe(400);
     });
+
+    it('generic-page-agent: /admin/agents, /admin/tools и /admin/permission-catalog отдают платформенные признаки и скрывают платформенные права', async () => {
+      const agents = await get('/admin/agents?limit=200', 'client-admin');
+      expect(agents.status).toBe(200);
+      const pb = agents.body.data.find(
+        (a: { id: string }) => a.id === 'page-builder',
+      );
+      expect(pb).toMatchObject({
+        id: 'page-builder',
+        origin: 'platform',
+        kind: 'system',
+        source: 'platform',
+        owner: 'platform',
+      });
+
+      const tools = await get('/admin/tools?limit=200', 'client-admin');
+      expect(tools.status).toBe(200);
+      expect(
+        tools.body.data.find((x: { key: string }) => x.key === 'page.create@1'),
+      ).toMatchObject({
+        autoAttach: 'client-facing',
+        systemOnly: false,
+        managedByPlatform: true,
+      });
+      expect(
+        tools.body.data.find((x: { key: string }) => x.key === 'page.build@1'),
+      ).toMatchObject({
+        queue: 'sandbox',
+        autoAttach: 'none',
+        systemOnly: true,
+        managedByPlatform: true,
+      });
+
+      const permCat = await get('/admin/permission-catalog', 'client-admin');
+      expect(permCat.status).toBe(200);
+      const allValues = permCat.body.categories.flatMap(
+        (c: { groups: { items: { value: string }[] }[] }) =>
+          c.groups.flatMap((g) => g.items.map((i) => i.value)),
+      );
+      expect(allValues).not.toContain('agent:run:page-builder');
+      expect(allValues).not.toContain('agent:publish:page-builder');
+      expect(allValues).not.toContain('tool:use:page.create');
+      expect(allValues).not.toContain('tool:use:page.write_files');
+    });
   });
 });

@@ -4,7 +4,7 @@ import { PAYMENTS_RECON } from "./fixture";
 import { dangers, formChanges, sectionOf } from "./diff";
 import type { T } from "@/lib/i18n";
 
-/** Перевод без словаря: ключ с подстановками, как русский исходник. */
+/** Fallback translation without dictionary: key with interpolations, matching the Russian source string. */
 const t: T = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m)) : s);
 const riskOf = (key: string) => PAYMENTS_RECON.catalog.flatMap((g) => g.tools).find((t) => t.key === key)?.risk ?? null;
 
@@ -80,6 +80,14 @@ describe("отличия и «Стало опаснее»", () => {
   });
   it("первая версия: опасны все инструменты выше чтения", () => {
     expect(dangers(null, PAYMENTS_RECON.form, riskOf, t)).toHaveLength(3);
+  });
+  it("платформенный инструмент page.create@1 не попадает в «Стало опаснее»", () => {
+    const prev = PAYMENTS_RECON.form;
+    const next = {
+      ...prev,
+      tools: [...prev.tools, { key: "registry:page.create@1", approval: "never" as const }],
+    };
+    expect(dangers(prev, next, riskOf, t)).toEqual([]);
   });
   it("изменения разложены по разделам", () => {
     const c = formChanges(PAYMENTS_RECON.current.form, PAYMENTS_RECON.form, t);

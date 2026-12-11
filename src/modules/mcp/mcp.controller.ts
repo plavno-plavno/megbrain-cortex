@@ -17,8 +17,8 @@ import { Public } from '@utils/decorators/public-route.decorator';
 import { McpHttpError, McpService } from './mcp.service';
 
 /**
- * Точка MCP (cortex-mcp-server, «Точка MCP»): Streamable HTTP без состояния — каждый POST самостоятелен.
- * Глобальные guard'ы пропускают её (`@Public`): токен MCP-клиента проверяет сам сервис.
+ * MCP endpoint (cortex-mcp-server, "MCP endpoint"): stateless Streamable HTTP — each POST is independent.
+ * Global guards bypass it (`@Public`): the service validates the MCP client token itself.
  */
 @ApiExcludeController()
 @Controller({ path: 'mcp', version: VERSION_NEUTRAL })
@@ -66,7 +66,7 @@ export class McpController {
   }
 }
 
-/** Метаданные для MCP-клиентов: защищённый ресурс (RFC 9728) и сервер авторизации (RFC 8414). */
+/** Metadata for MCP clients: protected resource (RFC 9728) and authorization server (RFC 8414). */
 @ApiExcludeController()
 @Controller({ path: '.well-known', version: VERSION_NEUTRAL })
 export class McpMetadataController {
@@ -88,7 +88,7 @@ export class McpMetadataController {
     return this.resource();
   }
 
-  /** Вариант с путём ресурса (RFC 9728, 3.1): `/.well-known/oauth-protected-resource/mcp`. */
+  /** Resource-path variant (RFC 9728, 3.1): `/.well-known/oauth-protected-resource/mcp`. */
   @Public()
   @Get('oauth-protected-resource/mcp')
   protectedResourceForPath() {

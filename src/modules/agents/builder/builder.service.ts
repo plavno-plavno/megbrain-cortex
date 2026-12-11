@@ -47,6 +47,15 @@ import {
 } from '../agent.entity';
 import { AgentsService, type SpecViolation } from '../agents.service';
 import {
+  assertMutableAgent,
+  assertNotReservedAgentId,
+} from '../platform/guards';
+import { loadPageBuilderBundle } from '../platform/page-builder/manifest';
+import {
+  PAGE_BUILDER_AGENT_ID,
+  PAGE_CREATE_TOOL_KEY,
+} from '@megabrain/contracts/cortex';
+import {
   agentBlobRefs,
   BLOB_STORE,
   BlobStoreDisabledError,
@@ -62,7 +71,7 @@ import {
   type BuilderSection,
 } from './sections';
 
-/** Модели, доступные в конструкторе (все агенты платформы — на DeepSeek). */
+/** Models available in the builder (all platform agents run on DeepSeek). */
 export const BUILDER_MODELS = [
   {
     provider: 'deepseek',
@@ -127,8 +136,8 @@ const conflict = (d: AgentDraft) =>
   });
 
 /**
- * Конструктор агентов (change agent-builder): черновики поверх каталога, проверка той же валидацией,
- * что и CI, отличия с «Стало опаснее», публикация с проверкой вторым человеком, откат.
+ * Agent builder (change agent-builder): drafts over the catalog, same validation as CI,
+ * diffs with "Became riskier", publishing with second-person review, and rollback.
  */
 @Injectable()
 export class BuilderService {
@@ -149,13 +158,13 @@ export class BuilderService {
     return this.config.getOrThrow('cortex', { infer: true }).tenant;
   }
 
-  // ---------- создание и черновик ----------
+  // ---------- creation and draft ----------
 
   suggestId(title: string): { id: string } {
     return { id: suggestAgentId(title) };
   }
 
-  /** Новый агент из консоли: без версий, с черновиком; владелец — автор, если не указан другой. */
+  /** New agent from console: no versions, with a draft; owner is the author unless another is specified. */
   async create(
     input: { title: string; id?: string; owner?: string },
     userId: number,
@@ -172,6 +181,7 @@ export class BuilderService {
         code: 'invalid_agent_id',
         message: "id: lowercase a-z, 0-9, '.', '_', '-'",
       });
+    assertNotReservedAgentId(id);
     const ownerId = input.owner ? parseUserRef(input.owner) : userId;
     return this.ds.transaction(async (m) => {
       const owner = ownerId
@@ -200,6 +210,8 @@ export class BuilderService {
         title,
         description: '',
         owner: { id: owner.id },
+        origin: 'tenant',
+        kind: 'custom',
         status: 'active',
         currentVersion: null,
         source: 'builder',
@@ -250,9 +262,10 @@ export class BuilderService {
     return d ? view(d) : null;
   }
 
-  /** Черновик агента: существующий или новый из действующей версии (тексты — из хранилища объектов). */
+  /** Agent draft: existing one or a new one from the active version (texts fetched from object storage). */
   async openDraft(agentId: string, userId: number): Promise<DraftView> {
     const agent = await this.agentOr404(agentId);
+    assertMutableAgent(agent);
     if (agent.source !== 'builder')
       throw new ConflictException({
         code: 'agent_managed_by_ci',
@@ -280,12 +293,14 @@ export class BuilderService {
     });
   }
 
-  /** Сохранение черновика поверх ревизии `revision`; иначе 409 `draft_conflict` с текущим черновиком. */
+  /** Save draft on top of `revision`; otherwise 409 `draft_conflict` with the current draft. */
   async saveDraft(
     agentId: string,
     input: DraftInput,
     userId: number,
   ): Promise<DraftView> {
+    const agent = await this.ds.getRepository(Agent).findOneBy({ id: agentId });
+    assertMutableAgent(agent);
     if (
       !Number.isInteger(input?.revision) ||
       !input.spec ||
@@ -319,7 +334,7 @@ export class BuilderService {
             : [],
           run: Array.isArray(input.meta.run) ? input.meta.run.map(String) : [],
         },
-        // Правка во время проверки возвращает черновик автору: нужна новая отправка.
+        // Editing during review returns the draft to the author: resubmission is required.
         state: 'draft',
         submittedBy: null,
         revision: () => '"revision" + 1',
@@ -340,9 +355,9 @@ export class BuilderService {
     return view(d);
   }
 
-  // ---------- проверка ----------
+  // ---------- validation ----------
 
-  /** Спека-кандидат: спека черновика с номером версии, ссылками на тексты и клиентом установки. */
+  /** Candidate spec: draft spec with version number, text references, and installation client. */
   private candidate(
     agentId: string,
     draft: Pick<AgentDraft, 'spec'>,
@@ -379,8 +394,8 @@ export class BuilderService {
   }
 
   /**
-   * Проверка черновика: та же валидация, что для CI (автор — ответственный владелец из спеки),
-   * плюс тексты, примеры и предупреждения об упомянутых, но не подключённых инструментах.
+   * Draft validation: same validation as CI (author is the responsible owner from the spec),
+   * plus texts, examples, and warnings for mentioned but unconnected tools.
    */
   async check(
     agentId: string,
@@ -425,7 +440,7 @@ export class BuilderService {
     for (const r of draft.meta.run)
       if (!roles.has(r))
         out.push({ path: 'access.run', message: `unknown role ${r}` });
-    // Запускаемые агенты (концепт конструктора 5.5): существующие и не сам агент.
+    // Runnable agents (builder concept 5.5): existing ones and not the agent itself.
     const runs = ((raw.capabilities as { canRunAgents?: unknown })
       ?.canRunAgents ?? []) as unknown[];
     const ids = runs.filter((x): x is string => typeof x === 'string');
@@ -476,20 +491,30 @@ export class BuilderService {
     };
   }
 
-  // ---------- инструменты для выбора ----------
+  // ---------- selectable tools ----------
 
   /**
-   * Инструменты, которые автор может выбрать: встроенные реестра и инструменты открытых подключений,
-   * на которые у автора есть `connection:use`. Класс риска — из реестра; без класса — показан, но не выбирается.
+   * Tools the author can select: built-in registry tools and tools from open connections
+   * for which the author has `connection:use`. Risk class comes from the registry; without a class, shown but not selectable.
    */
   async catalog(userId: number) {
     const granted = await this.authz.permissionsOfUser(userId);
-    const builtin = (await this.tools.list()).map((t) => ({
-      key: `registry:${t.name}@${t.version}`,
-      name: t.name,
-      description: t.description,
-      riskClass: t.riskClass,
-    }));
+    const builtin = (await this.tools.list())
+      .filter((t) => !t.systemOnly)
+      .map((t) => {
+        const key = `${t.name}@${t.version}`;
+        const locked =
+          t.autoAttach === 'client-facing' || key === PAGE_CREATE_TOOL_KEY;
+        return {
+          key: `registry:${key}`,
+          name: t.name,
+          description: t.description,
+          riskClass: t.riskClass,
+          autoAttach: t.autoAttach,
+          managedByPlatform: t.managedByPlatform,
+          ...(locked ? { locked: true } : {}),
+        };
+      });
     const conns = await this.ds
       .getRepository(Connection)
       .find({ where: { status: 'open' }, order: { id: 'ASC' } });
@@ -530,7 +555,7 @@ export class BuilderService {
         ...groups,
       ],
       agents: agents
-        .filter((a) => a.currentVersion !== null)
+        .filter((a) => a.currentVersion !== null && a.kind !== 'system')
         .map((a) => ({
           id: a.id,
           title: a.title,
@@ -541,9 +566,9 @@ export class BuilderService {
     };
   }
 
-  // ---------- отличия ----------
+  // ---------- diff ----------
 
-  /** Классы риска инструментов спеки на сейчас. */
+  /** Current risk classes of the spec's tools. */
   private async classes(
     spec: AgentSpec | null,
     m: EntityManager = this.ds.manager,
@@ -565,7 +590,7 @@ export class BuilderService {
     return (key: string) => map.get(key) ?? null;
   }
 
-  /** Действующая версия: спека, тексты и роли запуска. */
+  /** Active version: spec, texts, and run roles. */
   private async current(agent: Agent, m: EntityManager = this.ds.manager) {
     if (agent.currentVersion === null) return null;
     const v = await m
@@ -595,7 +620,7 @@ export class BuilderService {
     return { instructions: await read(spec.instructions), skills };
   }
 
-  /** Роли, у которых есть право запуска именно этого агента. */
+  /** Roles that have permission to run this specific agent. */
   private async runRoles(
     agentId: string,
     m: EntityManager = this.ds.manager,
@@ -608,7 +633,7 @@ export class BuilderService {
     return rows.map((r) => r.name);
   }
 
-  /** Отличия черновика от действующей версии: «Стало опаснее» и обе стороны целиком (поля и тексты сравнивает консоль). */
+  /** Differences between draft and active version: "Became riskier" and both sides in full (console compares fields and texts). */
   async draftDiff(agentId: string) {
     const agent = await this.agentOr404(agentId);
     const d = await this.draftOr404(agentId);
@@ -638,7 +663,7 @@ export class BuilderService {
     };
   }
 
-  /** Отличия версии `version` от действующей. */
+  /** Differences between version `version` and the active version. */
   async versionDiff(agentId: string, version: number) {
     const agent = await this.agentOr404(agentId);
     const v = await this.ds
@@ -677,7 +702,7 @@ export class BuilderService {
     };
   }
 
-  /** Спека черновика текстом — так, как её получит runtime после публикации следующей версией. */
+  /** Draft spec as text — exactly as runtime will receive it after publishing as the next version. */
   async draftSpecText(agentId: string): Promise<string> {
     const d = await this.draftOr404(agentId);
     const version = await this.nextVersion(agentId);
@@ -687,12 +712,12 @@ export class BuilderService {
     );
   }
 
-  // ---------- публикация, проверка, откат ----------
+  // ---------- publish, review, rollback ----------
 
   /**
-   * Публикация черновика (design, решение 3). Если стало опаснее, а публикует автор черновика, черновик
-   * уходит «на проверку». Другой пользователь с правом публикации публикует черновик «на проверке».
-   * Тексты пишутся в хранилище до вставки версии; сбой хранилища откатывает всё.
+   * Publish draft (design, decision 3). If it became riskier and the draft author is publishing, the draft
+   * enters "in review". Another user with publish permission publishes a draft that is "in review".
+   * Texts are written to storage before inserting the version; a storage failure rolls back everything.
    */
   async publish(
     agentId: string,
@@ -715,6 +740,7 @@ export class BuilderService {
           code: 'not_found',
           message: 'agent not found',
         });
+      assertMutableAgent(agent);
       const d = await m.getRepository(AgentDraft).findOneBy({ agentId });
       if (!d)
         throw new NotFoundException({
@@ -742,7 +768,7 @@ export class BuilderService {
           errors,
         });
 
-      // «Стало опаснее» пересчитывается в момент публикации, а не берётся из отправки на проверку.
+      // "Became riskier" is recalculated at publish time rather than taken from the review submission.
       const cur = await this.current(agent, m);
       const risks = riskDelta(
         cur ? { spec: cur.spec, run: cur.run } : null,
@@ -826,13 +852,17 @@ export class BuilderService {
     });
   }
 
-  /** Проверяющий отклоняет черновик «на проверке» с причиной: черновик возвращается автору. */
+  /** Reviewer rejects an "in review" draft with a reason: the draft is returned to the author. */
   async reject(
     agentId: string,
     reason: string,
     userId: number,
   ): Promise<DraftView> {
     const me = userRef(userId);
+    const target = await this.ds
+      .getRepository(Agent)
+      .findOneBy({ id: agentId });
+    assertMutableAgent(target);
     if (!reason?.trim())
       throw new BadRequestException({
         code: 'reason_required',
@@ -878,13 +908,17 @@ export class BuilderService {
     });
   }
 
-  /** Откат: действующей становится прежняя версия. Версии не меняются, идущие запуски остаются на своей. */
+  /** Rollback: the previous version becomes active. Versions remain unchanged; in-flight runs stay on theirs. */
   async rollback(
     agentId: string,
     version: number,
     reason: string,
     userId: number,
   ) {
+    const target = await this.ds
+      .getRepository(Agent)
+      .findOneBy({ id: agentId });
+    assertMutableAgent(target);
     if (!reason?.trim())
       throw new BadRequestException({
         code: 'reason_required',
@@ -897,6 +931,7 @@ export class BuilderService {
           code: 'not_found',
           message: 'agent not found',
         });
+      assertMutableAgent(agent);
       if (
         !(await m
           .getRepository(AgentVersion)
@@ -924,9 +959,10 @@ export class BuilderService {
     });
   }
 
-  /** «Перевести в конструктор»: агент из CI начинает править в консоли, черновик — из действующей версии. */
+  /** "Move to builder": a CI agent starts being edited in console, with the draft initialized from the active version. */
   async adopt(agentId: string, userId: number): Promise<DraftView> {
     const agent = await this.agentOr404(agentId);
+    assertMutableAgent(agent);
     if (agent.source === 'builder') return this.openDraft(agentId, userId);
     const seed = await this.fromCurrent(agent);
     return this.ds.transaction(async (m) => {
@@ -954,8 +990,8 @@ export class BuilderService {
   }
 
   /**
-   * Модели для конструктора: из открытых подключений LLM в настройках системы. Пока подключения `deepseek`
-   * в настройках нет, его модели тоже предлагаются: runtime обслуживает их запасным DeepSeek из env воркера.
+   * Models for the builder: from open LLM connections in system settings. While no `deepseek` connection
+   * is configured in settings, its models are still offered: runtime serves them via fallback DeepSeek from worker env.
    */
   private async builderModels() {
     const fromSettings = await this.llm.models();
@@ -966,7 +1002,7 @@ export class BuilderService {
     return [...fromSettings, ...fallback];
   }
 
-  /** Сводка агента для экрана конструктора: источник версий, действующая версия, список версий. */
+  /** Agent summary for the builder screen: version source, active version, version list. */
   async summary(agentId: string) {
     const a = await this.ds
       .getRepository(Agent)
@@ -985,7 +1021,9 @@ export class BuilderService {
       id: a.id,
       title: a.title,
       description: a.description,
-      owner: userRef(a.owner.id),
+      owner: a.owner ? userRef(a.owner.id) : 'platform',
+      origin: a.origin,
+      kind: a.kind,
       status: a.status,
       source: a.source,
       currentVersion: a.currentVersion,
@@ -998,9 +1036,45 @@ export class BuilderService {
     };
   }
 
-  // ---------- служебное ----------
+  /** Read-only content (spec, instructions, skills texts) of a stored version for console/platform viewing. */
+  async versionContent(agentId: string, version: number) {
+    const a = await this.agentOr404(agentId);
+    const v = await this.ds
+      .getRepository(AgentVersion)
+      .findOneBy({ agent: { id: agentId }, version });
+    if (!v)
+      throw new NotFoundException({
+        code: 'version_not_found',
+        message: 'version not found',
+      });
+    const parsed = parseAgentSpec(JSON.parse(v.spec));
+    if (!parsed.ok)
+      throw new UnprocessableEntityException({
+        code: 'invalid_spec',
+        message: 'stored spec does not parse',
+      });
+    const texts = await this.currentTexts(parsed.spec);
+    // Fallback to the bundled platform markdown when BlobStore is disabled or objects are absent.
+    if (a.id === PAGE_BUILDER_AGENT_ID && a.kind === 'system') {
+      const bundle = loadPageBuilderBundle();
+      if (!texts.instructions) texts.instructions = bundle.instructions;
+      for (const s of bundle.skills) {
+        if (!texts.skills[s.name]) texts.skills[s.name] = s.text;
+      }
+    }
+    return {
+      agentId: a.id,
+      version: v.version,
+      uploadedBy: v.uploadedBy,
+      createdAt: v.createdAt,
+      spec: parsed.spec,
+      texts,
+    };
+  }
 
-  /** Содержимое нового черновика из действующей версии (или пустое, если версий нет). */
+  // ---------- internal helpers ----------
+
+  /** Content of a new draft from the active version (or empty if no versions exist). */
   private async fromCurrent(agent: Agent) {
     const cur = await this.current(agent);
     if (!cur)
@@ -1030,7 +1104,7 @@ export class BuilderService {
     };
   }
 
-  /** Право запуска `agent:run:{id}` — ровно у ролей `roles`. Возвращает, изменился ли набор. */
+  /** Sets `agent:run:{id}` permission to exactly `roles`. Returns whether the set changed. */
   private async syncRunRoles(
     agentId: string,
     roles: readonly string[],

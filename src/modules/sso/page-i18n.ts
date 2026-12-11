@@ -5,9 +5,9 @@ import {
 } from '@modules/profile/language';
 
 /**
- * Тексты серверных страниц cortex (вход, возврат после подключения почты). Страницы без скриптов (CSP),
- * поэтому язык выбирается при отдаче: `ui_locales` из запроса входа (OIDC), затем `Accept-Language`
- * браузера, затем русский. Ключ — русский текст.
+ * Copy for server-rendered cortex pages (login, mail connection callback). Pages are script-free (CSP),
+ * so language is chosen at render time: `ui_locales` from the login request (OIDC), then browser
+ * `Accept-Language`, then Russian. Key is the Russian text.
  */
 const T: Record<string, Record<string, string>> = {
   'megabrain — вход': {
@@ -237,7 +237,7 @@ const T: Record<string, Record<string, string>> = {
 
 export type PageT = (text: string, vars?: Record<string, string>) => string;
 
-/** Язык страницы: первый поддерживаемый из `ui_locales` (через пробел), затем из `Accept-Language`. */
+/** Page language: first supported from `ui_locales` (space-separated), then from `Accept-Language`. */
 export function pickLanguage(
   uiLocales?: string,
   acceptLanguage?: string,

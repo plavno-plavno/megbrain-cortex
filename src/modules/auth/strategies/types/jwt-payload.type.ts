@@ -1,4 +1,4 @@
 import type { CortexSessionClaims } from '@modules/auth/session-token.service';
 
-/** Проверенный сессионный токен cortex. */
+/** Verified cortex session token. */
 export type JwtPayloadType = CortexSessionClaims;

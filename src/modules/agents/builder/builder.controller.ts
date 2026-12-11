@@ -34,7 +34,7 @@ const PUBLISH = {
   resource: 'admin',
 };
 
-/** Конструктор агентов (change agent-builder): черновики, проверка, отличия, публикация, откат. */
+/** Agent builder (change agent-builder): drafts, validation, diff, publish, rollback. */
 @ApiBearerAuth()
 @ApiTags('Agent builder')
 @Controller({ path: 'admin/agents', version: '1' })
@@ -83,7 +83,7 @@ export class BuilderController {
     return d;
   }
 
-  /** Получить черновик или создать его из действующей версии; второй черновик не создаётся. */
+  /** Get the draft or create it from the active version; a second draft is not created. */
   @Post(':agentId/draft')
   @HttpCode(200)
   @Permission(EDIT)
@@ -101,7 +101,7 @@ export class BuilderController {
     return this.builder.saveDraft(agentId, b, req.user.id);
   }
 
-  /** Шаг помощника конструктора: модель предлагает правки формы, экран их применяет и присылает следующий шаг. */
+  /** Builder assistant step: the model proposes form edits, the UI applies them and sends the next step. */
   @Post(':agentId/draft/assist')
   @HttpCode(200)
   @Permission(EDIT)
@@ -113,7 +113,7 @@ export class BuilderController {
     return this.assistant.step(agentId, body, req.user.id);
   }
 
-  /** Разговор с помощником сохраняется: свой у каждого администратора по агенту. */
+  /** Assistant conversation is persisted: each admin has their own per agent. */
   @Get(':agentId/draft/assist/history')
   @Permission(EDIT)
   assistHistory(
@@ -162,6 +162,15 @@ export class BuilderController {
     return this.builder.versionDiff(agentId, version);
   }
 
+  @Get(':agentId/versions/:version/content')
+  @Permission(READ)
+  versionContent(
+    @Param('agentId') agentId: string,
+    @Param('version', ParseIntPipe) version: number,
+  ) {
+    return this.builder.versionContent(agentId, version);
+  }
+
   @Post(':agentId/draft/publish')
   @HttpCode(200)
   @Permission(PUBLISH)
@@ -200,7 +209,7 @@ export class BuilderController {
     );
   }
 
-  /** «Перевести в конструктор» агента из CI. */
+  /** "Move to builder" for a CI-managed agent. */
   @Post(':agentId/adopt')
   @HttpCode(200)
   @Permission(EDIT)

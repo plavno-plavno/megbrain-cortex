@@ -5,7 +5,7 @@ import { User } from '@usersModule/entities/user.entity';
 import { MailboxService } from '@modules/mailbox/mailbox.service';
 import { notificationEmail } from './contacts';
 
-/** Ответ API настроек уведомлений своего профиля. */
+/** API response for the current user's profile notification settings. */
 @Injectable()
 export class NotificationSettingsService {
   constructor(
@@ -13,16 +13,16 @@ export class NotificationSettingsService {
     private readonly mailbox: MailboxService,
   ) {}
 
-  /** Настройки уведомлений: адрес, подтверждённый номер, канал, подключённый ящик и доступные провайдеры. */
+  /** Notification settings: email, verified phone, channel, connected mailbox, and available providers. */
   async view(userId: number) {
     const u = await this.ds.getRepository(User).findOneByOrFail({ id: userId });
     const a = await this.mailbox.account(userId);
     return {
-      /** null — адреса нет: без номера WhatsApp уведомления приходят только в клиент. */
+      /** null means no email: without a WhatsApp number, notifications are delivered only in-app. */
       email: notificationEmail(u.email),
       phone: u.phone ?? null,
       channel: u.notificationChannel ?? 'email',
-      /** Явный признак доступности WhatsApp (сценарий «Номер не задан»): номер есть только подтверждённый. */
+      /** Explicit WhatsApp availability flag ("Phone not set" scenario): only a verified number counts as present. */
       whatsappAvailable: !!u.phone,
       mailbox: a
         ? { provider: a.provider, address: a.address, state: a.state }

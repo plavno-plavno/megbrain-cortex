@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { api, ApiError, fmt } from "@/lib/api";
 import { navigate } from "@/lib/nav";
 import { useT, type T } from "@/lib/i18n";
-import { Badge, Notice } from "@/components/ui/fields";
+import { Badge, Card, List, Notice } from "@/components/ui/fields";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/confirm";
 import type { CatalogGroup } from "@/lib/builder/fixture";
@@ -50,14 +50,36 @@ interface Summary {
   title: string;
   description: string;
   owner: string;
+  origin?: "tenant" | "platform";
+  kind?: "custom" | "system";
   status: string;
-  source: "ci" | "builder";
+  source: "ci" | "builder" | "platform";
   currentVersion: number | null;
   starters: string[];
   versions: { version: number; uploadedBy: string; createdAt: string }[];
 }
+interface VersionContent {
+  agentId: string;
+  version: number;
+  uploadedBy: string;
+  createdAt: string;
+  spec: AgentSpecLike;
+  texts: Texts;
+}
 interface Catalog {
-  groups: { ref: string; title: string; subtitle?: string; tools: { key: string; name: string; description?: string; riskClass: Risk | null }[] }[];
+  groups: {
+    ref: string;
+    title: string;
+    subtitle?: string;
+    tools: {
+      key: string;
+      name: string;
+      description?: string;
+      riskClass: Risk | null;
+      locked?: boolean;
+      autoAttach?: "none" | "client-facing";
+    }[];
+  }[];
   models: { provider: string; id: string; label: string; hint: string }[];
   roles: { id: string; label: string }[];
   agents: { id: string; title: string; description: string }[];
@@ -72,10 +94,10 @@ interface Check {
   warnings: Issue[];
 }
 
-/** Разделы следующих этапов концепта (триггеры, согласования с условиями) — на рабочем экране скрыты. */
+/** Future-stage concept sections (triggers, conditional approvals) — hidden on the live screen. */
 const HIDDEN: SectionKey[] = ["launch", "approvals"];
 
-/** Сообщения сервера проверки — по-русски, где они типовые; `{x}` — часть сообщения из скобок выражения. Переводятся через t. */
+/** Validation server messages — standard ones are mapped to localized messages; `{x}` is the expression part in parentheses. Translated via t. */
 const SERVER_MSG: [RegExp, string][] = [
   [/^instructions are empty$/, "Инструкции пустые"],
   [/^title is required$/, "Нужно название"],
@@ -107,7 +129,7 @@ const formOf = (spec: AgentSpecLike, texts: Texts, meta: Meta): BuilderForm => {
   return f;
 };
 
-/** Черновик для API: спека из формы (ссылки на тексты и номер версии проставит cortex), тексты и сведения. */
+/** API draft payload: spec from the form (text refs and version number are populated by cortex), texts, and metadata. */
 const draftBody = (form: BuilderForm, revision: number) => ({
   revision,
   spec: toSpec(form, { tenant: "-", version: 1, createdBy: form.owner }),
@@ -116,8 +138,8 @@ const draftBody = (form: BuilderForm, revision: number) => ({
 });
 
 /**
- * Рабочий экран конструктора (change agent-builder, группа 7): тот же интерфейс, что в макете, на данных cortex.
- * Правки сохраняются в черновик через 1 с, действующая версия не меняется до публикации.
+ * Live builder screen (change agent-builder, group 7): same UI as the mockup, backed by cortex data.
+ * Edits are saved to the draft after 1 s; the active version remains unchanged until published.
  */
 export function BuilderEditor({ agentId, me, canEdit, canPublish }: { agentId: string; me: string; canEdit: boolean; canPublish: boolean }) {
   const t = useT();
@@ -125,6 +147,7 @@ export function BuilderEditor({ agentId, me, canEdit, canPublish }: { agentId: s
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [draft, setDraft] = useState<DraftView | null>(null);
   const [base, setBase] = useState<BuilderForm | null>(null);
+  const [platformContent, setPlatformContent] = useState<VersionContent | null>(null);
   const [ciLocked, setCiLocked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [key, setKey] = useState(0);
@@ -135,6 +158,18 @@ export function BuilderEditor({ agentId, me, canEdit, canPublish }: { agentId: s
       const [s, c] = await Promise.all([api<Summary>(`/admin/agents/${encodeURIComponent(agentId)}/builder`), api<Catalog>("/admin/agents/builder/catalog")]);
       setSummary(s);
       setCatalog(c);
+      if (s.kind === "system" || s.source === "platform" || s.origin === "platform") {
+        setDraft(null);
+        setCiLocked(false);
+        const content =
+          s.currentVersion !== null
+            ? await api<VersionContent>(`/admin/agents/${encodeURIComponent(agentId)}/versions/${s.currentVersion}/content`).catch(() => null)
+            : null;
+        setPlatformContent(content);
+        setKey((k) => k + 1);
+        return;
+      }
+      setPlatformContent(null);
       let d: DraftView | null = null;
       try {
         d = canEdit ? await api<DraftView>(`/admin/agents/${encodeURIComponent(agentId)}/draft`, { method: "POST", body: {} }) : await api<DraftView>(`/admin/agents/${encodeURIComponent(agentId)}/draft`);
@@ -159,8 +194,91 @@ export function BuilderEditor({ agentId, me, canEdit, canPublish }: { agentId: s
 
   if (error) return <Notice tone="bad">{error}</Notice>;
   if (!summary || !catalog) return <Loading />;
+  if (summary.kind === "system" || summary.source === "platform" || summary.origin === "platform") {
+    return <PlatformAgentView summary={summary} content={platformContent} />;
+  }
   if (ciLocked || !draft) return <CiView summary={summary} canEdit={canEdit} onAdopted={load} />;
   return <Editor key={key} summary={summary} catalog={catalog} draft={draft} base={base} me={me} canEdit={canEdit} canPublish={canPublish} reload={load} />;
+}
+
+/** Platform-managed system agent: strictly read-only inspection (no adopt, draft, assistant, publish, or rollback). */
+function PlatformAgentView({ summary, content }: { summary: Summary; content: VersionContent | null }) {
+  const t = useT();
+  const [openSkill, setOpenSkill] = useState<string | null>(null);
+  const spec = content?.spec;
+  const skills = spec?.skills ?? [];
+  const tools = spec?.tools ?? [];
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 px-6 py-10" data-testid="builder-platform">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="ghost" onClick={() => navigate(`/agents/${encodeURIComponent(summary.id)}`)} data-testid="builder-back">
+          {t("← К агентам")}
+        </Button>
+        <div className="flex-1" />
+        <Badge testId="platform-agent-badge">
+          <Lock className="mr-1 inline h-3 w-3" />
+          {t("Системный агент платформы")}
+        </Badge>
+        <Badge tone={summary.status === "active" ? "ok" : "bad"}>
+          {summary.status === "active" ? t("работает") : t("остановлен")}
+        </Badge>
+      </div>
+      <div>
+        <h1 className="text-2xl font-semibold">{summary.title}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          <span className="font-mono">{summary.id}</span> · {t("Действует v{version} · версий: {count}", { version: summary.currentVersion ?? "—", count: summary.versions.length })}
+        </p>
+        {summary.description ? <p className="mt-2 text-sm text-muted-foreground">{summary.description}</p> : null}
+      </div>
+      <Notice testId="platform-notice">
+        {t("Системный агент поставляется и обновляется релизами платформы. Редактирование, черновики, публикация, откат и удаление недоступны; при необходимости агент можно остановить в карточке агента.")}
+      </Notice>
+      <Card title={t("Инструкции")} testId="platform-instructions">
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-muted/60 p-4 font-mono text-xs leading-5">
+          {content?.texts.instructions || "—"}
+        </pre>
+      </Card>
+      <Card title={t("Навыки ({count})", { count: skills.length })} testId="platform-skills">
+        <List empty={t("Навыков нет.")}>
+          {skills.map((s) => {
+            const expanded = openSkill === s.name;
+            return (
+              <li key={s.name} className="border-b border-border px-5 py-3 last:border-b-0" data-testid="platform-skill">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-sm font-medium">{s.name}</p>
+                    <p className="text-xs text-muted-foreground">{s.description}</p>
+                  </div>
+                  <Button variant="ghost" className="px-3 py-1 text-xs" onClick={() => setOpenSkill(expanded ? null : s.name)} data-testid={`platform-skill-toggle-${s.name}`}>
+                    {expanded ? t("Скрыть") : t("Текст навыка")}
+                  </Button>
+                </div>
+                {expanded ? (
+                  <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap rounded-xl bg-muted/60 p-4 font-mono text-xs leading-5">
+                    {content?.texts.skills[s.name] || "—"}
+                  </pre>
+                ) : null}
+              </li>
+            );
+          })}
+        </List>
+      </Card>
+      <Card title={t("Системные инструменты ({count})", { count: tools.length })} testId="platform-tools">
+        <List empty={t("Инструментов нет.")}>
+          {tools.map((tool, i) => {
+            const ref = typeof tool === "object" && tool && "ref" in tool ? String((tool as { ref: unknown }).ref) : String(i);
+            return (
+              <li key={ref} className="flex items-center gap-3 border-b border-border px-5 py-3 last:border-b-0" data-testid="platform-tool">
+                <span className="flex-1 font-mono text-sm">{shortName(ref)}</span>
+                <Badge>{t("Только системный агент")}</Badge>
+              </li>
+            );
+          })}
+        </List>
+      </Card>
+      <Versions summary={summary} canPublish={false} onRollback={() => {}} />
+    </div>
+  );
 }
 
 function Loading() {
@@ -171,7 +289,7 @@ function Loading() {
   );
 }
 
-/** Агент из CI: в конструкторе только просмотр; «Перевести в конструктор» делает конструктор источником версий. */
+/** CI-managed agent: read-only in the builder; "Move to builder" makes the builder the version source. */
 function CiView({ summary, canEdit, onAdopted }: { summary: Summary; canEdit: boolean; onAdopted: () => Promise<void> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -252,7 +370,19 @@ function Editor({
   const readOnly = !canEdit;
 
   const groups: CatalogGroup[] = useMemo(
-    () => catalog.groups.map((g) => ({ ref: g.ref, title: g.ref === "registry" ? t("Встроенные") : g.title, subtitle: g.subtitle, tools: g.tools.map((x) => ({ key: x.key, risk: x.riskClass, note: x.description })) })),
+    () =>
+      catalog.groups.map((g) => ({
+        ref: g.ref,
+        title: g.ref === "registry" ? t("Встроенные") : g.title,
+        subtitle: g.subtitle,
+        tools: g.tools.map((x) => ({
+          key: x.key,
+          risk: x.riskClass,
+          note: x.description,
+          locked: x.locked,
+          autoAttach: x.autoAttach,
+        })),
+      })),
     [catalog, t],
   );
   const env: BuilderEnv = { agentId: summary.id, catalog: groups, models: catalog.models, roles: catalog.roles, agents: catalog.agents ?? [], readOnly, idLocked: true };
@@ -268,7 +398,7 @@ function Editor({
     void refreshChecks().catch(() => undefined);
   }, [refreshChecks]);
 
-  // Автосохранение: через 1 с после последней правки; во время сохранения новые правки ждут следующего круга.
+  // Auto-save: 1 s after the last edit; edits made while saving wait for the next cycle.
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const first = useRef(true);
   useEffect(() => {

@@ -59,7 +59,7 @@ export class CreateUserDto {
   // Optional, as the type says. Without @IsOptional an absent field reaches
   // IsExist as undefined and fails as a blank id, so the create is rejected
   // with roleNotExists even though no role was named.
-  /** Роли пользователя (несколько, design, решение 1б). */
+  /** User roles (multiple, design, decision 1b). */
   @ApiPropertyOptional({ type: [RoleEntity] })
   @IsOptional()
   @IsArray()

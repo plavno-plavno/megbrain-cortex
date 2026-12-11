@@ -7,8 +7,8 @@ export { AGENT_EVENTS_TOPIC };
 export type Tier1AgentEvent = ContractAgentEvent;
 
 /**
- * Запрещённые для Tier-1 наблюдаемости ключи (содержимое диалогов, аргументы и результаты инструментов,
- * файлы, секреты). Дублирует `.strict()` контракта как явная защита от случайного расширения схемы.
+ * Forbidden keys for Tier-1 observability (conversation contents, tool arguments and results,
+ * files, secrets). Duplicates the contract's `.strict()` as an explicit guard against accidental schema expansion.
  */
 const FORBIDDEN_TIER1_KEYS = new Set([
   'prompt',
@@ -37,9 +37,9 @@ export type ParseEventResult =
   | { ok: false; code: 'not_an_object' | 'forbidden_field' | 'invalid_schema' };
 
 /**
- * Строгая Tier-1 валидация входящего события `mb.agent.events`.
- * Принимает актуальные и legacy v1 события (без новых опциональных полей),
- * отклоняет любые события с полями содержимого/аргументов или неизвестными ключами.
+ * Strict Tier-1 validation of an incoming `mb.agent.events` event.
+ * Accepts current and legacy v1 events (without newer optional fields),
+ * rejects any events containing content/argument fields or unknown keys.
  */
 export function parseTier1AgentEvent(raw: unknown): ParseEventResult {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -59,8 +59,8 @@ export function parseTier1AgentEvent(raw: unknown): ParseEventResult {
 }
 
 /**
- * Извлекает порядковый номер события из формата `${workflowId}@${runId}#${seq}` (концепт 4.1).
- * Если суффикса `#N` нет или он вне `int4`, возвращает `fallbackSeq`.
+ * Extracts the event sequence number from `${workflowId}@${runId}#${seq}` (concept 4.1).
+ * Returns `fallbackSeq` if the `#N` suffix is missing or outside `int4`.
  */
 export function extractEventSeq(eventId: string, fallbackSeq: number): number {
   const m = /#(\d+)$/.exec(eventId);

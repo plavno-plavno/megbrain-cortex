@@ -32,15 +32,15 @@ export type ProvisioningState =
 
 export interface ProvisioningStatus {
   state: ProvisioningState;
-  /** Для `error`: шаг, на котором подготовка остановилась. */
+  /** For `error`: the step where provisioning stopped. */
   step?: string;
   message?: string;
   workflowId: string;
 }
 
 /**
- * Подготовка пользователя (user-provisioning). Cortex — только клиент Temporal: запускает workflow
- * `provisionUserWorkflow` из megabrain-core с детерминированным идентификатором и читает его статус.
+ * User provisioning. Cortex acts purely as a Temporal client: it starts `provisionUserWorkflow`
+ * from megabrain-core with a deterministic ID and reads its status.
  */
 @Injectable()
 export class ProvisioningService {
@@ -60,7 +60,7 @@ export class ProvisioningService {
     return this.temporal.enabled;
   }
 
-  /** Квоты: по каждой — наибольшая среди ролей пользователя (задача 8.5). */
+  /** Quotas: maximum value for each across all of the user's roles (task 8.5). */
   async input(userId: number): Promise<ProvisionInput> {
     const lim = await userLimits(this.ds.manager, userId);
     return {
@@ -75,8 +75,8 @@ export class ProvisioningService {
   }
 
   /**
-   * Запуск подготовки (задачи 8.2–8.4). Идущая подготовка не дублируется (`USE_EXISTING`); после завершения
-   * или ошибки повторный запуск допускается — шаги в core идемпотентны и второго пространства не создают.
+   * Start provisioning (tasks 8.2-8.4). An in-progress run is not duplicated (`USE_EXISTING`); after
+   * completion or failure, re-running is allowed — steps in core are idempotent and do not create a second space.
    */
   async start(userId: number): Promise<ProvisioningStatus> {
     if (!this.enabled) {
@@ -94,7 +94,7 @@ export class ProvisioningService {
     return { state: 'in_progress', workflowId };
   }
 
-  /** Запуск после заведения пользователя: ошибка Temporal не мешает входу, статус её покажет. */
+  /** Triggered after user creation: a Temporal error does not block login and will be reflected in status. */
   startInBackground(userId: number): void {
     if (!this.enabled) return;
     this.start(userId).catch((e: unknown) =>
@@ -124,7 +124,7 @@ export class ProvisioningService {
         return { state: 'not_started', workflowId };
       return { state: 'unavailable', workflowId };
     }
-    // Завершился неуспешно: шаг — activity, на которой упал workflow.
+    // Failed: step is the activity where the workflow crashed.
     try {
       await handle.result();
       return { state: 'done', workflowId };

@@ -1,19 +1,22 @@
 import type { BuilderForm, Policy, Risk } from "./model";
 
 /**
- * Фикстура макета конструктора: агент «Сверка платежей» (концепт конструктора, разделы 3–8).
- * Только статические данные — макет не обращается к серверу.
+ * Builder mockup fixture: "Payment Reconciliation" agent (builder concept, sections 3–8).
+ * Static data only — the mockup makes no server requests.
  */
 
 export interface CatalogTool {
-  /** Полный ключ инструмента, как в форме. */
+  /** Full tool key, as used in the form. */
   key: string;
-  /** Класс риска; без класса инструмент виден, но не выбирается. */
+  /** Risk class; without a class, the tool is visible but cannot be selected. */
   risk: Risk | null;
   note?: string;
+  /** Platform auto-attached tool: displayed checked and locked in the builder. */
+  locked?: boolean;
+  autoAttach?: "none" | "client-facing";
 }
 export interface CatalogGroup {
-  /** `mcp:{подключение}` или `registry`. */
+  /** `mcp:{connection}` or `registry`. */
   ref: string;
   title: string;
   subtitle?: string;
@@ -67,7 +70,7 @@ export interface VersionRecord {
 
 export interface MockAgent {
   form: BuilderForm;
-  /** Действующая версия — для вкладки «Отличия». */
+  /** Active version — used for the "Diff" tab. */
   current: { version: number; form: BuilderForm };
   versions: VersionRecord[];
   catalog: CatalogGroup[];

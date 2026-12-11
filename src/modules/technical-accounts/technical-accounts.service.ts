@@ -17,7 +17,7 @@ export class TechnicalAccountsService {
     private readonly repo: Repository<TechnicalAccount>,
   ) {}
 
-  /** Учётка по предъявленному токену; отключённая и неизвестная — `null`. */
+  /** Service account by presented token; returns `null` if disabled or unknown. */
   async authenticate(token: string): Promise<TechnicalAccount | null> {
     if (!token.startsWith(TECHNICAL_TOKEN_PREFIX)) return null;
     return this.repo.findOne({
@@ -26,8 +26,8 @@ export class TechnicalAccountsService {
   }
 
   /**
-   * Создать учётку или заменить её токен и права. Токен возвращается один раз; можно передать готовый
-   * (настройка стенда), иначе он генерируется.
+   * Create a service account or rotate its token and permissions. The token is returned once; a preset token
+   * can be provided (environment setup), otherwise one is generated.
    */
   async upsert(
     name: string,

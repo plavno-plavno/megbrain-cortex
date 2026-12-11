@@ -225,7 +225,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       activeGrantCount: 1,
     });
 
-    // Ответ с лишним полем `files` отклоняется строгой схемой -> unavailable.
+    // Response with extra `files` field is rejected by strict schema -> unavailable.
     spaceMode = 'extra';
     const summaryRejected = await request(t.url)
       .get(`/api/v1/admin/users/${ownerUser.id}/space-summary`)
@@ -344,7 +344,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       { name: 'web.fetch@1', riskClass: 'read', approval: 'never' },
     ]);
 
-    // Строго Tier-1: никаких ключей промптов, сообщений или аргументов инструментов.
+    // Strict Tier-1: no prompt, message, or tool argument keys.
     const serialized = JSON.stringify(detail.body);
     for (const key of [
       '"prompt"',
@@ -356,7 +356,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       expect(serialized).not.toContain(key);
     }
 
-    // Автор агентов может смотреть журнал агента и детали запуска.
+    // Agent author can view agent logs and run details.
     const agentJournal = await request(t.url)
       .get(`/api/v1/admin/agents/${agentId}/runs`)
       .auth(authorToken, bearer)
@@ -396,7 +396,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
         runId: staleRun,
       },
     ]);
-    // Состарим updated_at для staleRun > 60с.
+    // Age updated_at for staleRun > 60s.
     await ds().query(
       `UPDATE "agent_run" SET "updated_at" = now() - interval '5 minutes' WHERE "run_id" = $1`,
       [staleRun],
@@ -426,7 +426,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       stale: true,
     });
 
-    // Недоступность Temporal не блокирует выдачу.
+    // Temporal unavailability does not block responses.
     jest
       .spyOn(temporal(), 'listRunningWorkflows')
       .mockRejectedValueOnce(new Error('temporal down'));
@@ -437,7 +437,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
     expect(degraded.body.temporalStatus).toBe('unavailable');
     expect(degraded.body.data[0].liveStatus).toBe('unknown');
 
-    // Отмена без причины отклоняется до обращения к Temporal.
+    // Cancellation without a reason is rejected before calling Temporal.
     const cancelSpy = jest
       .spyOn(temporal(), 'cancelRunWorkflow')
       .mockResolvedValue({
@@ -452,14 +452,14 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       .expect(422);
     expect(cancelSpy).not.toHaveBeenCalled();
 
-    // Без admin:runs:stop -> 403.
+    // Without admin:runs:stop -> 403.
     await request(t.url)
       .post(`/api/v1/admin/runs/${liveRun}/cancel`)
       .auth(authorToken, bearer)
       .send({ reason: 'stop attempt' })
       .expect(403);
 
-    // Валидная остановка с причиной -> сигнал в Temporal + audit_record.
+    // Valid stop with a reason -> signal to Temporal + audit_record.
     const stopped = await request(t.url)
       .post(`/api/v1/admin/runs/${liveRun}/cancel`)
       .auth(officerToken, bearer)
@@ -663,7 +663,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       [rStale],
     );
 
-    // 1) Автор агентов (без admin:users:read) получает телеметрию и фильтрует по имени/email.
+    // 1) Agent author (without admin:users:read) receives telemetry and filters by name/email.
     const fullUsage = await request(t.url)
       .get(`/api/v1/admin/agents/${agId}/usage`)
       .auth(authorToken, bearer)
@@ -687,13 +687,13 @@ describe('observability-api: админ-API наблюдаемости и Tempor
     });
     expect(fullUsage.body.daily[0].day).toBe('2026-12-10');
 
-    // Tier-1: никаких промптов, сообщений или аргументов.
+    // Tier-1: no prompts, messages, or arguments.
     const usageJson = JSON.stringify(fullUsage.body);
     for (const key of ['"prompt"', '"messages"', '"args"', '"arguments"']) {
       expect(usageJson).not.toContain(key);
     }
 
-    // 2) Фильтр по user (имя кириллицей) + диапазон дат синхронен между /runs и /usage.
+    // 2) Filter by user (Cyrillic name) + date range is synchronized between /runs and /usage.
     const elenaRuns = await request(t.url)
       .get(
         `/api/v1/admin/agents/${agId}/runs?user=${encodeURIComponent('Петрова')}&from=2026-12-08&to=2026-12-09`,
@@ -717,7 +717,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       totalTokens: 50,
     });
 
-    // 3) Фильтры version, kind и spaceId.
+    // 3) Filters for version, kind, and spaceId.
     const filtered = await request(t.url)
       .get(
         `/api/v1/admin/agents/${agId}/runs?version=1&kind=harness&spaceId=${encodeURIComponent('space:alpha')}`,
@@ -727,7 +727,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
     expect(filtered.body.total).toBe(1);
     expect(filtered.body.data[0].runId).toBe(rElena1);
 
-    // 4) Невалидная дата -> 400 invalid_date (и в /runs, и в /usage).
+    // 4) Invalid date -> 400 invalid_date (in both /runs and /usage).
     await request(t.url)
       .get(`/api/v1/admin/agents/${agId}/runs?from=bad-date`)
       .auth(authorToken, bearer)
@@ -739,7 +739,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       .expect(400)
       .expect((res) => expect(res.body.code).toBe('invalid_date'));
 
-    // 5) Сверка живых workflow с Temporal в GET /v1/admin/agents/:id/runs (и fallback при сбое).
+    // 5) Reconciling live workflows with Temporal in GET /v1/admin/agents/:id/runs (and fallback on failure).
     jest.spyOn(temporal(), 'enabled', 'get').mockReturnValue(true);
     jest
       .spyOn(temporal(), 'listRunningWorkflows')
@@ -770,7 +770,7 @@ describe('observability-api: админ-API наблюдаемости и Tempor
     expect(degraded.body.temporalStatus).toBe('unavailable');
     expect(degraded.body.data[0].liveStatus).toBe('unknown');
 
-    // 6) Обратная совместимость GET /v1/admin/runs и запрет для employee.
+    // 6) Backward compatibility for GET /v1/admin/runs and restriction for employee.
     await request(t.url)
       .get(`/api/v1/admin/runs?agentId=${agId}`)
       .auth(adminToken, bearer)
@@ -779,5 +779,51 @@ describe('observability-api: админ-API наблюдаемости и Tempor
       .get(`/api/v1/admin/agents/${agId}/usage`)
       .auth(employeeToken, bearer)
       .expect(403);
+  });
+
+  it('generic-page-agent: телеметрия page-builder отдаётся в /v1/admin/agents/page-builder/runs и /usage', async () => {
+    const runId = unique('pb-obs-api');
+    await consumer().ingestEvents([
+      {
+        schema: 1,
+        id: `${runId}@1#1`,
+        type: 'run.started',
+        time: '2026-12-11T12:00:00.000Z',
+        tenant: 'acme',
+        user: `user:${ownerUser.id}`,
+        agent: { id: 'page-builder', version: 1 },
+        runId,
+        kind: 'farm',
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+      },
+      {
+        schema: 1,
+        id: `${runId}@1#2`,
+        type: 'run.completed',
+        time: '2026-12-11T12:00:05.000Z',
+        tenant: 'acme',
+        user: `user:${ownerUser.id}`,
+        agent: { id: 'page-builder', version: 1 },
+        runId,
+        status: 'completed',
+        durationMs: 5000,
+        usage: { inputTokens: 300, outputTokens: 200, totalTokens: 500 },
+      },
+    ]);
+
+    const runsRes = await request(t.url)
+      .get('/api/v1/admin/agents/page-builder/runs')
+      .auth(adminToken, bearer)
+      .expect(200);
+    expect(
+      runsRes.body.data.some((r: { runId: string }) => r.runId === runId),
+    ).toBe(true);
+
+    const usageRes = await request(t.url)
+      .get('/api/v1/admin/agents/page-builder/usage')
+      .auth(officerToken, bearer)
+      .expect(200);
+    expect(usageRes.body.summary.runsCount).toBeGreaterThanOrEqual(1);
+    expect(usageRes.body.summary.totalTokens).toBeGreaterThanOrEqual(500);
   });
 });

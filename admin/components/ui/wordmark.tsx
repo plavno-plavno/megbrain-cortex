@@ -3,18 +3,18 @@
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 
-/** Видео-вордмарк megabrain — копия клиента (megabrain-client/renderer/components/app.tsx). */
+/** megabrain video wordmark — copied from the client (megabrain-client/renderer/components/app.tsx). */
 export function VideoWordmark({ compact = false }: { compact?: boolean }) {
   const Tag = compact ? "span" : "h1";
   const busy = useRef(false);
-  // Пересборка по клику: анимации букв проигрываются назад (буквы разлетаются), затем снова вперёд, быстрее первого раза.
+  // Reassemble on click: letter animations play in reverse (letters scatter), then forward again faster than the first time.
   const reassemble = async (e: import("react").MouseEvent<HTMLElement>) => {
     if (busy.current) return;
     const anims = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(".fly-letter")).flatMap((el) => el.getAnimations());
     if (anims.length === 0) return;
     busy.current = true;
     try {
-      // Пересборка на 40% быстрее первого появления.
+      // Reassembly is 40% faster than the initial reveal.
       const speed = 1.4;
       for (const a of anims) {
         a.playbackRate = -speed;
@@ -27,7 +27,7 @@ export function VideoWordmark({ compact = false }: { compact?: boolean }) {
       }
       await Promise.all(anims.map((a) => a.finished));
     } catch {
-      // анимацию отменили (экран сменился) — ничего не делаем
+      // animation was cancelled (screen changed) — do nothing
     } finally {
       busy.current = false;
     }
@@ -39,7 +39,7 @@ export function VideoWordmark({ compact = false }: { compact?: boolean }) {
       onClick={compact ? undefined : (e) => void reassemble(e)}
       data-testid={compact ? undefined : "wordmark"}
     >
-      {/* Постоянная подложка: буквы видны и там, где кадр волны тёмный. */}
+      {/* Constant backdrop: letters remain visible even where the wave frame is dark. */}
       <span aria-hidden="true" className={cn("absolute inset-0", compact ? "bg-[linear-gradient(90deg,#2a1d6e_0%,#34207a_50%,#241a66_100%)]" : "bg-[linear-gradient(90deg,#1c1450_0%,#24145a_50%,#171246_100%)]")} />
       <video
         className={cn("absolute inset-0 h-full w-full object-cover mix-blend-screen", compact ? "brightness-[1.4] contrast-[1.1]" : "scale-110 brightness-[1.2] contrast-[1.1]")}

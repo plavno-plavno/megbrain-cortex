@@ -29,7 +29,7 @@ import { PermissionEntity } from '@modules/permission/entities/permission.entity
 import { RoleEntity } from '@modules/role/entities/role.entity';
 import { User } from '@usersModule/entities/user.entity';
 
-/** Одно право в каталоге: грант (`ресурс:действие[:уточнение]`) или право API/консоли (по имени). */
+/** Single catalog permission: a grant (`resource:action[:qualifier]`) or an API/console permission (by name). */
 interface CatalogItem {
   value: string;
   label: string;
@@ -46,7 +46,7 @@ interface CatalogGroup {
 interface CatalogCategory {
   key: 'agents' | 'builtin' | 'databases' | 'mcp' | 'console';
   title: string;
-  /** `grants` — права запуска (authz_grant), `console` — права API и консоли (role_permission). */
+  /** `grants` — execution permissions (authz_grant); `console` — API and console permissions (role_permission). */
   target: 'grants' | 'console';
   groups: CatalogGroup[];
 }
@@ -86,7 +86,7 @@ const RoleAccess = z
   })
   .strict();
 
-/** Права роли по категориям для консоли: каталог и сохранение обоих наборов прав одной операцией. */
+/** Role permissions grouped by category for the console: catalog and atomic saving of both permission sets. */
 @ApiBearerAuth()
 @ApiTags('Console')
 @Controller({ path: 'admin', version: '1' })
@@ -124,6 +124,7 @@ export class RoleAccessController {
     const seen = new Set<string>();
     const builtinItems: CatalogItem[] = [];
     for (const t of builtin) {
+      if (t.managedByPlatform) continue;
       if (seen.has(t.name)) continue;
       seen.add(t.name);
       builtinItems.push({
@@ -147,7 +148,7 @@ export class RoleAccessController {
           risk: t.riskClass,
         })),
     });
-    // Права API и консоли — по разделам; `admin:*` — подписи по-русски, прочие — как есть.
+    // API and console permissions grouped by section; `admin:*` use localized labels, others stay as-is.
     const apiGroups = new Map<string, CatalogGroup>();
     for (const p of perms) {
       const [res, section, action] = p.description.split(':');
@@ -177,15 +178,17 @@ export class RoleAccessController {
           key: 'agents',
           title: 'Агенты',
           target: 'grants',
-          groups: agents.map((a) => ({
-            key: a.id,
-            title: a.title || a.id,
-            kind: 'agent',
-            items: [
-              { value: `agent:run:${a.id}`, label: 'запуск' },
-              { value: `agent:publish:${a.id}`, label: 'публикация' },
-            ],
-          })),
+          groups: agents
+            .filter((a) => a.kind !== 'system')
+            .map((a) => ({
+              key: a.id,
+              title: a.title || a.id,
+              kind: 'agent',
+              items: [
+                { value: `agent:run:${a.id}`, label: 'запуск' },
+                { value: `agent:publish:${a.id}`, label: 'публикация' },
+              ],
+            })),
         },
         {
           key: 'builtin',
@@ -226,7 +229,7 @@ export class RoleAccessController {
     };
   }
 
-  /** Права API и консоли роли (имена из таблицы permission). */
+  /** Role API and console permissions (names from the permission table). */
   static async consoleOf(ds: DataSource, roleId: number): Promise<string[]> {
     const rows: { description: string }[] = await ds.query(
       `SELECT p.description FROM role_permission rp JOIN permission p ON p.id = rp."permissionId"
@@ -250,7 +253,7 @@ export class RoleAccessController {
     };
   }
 
-  /** Заменить оба набора прав роли (визуальный редактор и JSON сохраняют одно и то же). */
+  /** Replace both permission sets of a role (visual editor and JSON save the same payload). */
   @Put('roles/:id/access')
   @Permission({
     name: 'admin:roles:write',
@@ -278,7 +281,7 @@ export class RoleAccessController {
         message: `unknown console permission: ${unknown.slice(0, 5).join(', ')}`,
       });
     const consoleIds = [...new Set(r.data.console.map((n) => byName.get(n)!))];
-    // Нельзя отнять у себя последнюю возможность менять права: администратор заперся бы снаружи.
+    // Cannot revoke your own last ability to edit permissions: the admin would lock themselves out.
     const keepsSelf = await this.keepsRoleWrite(
       req.user.id,
       id,

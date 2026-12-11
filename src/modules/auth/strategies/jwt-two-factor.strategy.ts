@@ -10,8 +10,8 @@ import { RequestWithSession } from './types/request-with-session.type';
 import { sessionTokenOptions, userFromSessionToken } from './session-token';
 
 /**
- * Глобальный guard маршрутов: сессионный токен, действующая сессия, второй фактор при включённой 2FA.
- * Роли загружаются с правами nova: `@Permission` проверяет объединение прав ролей (design, решение 1б).
+ * Global route guard: session token, active session, second factor when 2FA is enabled.
+ * Roles are loaded with nova permissions: `@Permission` checks the union of role permissions (design, decision 1b).
  */
 @Injectable()
 export class JwtTwoFactorStrategy extends PassportStrategy(

@@ -1,7 +1,7 @@
-/* eslint-disable @typescript-eslint/require-await -- заглушки репозиториев TypeORM асинхронны по контракту */
+/* eslint-disable @typescript-eslint/require-await -- TypeORM repository stubs are async by contract */
 import { RolesSeedService } from './roles-seed.service';
 
-// Задача 3.4: сид досыпает типовым ролям права новых маршрутов и не возвращает снятые администратором.
+// Task 3.4: seed adds new route permissions to built-in roles without restoring those revoked by an admin.
 type P = { id: number; description: string };
 function repos(
   perms: P[],
@@ -62,7 +62,7 @@ describe('сид типовых ролей', () => {
         },
       ]),
     );
-    // Администратор снял admin:devices:revoke; admin:users:disable появился только сейчас.
+    // Admin revoked admin:devices:revoke; admin:users:disable was just introduced.
     roles['security-officer'] = {
       permission: [p(3, 'admin:audit:read')],
       seededPermissions: ['admin:devices:revoke', 'admin:audit:read'],

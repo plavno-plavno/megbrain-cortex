@@ -1,7 +1,7 @@
 /* global URL, console, process */
-// Ключи переводов консоли: все строковые литералы с кириллицей в коде (комментарии не считаются).
-// `node scripts/i18n-keys.mjs` — список ключей в lib/i18n/keys.json и отчёт, каких переводов не хватает;
-// `--check` — ненулевой выход, если в каком-то словаре нет ключа (для CI и тестов).
+// Console translation keys: all Cyrillic string literals in code (comments excluded).
+// `node scripts/i18n-keys.mjs` — list of keys in lib/i18n/keys.json and a report of missing translations;
+// `--check` — non-zero exit code if any dictionary is missing a key (for CI and tests).
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -21,7 +21,7 @@ const walk = (d) => {
   }
 };
 DIRS.forEach((d) => walk(path.join(root, d)));
-// Подсказки, которые присылает сервер и консоль переводит при показе (подсказки моделей конструктора).
+// Hints sent by the server and translated by the console on display (builder model hints).
 files.push(path.join(root, "../src/modules/agents/builder/builder.service.ts"));
 
 const keys = new Map();
@@ -45,7 +45,7 @@ let missing = 0;
 for (const l of LANGS) {
   const dict = JSON.parse(fs.readFileSync(path.join(root, `lib/i18n/${l}.json`), "utf8"));
   const miss = sorted.filter((k) => !dict[k]);
-  // Подстановки {x} в переводе — те же, что в ключе.
+  // Placeholders {x} in the translation match those in the key.
   const vars = (s) =>
     [...s.matchAll(/\{(\w+)\}/g)]
       .map((m) => m[1])

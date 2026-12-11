@@ -254,7 +254,7 @@ describe('группа 5: реестр подключений', () => {
       expect(await svc.availableTo(granted, refs)).toEqual([
         { ref: `mcp:${cid}/stock.get`, riskClass: 'read' },
       ]);
-      // Право на stock.get не даёт po.create того же подключения.
+      // Permission for stock.get does not grant po.create on the same connection.
       await svc.setRiskClass(cid, 'po.create', 'write', 'test');
       expect(await svc.availableTo([granted[0]], refs)).toHaveLength(1);
     });

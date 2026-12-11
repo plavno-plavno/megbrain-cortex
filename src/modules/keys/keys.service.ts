@@ -28,7 +28,7 @@ export const AUDIENCE: Record<KeyPurpose, string> = {
   capability: CAPABILITY_TOKEN_AUDIENCE,
 };
 
-/** Публичный ключ в JWKS. */
+/** Public key in JWKS. */
 export interface PublicJwk {
   kty: string;
   crv: string;
@@ -40,8 +40,8 @@ export interface PublicJwk {
 }
 
 /**
- * Ключи подписи токенов (задача 2.6): ES256, разные ключи для сессионного токена и токена полномочий,
- * публикация по JWKS, смена ключа без недействительности ещё не истёкших токенов.
+ * Token signing keys (task 2.6): ES256, separate keys for session tokens and capability tokens,
+ * JWKS publication, and key rotation without invalidating unexpired tokens.
  */
 @Injectable()
 export class KeysService implements OnModuleInit {
@@ -63,7 +63,7 @@ export class KeysService implements OnModuleInit {
     await this.ensureActive('capability');
   }
 
-  /** Подписать claims действующим ключом назначения; `aud` и `iat`/`exp` ставит вызывающий. */
+  /** Sign claims with the active key for the given purpose; `aud` and `iat`/`exp` are set by the caller. */
   async sign(purpose: KeyPurpose, claims: object): Promise<string> {
     const key = await this.active(purpose);
     return jwt.sign(claims, this.decrypt(key.privateKeyEnc), {
@@ -73,8 +73,8 @@ export class KeysService implements OnModuleInit {
   }
 
   /**
-   * Проверить токен назначения `purpose`: подпись ключом этого назначения (по `kid`), `aud`, срок.
-   * Токен другого назначения не проходит: его `kid` не из этого набора, `aud` другой.
+   * Verify a token for `purpose`: signature with a key of that purpose (by `kid`), `aud`, and expiration.
+   * A token of another purpose fails: its `kid` is not in this set and `aud` differs.
    */
   async verify<T extends object = Record<string, unknown>>(
     purpose: KeyPurpose,
@@ -99,7 +99,7 @@ export class KeysService implements OnModuleInit {
     }
   }
 
-  /** Открытый ключ назначения по `kid` (для passport-jwt); `undefined` — ключ не этого назначения или снят. */
+  /** Public key for a purpose by `kid` (for passport-jwt); `undefined` if the key belongs to another purpose or is retired. */
   async publicKeyFor(
     purpose: KeyPurpose,
     kid: string,
@@ -110,7 +110,7 @@ export class KeysService implements OnModuleInit {
     return key ? this.publicKey(key) : undefined;
   }
 
-  /** Открытые ключи для `/.well-known/jwks.json`: действующие и выведенные, пока жив хоть один их токен. */
+  /** Public keys for `/.well-known/jwks.json`: active and retired keys while at least one of their tokens is still valid. */
   async jwks(): Promise<{ keys: PublicJwk[] }> {
     return {
       keys: (await this.published()).map((k) => ({
@@ -122,7 +122,7 @@ export class KeysService implements OnModuleInit {
     };
   }
 
-  /** Смена ключа назначения: новый ключ начинает подписывать, прежний остаётся в JWKS. */
+  /** Purpose key rotation: the new key starts signing while the previous one remains in JWKS. */
   async rotate(purpose: KeyPurpose): Promise<string> {
     const kid = await this.ds.transaction(async (m) => {
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
@@ -166,7 +166,7 @@ export class KeysService implements OnModuleInit {
     const now = Date.now();
     if (this.cache && now - this.cache.at < 30_000) return this.cache.keys;
     const all = await this.ds.getRepository(SigningKey).find();
-    // Выведенный ключ публикуется ещё на максимальный срок жизни токена (с запасом в минуту).
+    // A retired key remains published for the maximum token lifetime (plus a one-minute margin).
     const keys = all.filter(
       (k) =>
         k.retiredAt === null ||

@@ -1,18 +1,18 @@
 /**
- * Перекат букв при наведении на родителя с классом `roll`: каждая буква уезжает вверх, на её место
- * выезжает копия, с задержкой 25 мс между буквами (стили — globals.css, `.roll-char`).
- * Для экранного диктора текст читается один раз: копии скрыты.
+ * Letter roll on hovering a parent with class `roll`: each letter slides up and a copy slides into
+ * its place with a 25 ms stagger per letter (styles in globals.css, `.roll-char`).
+ * Screen readers read the text once: the copies are hidden.
  */
-/** Есть ли в тексте письмо справа налево (иврит, арабское письмо, урду). */
+/** Whether the text contains right-to-left script (Hebrew, Arabic, Urdu). */
 const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 /**
- * Направление текста задаётся на строчном элементе: буквы и слова разбиты на отдельные блоки, и без этого
- * на странице справа налево их порядок перевернулся бы; выравнивание остаётся за абзацем.
+ * Text direction is set on the inline element: letters and words are split into separate blocks,
+ * otherwise their order would reverse on an RTL page; alignment remains controlled by the paragraph.
  */
 const dirOf = (text: string) => (RTL_SCRIPT.test(text) ? "rtl" : "ltr");
 
 export function RollingText({ text, className }: { text: string; className?: string }) {
-  // Арабское письмо по буквам не делится: буквы связаны и меняют форму.
+  // Arabic script is not split by letter: characters are joined and change shape.
   if (dirOf(text) === "rtl")
     return (
       <span className={className} dir="rtl">
@@ -37,7 +37,7 @@ export function RollingText({ text, className }: { text: string; className?: str
   );
 }
 
-/** Заголовок, проявляющийся из-под маски по словам. */
+/** Heading that reveals word by word from behind a mask. */
 export function MaskedHeading({ text, className, as: Tag = "h2" }: { text: string; className?: string; as?: "h1" | "h2" }) {
   return (
     <Tag className={className} aria-label={text}>

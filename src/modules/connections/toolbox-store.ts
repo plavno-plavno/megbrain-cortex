@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
-/** Документ конфигурации MCP Toolbox (`kind: source | tool | toolset …`). */
+/** MCP Toolbox configuration document (`kind: source | tool | toolset …`). */
 export type ToolboxDoc = Record<string, unknown> & {
   kind?: string;
   name?: string;
@@ -14,8 +14,8 @@ export interface ToolboxFile {
 }
 
 /**
- * Файл папки toolbox в формате cortex: комментарии в начале, затем документы JSON через `---`
- * (JSON — это YAML, toolbox читает его как обычно). Файл в другом формате — `null`: его cortex не правит.
+ * Toolbox directory file in cortex format: leading comments followed by JSON documents separated by `---`
+ * (JSON is valid YAML, so toolbox reads it normally). Files in another format return `null`: cortex does not edit them.
  */
 export function parseToolboxFile(
   file: string,
@@ -55,7 +55,7 @@ export function renderToolboxFile(f: ToolboxFile): string {
   );
 }
 
-/** Все разбираемые файлы папки toolbox. */
+/** All parseable files in the toolbox directory. */
 export async function readToolboxDir(dir: string): Promise<ToolboxFile[]> {
   const names = (await fs.readdir(dir).catch(() => [] as string[]))
     .filter((n) => /\.ya?ml$/.test(n))
@@ -70,7 +70,7 @@ export async function readToolboxDir(dir: string): Promise<ToolboxFile[]> {
   return out;
 }
 
-/** Где лежит набор подключения и какие источники он использует. */
+/** Where the connection toolset resides and which sources it uses. */
 export function locateToolset(
   files: ToolboxFile[],
   toolset: string,
@@ -94,7 +94,7 @@ export function locateToolset(
   return null;
 }
 
-/** `${ИМЯ}` или `${ИМЯ:значение}` — значение подставит toolbox из своего окружения. */
+/** `${NAME}` or `${NAME:value}` — toolbox substitutes the value from its environment. */
 export const envRef = (v: unknown): string | null => {
   const m =
     typeof v === 'string' ? /^\$\{([A-Z0-9_]+)(?::[^}]*)?\}$/.exec(v) : null;

@@ -37,7 +37,7 @@ const LABEL: Record<Key, string> = {
 };
 const ORDER: Key[] = ["host", "port", "database", "user", "connectionString", "catalog", "schema"];
 
-/** Параметры подключения базы (источники MCP Toolbox): правка с проверкой, пароль — в vault. */
+/** Database connection settings (MCP Toolbox sources): validated edits, password stored in vault. */
 export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: boolean; onSaved: () => Promise<void> | void }) {
   const t = useT();
   const info = useOne<Info>(`/connections/${encodeURIComponent(id)}/database`);
@@ -92,7 +92,7 @@ export function DatabaseParams({ id, canEdit, onSaved }: { id: string; canEdit: 
     }
   };
 
-  // Имя переменной — моноширинным, поэтому предложение делится по подстановке.
+  // Variable name is rendered in monospace, so the sentence is split at the placeholder.
   const envNote = t("Пароль задан переменной окружения стенда {env} и меняется в infra/stand/.env.").split("{env}");
 
   const summary = d.sources

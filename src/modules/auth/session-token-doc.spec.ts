@@ -4,7 +4,7 @@ import { createPublicKey } from 'node:crypto';
 import * as jwt from 'jsonwebtoken';
 import { SessionTokenClaims } from '@megabrain/contracts/cortex';
 
-// Задача 3.9: пример из docs/contracts/session-token.md проходит проверку подписи и схему контракта.
+// Task 3.9: example from docs/contracts/session-token.md passes signature verification and contract schema.
 const doc = readFileSync(
   join(__dirname, '../../../docs/contracts/session-token.md'),
   'utf8',

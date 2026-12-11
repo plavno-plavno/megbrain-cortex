@@ -63,7 +63,7 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
   })
   department?: Department | null;
 
-  /** Роли пользователя (несколько, design, решение 1б). */
+  /** User roles (multiple, design, decision 1b). */
   @ApiPropertyOptional({ type: [RoleEntity] })
   @IsOptional()
   @IsArray()

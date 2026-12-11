@@ -33,8 +33,8 @@ import { Permission } from '@utils/decorators/permission.decorator';
   version: '1',
 })
 /**
- * Организация — справочник с одной записью, самим клиентом установки (design, решение 1а). Создаётся сидом;
- * создавать и удалять организации через API нельзя.
+ * Organization — single-record reference table for the installation tenant itself (design, decision 1a).
+ * Created by seed; creating or deleting organizations via the API is disallowed.
  */
 export class OrganizationController extends ControllerBase<OrganizationsService> {
   constructor(private readonly organizationsService: OrganizationsService) {
