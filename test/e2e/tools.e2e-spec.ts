@@ -232,4 +232,99 @@ describe('группа 4: реестр встроенных инструмент
       expect(r.body.code).toBe('platform_tool_protected');
     });
   });
+
+  describe('docx-editor: платформенные инструменты doc.create@1, doc.read@1, doc.edit@1', () => {
+    it('повторная регистрация воркерами с очередью docs проходит идемпотентно (unchanged: 3) с сохранением признаков и схем; конфликт очереди даёт 409 tool_conflict', async () => {
+      const rereg = await register(
+        [
+          {
+            name: 'doc.create',
+            version: 1,
+            queue: 'docs',
+            description: 'worker override attempt',
+          },
+          {
+            name: 'doc.read',
+            version: 1,
+            queue: 'docs',
+            description: 'worker override attempt',
+          },
+          {
+            name: 'doc.edit',
+            version: 1,
+            queue: 'docs',
+            description: 'worker override attempt',
+          },
+        ],
+        'workers-docs-rereg',
+      );
+      expect(rereg.status).toBe(200);
+      expect(rereg.body).toEqual({ registered: 0, unchanged: 3 });
+
+      for (const toolName of ['doc.create', 'doc.read', 'doc.edit']) {
+        const saved = (await rows(toolName))[0];
+        expect(saved).toMatchObject({
+          name: toolName,
+          version: 1,
+          queue: 'docs',
+          riskClass: 'read',
+          systemOnly: false,
+          autoAttach: 'client-facing',
+          managedByPlatform: true,
+        });
+        expect(saved.inputSchema).toBeTruthy();
+        expect(saved.outputSchema).toBeTruthy();
+      }
+
+      const other = name();
+      const conflict = await register(
+        [
+          { name: other, version: 1, queue: 'docs' },
+          { name: 'doc.edit', version: 1, queue: 'space' },
+        ],
+        'workers-docs-conflict',
+      );
+      expect(conflict.status).toBe(409);
+      expect(conflict.body.code).toBe('tool_conflict');
+      expect((await rows('doc.edit'))[0].queue).toBe('docs');
+      expect(await rows(other)).toHaveLength(0);
+    });
+
+    it('отклоняет смену класса риска doc.create@1, doc.read@1 и doc.edit@1 с 403 platform_tool_immutable', async () => {
+      const token = await admin();
+      for (const toolName of ['doc.create', 'doc.read', 'doc.edit']) {
+        const r = await request(t.url)
+          .put(`/api/v1/tools/${toolName}/1/risk-class`)
+          .auth(token, bearer)
+          .send({ riskClass: 'write' });
+        expect(r.status).toBe(403);
+        expect(r.body.code).toBe('platform_tool_immutable');
+        expect((await rows(toolName))[0].riskClass).toBe('read');
+      }
+    });
+
+    it('отклоняет добавление doc.*@1, doc.edit, registry:doc.create@1 и маски doc.* в tenant_policy.deniedTools с 422 platform_tool_protected', async () => {
+      const token = await admin();
+      for (const entry of [
+        'doc.create@1',
+        'doc.read@1',
+        'doc.edit@1',
+        'doc.edit',
+        'registry:doc.create@1',
+        'doc.*',
+      ]) {
+        const r = await request(t.url)
+          .put('/api/v1/policy')
+          .auth(token, bearer)
+          .send({
+            deniedTools: [entry],
+            maxSteps: null,
+            maxTokens: null,
+            maxRunSeconds: null,
+          });
+        expect(r.status).toBe(422);
+        expect(r.body.code).toBe('platform_tool_protected');
+      }
+    });
+  });
 });

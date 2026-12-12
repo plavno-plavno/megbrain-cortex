@@ -30,6 +30,14 @@ export interface ToolRefCheck {
   managedByPlatform?: boolean;
 }
 
+/** Active auto-attached built-in tool entry returned by `ToolsService.listAutoAttach`. */
+export interface AutoAttachTool {
+  ref: string;
+  riskClass: RiskClass;
+  queue: BuiltinTool['queue'];
+  managedByPlatform: boolean;
+}
+
 /** Built-in tool registry (tool-registry). */
 @Injectable()
 export class ToolsService {
@@ -100,6 +108,31 @@ export class ToolsService {
     return this.ds
       .getRepository(BuiltinTool)
       .find({ order: { name: 'ASC', version: 'ASC' } });
+  }
+
+  /** Active non-system built-in tools configured for automatic inclusion (`autoAttach = 'client-facing'`). */
+  async listAutoAttach(
+    mode: Exclude<ToolAutoAttach, 'none'> = 'client-facing',
+    m: EntityManager = this.ds.manager,
+  ): Promise<AutoAttachTool[]> {
+    const rows = await m.getRepository(BuiltinTool).find({
+      where: { autoAttach: mode, systemOnly: false },
+      order: { name: 'ASC', version: 'ASC' },
+    });
+    return rows
+      .filter(
+        (t): t is BuiltinTool & { riskClass: RiskClass } =>
+          t.autoAttach === mode && !t.systemOnly && t.riskClass !== null,
+      )
+      .sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : a.version - b.version,
+      )
+      .map((t) => ({
+        ref: toolKey(t),
+        riskClass: t.riskClass,
+        queue: t.queue,
+        managedByPlatform: t.managedByPlatform,
+      }));
   }
 
   /** Risk class is assigned by an administrator; policy version increments and run permissions are recomputed. */

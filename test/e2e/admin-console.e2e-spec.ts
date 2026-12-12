@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { RoleEntity } from '../../src/modules/role/entities/role.entity';
 import { AgentsService } from '../../src/modules/agents/agents.service';
 import { ConnectionsService } from '../../src/modules/connections/connections.service';
+import { ToolsService } from '../../src/modules/tools/tools.service';
 import { BuilderService } from '../../src/modules/agents/builder/builder.service';
 import { MemoryBlobStore } from '../../src/modules/agents/builder/blob-store';
 import { LlmService } from '../../src/modules/llm/llm.service';
@@ -2547,6 +2548,109 @@ describe('группа 11: консоль администратора', () => {
       expect(
         await toolsSection.getByTestId('tool-page.write_files').count(),
       ).toBe(0);
+    });
+
+    it('docx-editor: все 4 платформенных инструмента (page.create@1, doc.create@1, doc.read@1, doc.edit@1) заблокированы в «Инструментах» и в Конструкторе без ложного «Стало опаснее»', async () => {
+      // Register a selectable non-platform built-in tool so the «Встроенные» mass checkbox is active.
+      const selectableTool = `util.${slug('pick')}`.slice(0, 30);
+      const toolsSvc = t.app.get(ToolsService);
+      await toolsSvc.register(
+        {
+          release: unique('console-docx'),
+          tools: [
+            {
+              name: selectableTool,
+              version: 1,
+              queue: 'docs',
+              description: 'Тестовый выбираемый инструмент',
+            },
+          ],
+        },
+        'test',
+      );
+      await toolsSvc.setRiskClass(selectableTool, 1, 'read', 'test');
+
+      const { u: admUser, page: admPage } = await admin();
+
+      // 1. Tools section: all 4 client-facing platform tools show badge «Предоставлен платформой», locked «чтение», no «Роли».
+      await admPage.getByTestId('nav-tools').click();
+      await admPage.getByTestId('tools').waitFor();
+      for (const [key, expectedQueue] of [
+        ['page.create@1', 'system'],
+        ['doc.create@1', 'docs'],
+        ['doc.read@1', 'docs'],
+        ['doc.edit@1', 'docs'],
+      ] as const) {
+        const row = admPage.locator(
+          `[data-testid="builtin-row"][data-tool="${key}"]`,
+        );
+        await row.waitFor();
+        await row.getByTestId('tool-platform-badge').waitFor();
+        expect(await row.innerText()).toContain(expectedQueue);
+        expect(await row.getByTestId('builtin-roles').count()).toBe(0);
+        const readBtn = row.locator(
+          '[data-testid="builtin-risk"] button[data-value="read"]',
+        );
+        expect(await readBtn.isDisabled()).toBe(true);
+        expect(await readBtn.getAttribute('aria-pressed')).toBe('true');
+      }
+
+      // 2. Custom agent in Agent Builder: all 4 platform tools checked & disabled, unaffected by mass checkbox, no «Стало опаснее».
+      const customId = await publishedAgent(admUser.user.id);
+      await admPage.goto(
+        `${adminUrl}/agents/${encodeURIComponent(customId)}/edit`,
+      );
+      await admPage.getByTestId('builder-adopt').click();
+      await admPage.getByTestId('section-basics').waitFor();
+      await admPage.getByTestId('bs-tools').click();
+      const toolsSection = admPage.getByTestId('section-tools');
+      await toolsSection.waitFor();
+
+      const platformNames = [
+        'page.create',
+        'doc.create',
+        'doc.read',
+        'doc.edit',
+      ] as const;
+      const assertAllPlatformLocked = async () => {
+        for (const name of platformNames) {
+          const cb = toolsSection.getByTestId(`tool-${name}`);
+          await cb.waitFor();
+          expect(await cb.isChecked()).toBe(true);
+          expect(await cb.isDisabled()).toBe(true);
+          const row = toolsSection
+            .getByTestId('tool-row')
+            .filter({ has: admPage.getByTestId(`tool-${name}`) });
+          await row.getByTestId('tool-platform-badge').waitFor();
+          expect(await row.getByTestId('tool-risk').innerText()).toContain(
+            'чтение',
+          );
+          expect(await row.innerText()).toContain('без согласования');
+        }
+      };
+
+      await assertAllPlatformLocked();
+
+      // Toggle mass checkbox for «Встроенные» on and off: selectable tool toggles, all 4 platform tools stay checked & locked.
+      const massCb = toolsSection.getByTestId('tool-group-registry');
+      await massCb.waitFor();
+      expect(await massCb.isDisabled()).toBe(false);
+      await massCb.click();
+      expect(
+        await toolsSection.getByTestId(`tool-${selectableTool}`).isChecked(),
+      ).toBe(true);
+      await assertAllPlatformLocked();
+
+      await massCb.click();
+      expect(
+        await toolsSection.getByTestId(`tool-${selectableTool}`).isChecked(),
+      ).toBe(false);
+      await assertAllPlatformLocked();
+
+      // Diff panel shows NO «Стало опаснее» warning for the locked platform tools.
+      await admPage.getByTestId('bt-diff').click();
+      await admPage.getByTestId('dangers-empty').waitFor();
+      expect(await admPage.getByTestId('dangers').count()).toBe(0);
     });
   });
 });

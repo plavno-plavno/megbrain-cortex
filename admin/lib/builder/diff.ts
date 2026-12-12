@@ -123,13 +123,36 @@ export const weakened = (from: Policy, to: Policy) => STRICTNESS[to] < STRICTNES
  * "Became riskier" indicator for console display. The server computes the same on publish (`riskDelta`),
  * kept here for the mockup and instant pre-save feedback.
  */
-const PLATFORM_LOCKED_TOOLS = new Set(["registry:page.create@1", "page.create@1"]);
+export const PLATFORM_LOCKED_TOOLS: ReadonlySet<string> = new Set([
+  "registry:page.create@1",
+  "page.create@1",
+  "registry:doc.create@1",
+  "doc.create@1",
+  "registry:doc.read@1",
+  "doc.read@1",
+  "registry:doc.edit@1",
+  "doc.edit@1",
+]);
 
-export function dangers(prev: BuilderForm | null, next: BuilderForm, riskOf: (key: string) => Risk | null, t: T): Danger[] {
+export function dangers(
+  prev: BuilderForm | null,
+  next: BuilderForm,
+  riskOf: (key: string) => Risk | null,
+  t: T,
+  lockedKeys?: ReadonlySet<string>,
+): Danger[] {
   const out: Danger[] = [];
   const before = new Map((prev?.tools ?? []).map((x) => [x.key, x.approval]));
   for (const tool of next.tools) {
-    if (PLATFORM_LOCKED_TOOLS.has(tool.key)) continue;
+    const bare = tool.key.startsWith("registry:") ? tool.key.slice("registry:".length) : tool.key;
+    if (
+      PLATFORM_LOCKED_TOOLS.has(tool.key) ||
+      PLATFORM_LOCKED_TOOLS.has(bare) ||
+      lockedKeys?.has(tool.key) ||
+      lockedKeys?.has(bare)
+    ) {
+      continue;
+    }
     const risk = riskOf(tool.key);
     const was = before.get(tool.key);
     if (was === undefined) {

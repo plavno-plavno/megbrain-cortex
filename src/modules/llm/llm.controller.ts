@@ -75,6 +75,18 @@ export class LlmAdminController {
     return this.llm.probe(body);
   }
 
+  @Get('engines')
+  @Permission(READ)
+  engines() {
+    return this.llm.engines();
+  }
+
+  @Put('engines')
+  @Permission(EDIT)
+  setEngines(@Body() body: unknown, @Request() req: { user: User }) {
+    return this.llm.setEngines(body, userRef(req.user.id));
+  }
+
   /** Built-in cortex assistant model (agent builder). */
   @Get('harness')
   @Permission(READ)
@@ -111,6 +123,12 @@ export class LlmAdminController {
 @Controller({ path: 'internal/v1/llm-connections', version: VERSION_NEUTRAL })
 export class InternalLlmController {
   constructor(private readonly llm: LlmService) {}
+
+  @Get('engines')
+  @Internal('internal:runtime')
+  engines() {
+    return this.llm.engines();
+  }
 
   @Get()
   @Internal('internal:runtime')

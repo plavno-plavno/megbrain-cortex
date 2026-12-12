@@ -81,13 +81,25 @@ describe("отличия и «Стало опаснее»", () => {
   it("первая версия: опасны все инструменты выше чтения", () => {
     expect(dangers(null, PAYMENTS_RECON.form, riskOf, t)).toHaveLength(3);
   });
-  it("платформенный инструмент page.create@1 не попадает в «Стало опаснее»", () => {
+  it("платформенные инструменты page.create@1, doc.create@1, doc.read@1, doc.edit@1 и locked-инструменты каталога не попадают в «Стало опаснее»", () => {
     const prev = PAYMENTS_RECON.form;
     const next = {
       ...prev,
-      tools: [...prev.tools, { key: "registry:page.create@1", approval: "never" as const }],
+      tools: [
+        ...prev.tools,
+        { key: "registry:page.create@1", approval: "never" as const },
+        { key: "registry:doc.create@1", approval: "never" as const },
+        { key: "registry:doc.read@1", approval: "never" as const },
+        { key: "registry:doc.edit@1", approval: "never" as const },
+      ],
     };
     expect(dangers(prev, next, riskOf, t)).toEqual([]);
+
+    const withDynamicLocked = {
+      ...prev,
+      tools: [...prev.tools, { key: "registry:slides.create@1", approval: "never" as const }],
+    };
+    expect(dangers(prev, withDynamicLocked, riskOf, t, new Set(["registry:slides.create@1"]))).toEqual([]);
   });
   it("изменения разложены по разделам", () => {
     const c = formChanges(PAYMENTS_RECON.current.form, PAYMENTS_RECON.form, t);

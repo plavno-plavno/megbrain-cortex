@@ -93,6 +93,7 @@ export function LlmSettingsSection({ can }: { can: Can }) {
         </Notice>
       ) : null}
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
+      {list.data && editing === null ? <EngineSettings edit={edit} onSaved={setMsg} /> : null}
       {list.data && editing === null ? <HarnessModel items={items} edit={edit} onSaved={(text) => setMsg(text)} /> : null}
       {editing !== null && list.data ? (
         <LlmForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? null : editing} defaults={list.data.defaults} taken={items.map((i) => i.id)} onDone={done} onCancel={() => setEditing(null)} />
@@ -426,6 +427,86 @@ function HarnessModel({ items, edit, onSaved }: { items: LlmView[]; edit: boolea
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}
         </p>
+      ) : null}
+    </Card>
+  );
+}
+
+type Engine = "megabrain" | "deepseek";
+type EngineTarget = "harness" | "page-builder";
+interface Engines {
+  defaultEngine: Engine;
+  overrides: Partial<Record<EngineTarget, Engine>>;
+}
+
+const engineOptions = [
+  { value: "megabrain", label: "Megabrain" },
+  { value: "deepseek", label: "DeepSeek Harness" },
+] as const;
+
+function EngineSettings({ edit, onSaved }: { edit: boolean; onSaved: (message: string) => void }) {
+  const t = useT();
+  const path = "/admin/settings/llm/engines";
+  const current = useOne<Engines>(path);
+  const [draft, setDraft] = useState<Engines | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const value = draft ?? current.data;
+  if (current.error) return <Notice tone="bad">{current.error}</Notice>;
+  if (!value) return null;
+  const inherited = engineOptions.find((o) => o.value === value.defaultEngine)?.label;
+  const targets = [
+    { id: "harness", label: t("Основной чат") },
+    { id: "page-builder", label: t("HTML-агент") },
+  ] as const;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      current.setData(await api<Engines>(path, { method: "PUT", body: value }));
+      setDraft(null);
+      onSaved(t("Настройки движков сохранены."));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("Не удалось сохранить"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card testId="llm-engines">
+      <h3 className="text-sm font-medium">{t("Движки агентов Megabrain")}</h3>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {t("Выбор действует со следующего запроса. Модели агентов сохраняются.")}
+      </p>
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <label className="grid gap-1.5 text-xs">{t("По умолчанию")}
+          <Choice<Engine> value={value.defaultEngine} options={[...engineOptions]} disabled={!edit || busy} testId="engine-default"
+            className="w-full justify-between" onChange={(defaultEngine) => setDraft({ ...value, defaultEngine })} />
+        </label>
+        {targets.map(({ id, label }) => (
+          <label key={id} className="grid gap-1.5 text-xs">{label}
+            <Choice<Engine | "inherit">
+              value={value.overrides[id] ?? "inherit"}
+              options={[{ value: "inherit", label: t("Как у всех ({engine})", { engine: inherited ?? "" }) }, ...engineOptions]}
+              disabled={!edit || busy}
+              testId={`engine-${id}`}
+              className="w-full justify-between"
+              onChange={(engine) => {
+                const overrides = { ...value.overrides };
+                if (engine === "inherit") delete overrides[id];
+                else overrides[id] = engine;
+                setDraft({ ...value, overrides });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      {error ? <p role="alert" className="mt-2 text-sm text-destructive">{error}</p> : null}
+      {edit && draft ? (
+        <div className="mt-4 flex gap-2">
+          <Button disabled={busy} onClick={() => void save()} data-testid="engine-save">{t("Сохранить")}</Button>
+          <Button disabled={busy} variant="outline" onClick={() => { setDraft(null); setError(null); }}>{t("Отмена")}</Button>
+        </div>
       ) : null}
     </Card>
   );

@@ -923,5 +923,56 @@ describe('agent-builder: конструктор агентов', () => {
         ]);
       }
     });
+
+    it('docx-editor: каталог конструктора помечает все 4 client-facing инструмента locked, а их присутствие в черновике не вызывает «Стало опаснее»', async () => {
+      const cat = await api('get', '/builder/catalog', author);
+      expect(cat.status).toBe(200);
+      const regGroup = cat.body.groups.find(
+        (g: { ref: string }) => g.ref === 'registry',
+      );
+      for (const key of [
+        'registry:page.create@1',
+        'registry:doc.create@1',
+        'registry:doc.read@1',
+        'registry:doc.edit@1',
+      ]) {
+        expect(
+          regGroup.tools.find((x: { key: string }) => x.key === key),
+        ).toMatchObject({
+          key,
+          riskClass: 'read',
+          locked: true,
+          autoAttach: 'client-facing',
+          managedByPlatform: true,
+        });
+      }
+
+      // Adding doc.*@1 / page.create@1 to a custom agent draft does NOT raise risk or require review.
+      const { id } = await draftWith();
+      await publish(id, author).expect(200);
+      await api('post', `/${id}/draft`, author).expect(200);
+      await save(id, author, (d) => ({
+        ...d,
+        spec: {
+          ...d.spec,
+          tools: [
+            ...((d.spec.tools as object[]) ?? []),
+            { ref: 'registry:page.create@1' },
+            { ref: 'registry:doc.create@1' },
+            { ref: 'registry:doc.read@1' },
+            { ref: 'registry:doc.edit@1' },
+          ],
+        },
+      }));
+
+      const diff = await api('get', `/${id}/draft/diff`, author);
+      expect(diff.status).toBe(200);
+      expect(diff.body.raisesRisk).toBe(false);
+      expect(diff.body.risks).toEqual([]);
+
+      const pub = await publish(id, author, 'добавлены платформенные doc.*');
+      expect(pub.status).toBe(200);
+      expect(pub.body).toMatchObject({ state: 'published', version: 2 });
+    });
   });
 });

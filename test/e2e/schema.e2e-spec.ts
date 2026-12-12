@@ -92,24 +92,30 @@ describe('схема и сиды', () => {
     expect(ops).toEqual([{ email: process.env.CORTEX_OPERATOR_EMAIL }]);
   });
 
-  it('generic-page-agent: 8 платформенных инструментов в builtin_tool и триггер agent_system_no_delete', async () => {
-    const rows: {
-      name: string;
-      version: number;
-      queue: string;
-      riskClass: string;
-      systemOnly: boolean;
-      autoAttach: string;
-      managedByPlatform: boolean;
-      inputSchema: unknown;
-      outputSchema: unknown;
-    }[] = await ds.query(
-      `SELECT name, version, queue, "riskClass", "systemOnly", "autoAttach", "managedByPlatform", "inputSchema", "outputSchema"
-         FROM "builtin_tool"
-        WHERE "managedByPlatform" = true
-        ORDER BY name ASC`,
-    );
-    expect(rows).toHaveLength(8);
+  it('generic-page-agent & docx-editor: 11 платформенных инструментов в builtin_tool (8 page.* + 3 doc.*), обратимость StructuredDocxTools и триггер agent_system_no_delete', async () => {
+    const queryPlatformTools = () =>
+      ds.query<
+        {
+          name: string;
+          version: number;
+          queue: string;
+          riskClass: string;
+          systemOnly: boolean;
+          autoAttach: string;
+          managedByPlatform: boolean;
+          inputSchema: unknown;
+          outputSchema: unknown;
+          release: string;
+        }[]
+      >(
+        `SELECT name, version, queue, "riskClass", "systemOnly", "autoAttach", "managedByPlatform", "inputSchema", "outputSchema", release
+           FROM "builtin_tool"
+          WHERE "managedByPlatform" = true
+          ORDER BY name ASC`,
+      );
+
+    const rows = await queryPlatformTools();
+    expect(rows).toHaveLength(11);
     const create = rows.find((r) => r.name === 'page.create');
     expect(create).toMatchObject({
       version: 1,
@@ -122,7 +128,29 @@ describe('схема и сиды', () => {
     expect(create?.inputSchema).toBeTruthy();
     expect(create?.outputSchema).toBeTruthy();
 
-    const sysTools = rows.filter((r) => r.name !== 'page.create');
+    const docTools = rows.filter((r) => r.name.startsWith('doc.'));
+    expect(docTools.map((t) => t.name)).toEqual([
+      'doc.create',
+      'doc.edit',
+      'doc.read',
+    ]);
+    for (const dt of docTools) {
+      expect(dt).toMatchObject({
+        version: 1,
+        queue: 'docs',
+        riskClass: 'read',
+        systemOnly: false,
+        autoAttach: 'client-facing',
+        managedByPlatform: true,
+        release: 'platform:docx-editor@1',
+      });
+      expect(dt.inputSchema).toBeTruthy();
+      expect(dt.outputSchema).toBeTruthy();
+    }
+
+    const sysTools = rows.filter(
+      (r) => r.name.startsWith('page.') && r.name !== 'page.create',
+    );
     expect(sysTools).toHaveLength(7);
     expect(sysTools.every((t) => t.systemOnly && t.riskClass === 'read')).toBe(
       true,
@@ -141,6 +169,20 @@ describe('схема и сиды', () => {
       'page.write_files',
     ]);
     expect(sysTools.find((t) => t.name === 'page.review')?.queue).toBe('llm');
+
+    // Revert StructuredDocxTools migration: deletes strictly the 3 doc.*@1 rows, keeping all 8 page.*@1 rows intact.
+    await ds.undoLastMigration();
+    const afterRevert = await queryPlatformTools();
+    expect(afterRevert).toHaveLength(8);
+    expect(afterRevert.every((r) => r.name.startsWith('page.'))).toBe(true);
+
+    // Re-running migrations idempotently restores all 11 platform tools.
+    await ds.runMigrations();
+    const afterRerun = await queryPlatformTools();
+    expect(afterRerun).toHaveLength(11);
+    expect(
+      afterRerun.filter((r) => r.name.startsWith('doc.')).map((r) => r.name),
+    ).toEqual(['doc.create', 'doc.edit', 'doc.read']);
 
     // Ensure a system agent row exists (after migration revert+run above, before seeds) so FOR EACH ROW trigger fires.
     await ds.query(

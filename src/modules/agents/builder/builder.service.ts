@@ -33,6 +33,7 @@ import {
   ConnectionTool,
 } from '@modules/connections/connection.entity';
 import { ToolsService } from '@modules/tools/tools.service';
+import { PLATFORM_CLIENT_FACING_TOOL_KEY_SET } from '@modules/tools/platform-tools';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { RoleEntity } from '@modules/role/entities/role.entity';
 import { User } from '@usersModule/entities/user.entity';
@@ -51,10 +52,7 @@ import {
   assertNotReservedAgentId,
 } from '../platform/guards';
 import { loadPageBuilderBundle } from '../platform/page-builder/manifest';
-import {
-  PAGE_BUILDER_AGENT_ID,
-  PAGE_CREATE_TOOL_KEY,
-} from '@megabrain/contracts/cortex';
+import { PAGE_BUILDER_AGENT_ID } from '@megabrain/contracts/cortex';
 import {
   agentBlobRefs,
   BLOB_STORE,
@@ -503,8 +501,7 @@ export class BuilderService {
       .filter((t) => !t.systemOnly)
       .map((t) => {
         const key = `${t.name}@${t.version}`;
-        const locked =
-          t.autoAttach === 'client-facing' || key === PAGE_CREATE_TOOL_KEY;
+        const locked = t.autoAttach === 'client-facing';
         return {
           key: `registry:${key}`,
           name: t.name,
@@ -633,6 +630,17 @@ export class BuilderService {
     return rows.map((r) => r.name);
   }
 
+  /** Active `autoAttach = 'client-facing'` keys skipped in `riskDelta`. */
+  private async autoAttachKeys(
+    m: EntityManager = this.ds.manager,
+  ): Promise<ReadonlySet<string>> {
+    const active = await this.tools.listAutoAttach('client-facing', m);
+    return new Set([
+      ...PLATFORM_CLIENT_FACING_TOOL_KEY_SET,
+      ...active.map((t) => t.ref),
+    ]);
+  }
+
   /** Differences between draft and active version: "Became riskier" and both sides in full (console compares fields and texts). */
   async draftDiff(agentId: string) {
     const agent = await this.agentOr404(agentId);
@@ -641,11 +649,13 @@ export class BuilderService {
     const checked = await this.check(agentId, d);
     const next = checked.spec;
     const classOf = await this.classes(next);
+    const lockedTools = await this.autoAttachKeys();
     const risks = next
       ? riskDelta(
           cur ? { spec: cur.spec, run: cur.run } : null,
           { spec: next, run: d.meta.run },
           classOf,
+          lockedTools,
         )
       : [];
     return {
@@ -686,6 +696,7 @@ export class BuilderService {
       cur ? { spec: cur.spec, run: cur.run } : null,
       { spec: parsed.spec, run },
       await this.classes(parsed.spec),
+      await this.autoAttachKeys(),
     );
     return {
       baseVersion: cur?.version ?? null,
@@ -774,6 +785,7 @@ export class BuilderService {
         cur ? { spec: cur.spec, run: cur.run } : null,
         { spec, run: d.meta.run },
         await this.classes(spec, m),
+        await this.autoAttachKeys(m),
       );
       const authors = new Set([d.updatedBy, d.submittedBy].filter(Boolean));
       const reviewer = d.state === 'review' && !authors.has(me) ? me : null;

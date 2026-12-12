@@ -4,6 +4,12 @@ import {
   PAGE_SYSTEM_TOOL_KEYS,
   type CapabilityTokenClaims,
 } from '@megabrain/contracts/cortex';
+import {
+  DOC_CREATE_TOOL_KEY,
+  DOC_EDIT_TOOL_KEY,
+  DOC_READ_TOOL_KEY,
+  PLATFORM_DOC_TOOL_KEYS,
+} from '@modules/tools/platform-tools';
 import { Agent, AgentVersion } from '@modules/agents/agent.entity';
 import { SpaceAgent } from '@modules/spaces/entities/space-agent.entity';
 import { SpaceConnection } from '@modules/spaces/entities/space-connection.entity';
@@ -37,16 +43,49 @@ describe('RunsService.compute (личная и Space авторизация)', (
     limits: { maxSteps: 20, maxTokens: 10000, timeout: '5m' },
   };
 
+  const defaultAutoAttach = [
+    {
+      ref: DOC_CREATE_TOOL_KEY,
+      riskClass: 'read' as const,
+      queue: 'docs' as const,
+      managedByPlatform: true,
+    },
+    {
+      ref: DOC_EDIT_TOOL_KEY,
+      riskClass: 'read' as const,
+      queue: 'docs' as const,
+      managedByPlatform: true,
+    },
+    {
+      ref: DOC_READ_TOOL_KEY,
+      riskClass: 'read' as const,
+      queue: 'docs' as const,
+      managedByPlatform: true,
+    },
+    {
+      ref: PAGE_CREATE_TOOL_KEY,
+      riskClass: 'read' as const,
+      queue: 'system' as const,
+      managedByPlatform: true,
+    },
+  ];
+
   function makeService(
     spaceConns: { connectionId: string; allowedTools: string[] | null }[],
+    opts?: {
+      spec?: Record<string, unknown>;
+      deniedTools?: string[];
+      autoAttach?: typeof defaultAutoAttach;
+    },
   ) {
+    const activeSpec = opts?.spec ?? sampleSpec;
     const m: any = {
       query: () => Promise.resolve([]),
       getRepository: (entity: unknown) => {
         if (entity === AgentVersion) {
           return {
             findOneBy: () =>
-              Promise.resolve({ spec: JSON.stringify(sampleSpec) }),
+              Promise.resolve({ spec: JSON.stringify(activeSpec) }),
           };
         }
         if (entity === TenantPolicy) {
@@ -54,7 +93,7 @@ describe('RunsService.compute (личная и Space авторизация)', (
             findOneBy: () =>
               Promise.resolve({
                 id: 1,
-                deniedTools: [],
+                deniedTools: opts?.deniedTools ?? [],
                 maxSteps: null,
                 maxTokens: null,
                 maxRunSeconds: null,
@@ -74,6 +113,8 @@ describe('RunsService.compute (личная и Space авторизация)', (
       permissionsOfUser: () => Promise.resolve(['*']),
     };
     const tools: any = {
+      listAutoAttach: () =>
+        Promise.resolve(opts?.autoAttach ?? defaultAutoAttach),
       availableWithQueueTo: (_granted: string[], refs: string[]) => {
         const all = [
           {
@@ -325,10 +366,17 @@ describe('RunsService.compute (личная и Space авторизация)', (
       expect(isValidDataSourcePath('docs/bad\x00.csv')).toBe(false);
     });
 
-    it('isForbiddenPageBuilderTool блокирует page.create@1, space.*, fs.*, device, mcp:* и web.fetch*', () => {
+    it('isForbiddenPageBuilderTool блокирует page.create@1, doc.*/docs, space.*, fs.*, device, mcp:* и web.fetch*', () => {
       expect(isForbiddenPageBuilderTool(PAGE_CREATE_TOOL_KEY, 'system')).toBe(
         true,
       );
+      expect(isForbiddenPageBuilderTool(DOC_CREATE_TOOL_KEY, 'docs')).toBe(
+        true,
+      );
+      expect(isForbiddenPageBuilderTool(DOC_READ_TOOL_KEY, 'docs')).toBe(true);
+      expect(isForbiddenPageBuilderTool(DOC_EDIT_TOOL_KEY, 'docs')).toBe(true);
+      expect(isForbiddenPageBuilderTool('doc.parse@2', 'docs')).toBe(true);
+      expect(isForbiddenPageBuilderTool('custom.docx@1', 'docs')).toBe(true);
       expect(isForbiddenPageBuilderTool('space.read@1', 'space')).toBe(true);
       expect(isForbiddenPageBuilderTool('space.save_artifact@1', 'space')).toBe(
         true,
@@ -343,7 +391,7 @@ describe('RunsService.compute (личная и Space авторизация)', (
       expect(isForbiddenPageBuilderTool('page.review@1', 'llm')).toBe(false);
     });
 
-    it('compute автоподключает page.create@1 и can_run_agents=[page-builder] для clientFacing=true при активном page-builder', async () => {
+    it('compute автоподключает page.create@1 и doc.*@1 для clientFacing=true; при остановке page-builder снимает только page.create@1, сохраняя doc.*@1', async () => {
       const { svc, m } = makeService([]);
       const granted = await svc.compute(m, {
         userId: 1,
@@ -352,14 +400,16 @@ describe('RunsService.compute (личная и Space авторизация)', (
         clientFacing: true,
         pageBuilderActive: true,
       });
-      expect(granted.tools).toContainEqual({
-        key: PAGE_CREATE_TOOL_KEY,
-        approval: 'never',
-        risk: 'read',
-      });
+      for (const key of [PAGE_CREATE_TOOL_KEY, ...PLATFORM_DOC_TOOL_KEYS]) {
+        expect(granted.tools).toContainEqual({
+          key,
+          approval: 'never',
+          risk: 'read',
+        });
+      }
       expect(granted.canRunAgents).toEqual([PAGE_BUILDER_AGENT_ID]);
 
-      // Headless / watch (clientFacing=false) does NOT receive page.create@1.
+      // Headless / watch (clientFacing=false) does NOT receive page.create@1 or doc.*@1.
       const headless = await svc.compute(m, {
         userId: 1,
         agentId: 'agent-1',
@@ -367,12 +417,12 @@ describe('RunsService.compute (личная и Space авторизация)', (
         clientFacing: false,
         pageBuilderActive: true,
       });
-      expect(headless.tools.some((t) => t.key === PAGE_CREATE_TOOL_KEY)).toBe(
-        false,
-      );
+      for (const key of [PAGE_CREATE_TOOL_KEY, ...PLATFORM_DOC_TOOL_KEYS]) {
+        expect(headless.tools.some((t) => t.key === key)).toBe(false);
+      }
       expect(headless.canRunAgents).toBeUndefined();
 
-      // Stopped page-builder removes page.create@1 and can_run_agents.
+      // Stopped page-builder removes page.create@1 and can_run_agents, while doc.*@1 remain active.
       const stopped = await svc.compute(m, {
         userId: 1,
         agentId: 'agent-1',
@@ -384,6 +434,69 @@ describe('RunsService.compute (личная и Space авторизация)', (
         false,
       );
       expect(stopped.canRunAgents).toBeUndefined();
+      for (const key of PLATFORM_DOC_TOOL_KEYS) {
+        expect(stopped.tools).toContainEqual({
+          key,
+          approval: 'never',
+          risk: 'read',
+        });
+      }
+    });
+
+    it('compute учитывает deniedTools политики и исключает дубликаты при явном упоминании doc.*@1 в спеке', async () => {
+      const specWithDoc = {
+        ...sampleSpec,
+        tools: [
+          ...sampleSpec.tools,
+          { ref: `registry:${DOC_CREATE_TOOL_KEY}` },
+          { ref: `registry:${DOC_EDIT_TOOL_KEY}` },
+        ],
+      };
+      const { svc, m } = makeService([], {
+        spec: specWithDoc,
+        deniedTools: [DOC_EDIT_TOOL_KEY],
+      });
+
+      const granted = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: true,
+        pageBuilderActive: false,
+      });
+      // doc.create@1 appears exactly once despite being listed in spec.tools.
+      expect(
+        granted.tools.filter((t) => t.key === DOC_CREATE_TOOL_KEY),
+      ).toEqual([
+        { key: DOC_CREATE_TOOL_KEY, approval: 'never', risk: 'read' },
+      ]);
+      expect(granted.tools).toContainEqual({
+        key: DOC_READ_TOOL_KEY,
+        approval: 'never',
+        risk: 'read',
+      });
+      // Denied doc.edit@1 is excluded from tools and reported in dropped (was in spec).
+      expect(granted.tools.some((t) => t.key === DOC_EDIT_TOOL_KEY)).toBe(
+        false,
+      );
+      expect(granted.dropped).toEqual([DOC_EDIT_TOOL_KEY]);
+      expect(granted.canRunAgents).toBeUndefined();
+
+      // On headless run, spec-referenced autoAttach tools are dropped and not granted.
+      const headless = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: false,
+        pageBuilderActive: true,
+      });
+      expect(headless.tools.some((t) => t.key === DOC_CREATE_TOOL_KEY)).toBe(
+        false,
+      );
+      expect(headless.dropped).toEqual([
+        DOC_CREATE_TOOL_KEY,
+        DOC_EDIT_TOOL_KEY,
+      ]);
     });
 
     it('полный цикл authorize / renew / upgrade для клиентских запусков и делегированного page-builder (в т.ч. в Space и при остановке)', async () => {
@@ -433,13 +546,16 @@ describe('RunsService.compute (личная и Space авторизация)', (
           })),
           // Even if a corrupted spec contained forbidden tools, defense-in-depth MUST strip them:
           { ref: 'registry:page.create@1' },
+          { ref: 'registry:doc.create@1' },
+          { ref: 'registry:doc.read@1' },
+          { ref: 'registry:doc.edit@1' },
           { ref: 'registry:space.save_artifact@1' },
           { ref: 'registry:fs.read@1' },
           { ref: 'registry:web.fetch@1' },
           { ref: 'mcp:erp', allow: ['stock.get'] },
         ],
         capabilities: { canCreateWatch: false, canRunAgents: [] },
-        limits: { maxSteps: 80, maxTokens: 4_000_000, timeout: '15m' },
+        limits: { maxSteps: 80, maxTokens: 8_000_000, timeout: '15m' },
       };
       const parentSpec = {
         id: 'sales-report',
@@ -463,8 +579,33 @@ describe('RunsService.compute (личная и Space авторизация)', (
       let permSeq = 1;
       const issuedTokens = new Map<string, CapabilityTokenClaims>();
 
+      const tenantPolicyRow: {
+        id: number;
+        deniedTools: string[];
+        maxSteps: number | null;
+        maxTokens: number | null;
+        maxRunSeconds: number | null;
+      } = {
+        id: 1,
+        deniedTools: [],
+        maxSteps: null,
+        maxTokens: null,
+        maxRunSeconds: null,
+      };
       const m: any = {
-        query: () => Promise.resolve([]),
+        query: (sql?: string) =>
+          Promise.resolve(
+            typeof sql === 'string' && sql.includes('FROM role')
+              ? [
+                  {
+                    maxSteps: 200,
+                    maxTokens: 5_000_000,
+                    maxRunSeconds: 14_400,
+                    spaceQuotaBytes: 5_368_709_120,
+                  },
+                ]
+              : [],
+          ),
         createQueryBuilder: () => ({
           insert: () => ({
             into: () => ({
@@ -531,14 +672,7 @@ describe('RunsService.compute (личная и Space авторизация)', (
           }
           if (entity === TenantPolicy) {
             return {
-              findOneBy: () =>
-                Promise.resolve({
-                  id: 1,
-                  deniedTools: [],
-                  maxSteps: null,
-                  maxTokens: null,
-                  maxRunSeconds: null,
-                }),
+              findOneBy: () => Promise.resolve({ ...tenantPolicyRow }),
             };
           }
           if (entity === Space) {
@@ -591,6 +725,7 @@ describe('RunsService.compute (личная и Space авторизация)', (
           ]),
       };
       const tools: any = {
+        listAutoAttach: () => Promise.resolve(defaultAutoAttach),
         check: (refs: string[]) =>
           Promise.resolve(
             refs.map((ref) => {
@@ -614,6 +749,17 @@ describe('RunsService.compute (личная и Space авторизация)', (
                   status: 'ok' as const,
                   riskClass: 'read' as const,
                   queue: 'system' as const,
+                  systemOnly: false,
+                  autoAttach: 'client-facing' as const,
+                  managedByPlatform: true,
+                };
+              }
+              if ((PLATFORM_DOC_TOOL_KEYS as readonly string[]).includes(ref)) {
+                return {
+                  ref,
+                  status: 'ok' as const,
+                  riskClass: 'read' as const,
+                  queue: 'docs' as const,
                   systemOnly: false,
                   autoAttach: 'client-facing' as const,
                   managedByPlatform: true,
@@ -707,9 +853,9 @@ describe('RunsService.compute (личная и Space авторизация)', (
         clientFacing: true,
       });
       const parentClaims = issuedTokens.get(parentRes.token)!;
-      expect(parentClaims.tools?.map((t) => t.key)).toContain(
-        PAGE_CREATE_TOOL_KEY,
-      );
+      for (const key of [PAGE_CREATE_TOOL_KEY, ...PLATFORM_DOC_TOOL_KEYS]) {
+        expect(parentClaims.tools?.map((t) => t.key)).toContain(key);
+      }
       expect(parentClaims.can_run_agents).toEqual([PAGE_BUILDER_AGENT_ID]);
 
       // 2. Delegated page-builder child run bypasses narrowToParent and gets EXACTLY 7 page.*@1 tools.
@@ -730,10 +876,31 @@ describe('RunsService.compute (личная и Space авторизация)', (
         })),
       );
       expect(childClaims.can_run_agents).toBeUndefined();
+      expect(childClaims.limits).toEqual({
+        maxSteps: 80,
+        maxTokens: 8_000_000,
+        timeout: '15m',
+      });
       expect(childClaims.space_access).toEqual({
         read: ['docs/sales.csv'],
         writePrefix: 'artifacts/page-builder/run-pb-1/',
       });
+
+      // 2b. Tenant policy still caps page-builder maxTokens when explicitly set lower.
+      tenantPolicyRow.maxTokens = 3_000_000;
+      const cappedChildRes = await svc.authorize({
+        runId: 'run-pb-capped',
+        userId: 'user:1',
+        agentId: PAGE_BUILDER_AGENT_ID,
+        version: 1,
+        parentRunId: 'run-parent',
+      });
+      expect(issuedTokens.get(cappedChildRes.token)!.limits).toEqual({
+        maxSteps: 80,
+        maxTokens: 3_000_000,
+        timeout: '15m',
+      });
+      tenantPolicyRow.maxTokens = null;
 
       // 3. Anti-recursion: page-builder cannot delegate to page-builder.
       await expect(
@@ -854,6 +1021,13 @@ describe('RunsService.compute (личная и Space авторизация)', (
           .get(parentAfterStop.token)!
           .tools?.some((t) => t.key === PAGE_CREATE_TOOL_KEY),
       ).toBe(false);
+      for (const key of PLATFORM_DOC_TOOL_KEYS) {
+        expect(
+          issuedTokens
+            .get(parentAfterStop.token)!
+            .tools?.some((t) => t.key === key),
+        ).toBe(true);
+      }
       expect(
         issuedTokens.get(parentAfterStop.token)!.can_run_agents,
       ).toBeUndefined();

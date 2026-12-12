@@ -69,8 +69,9 @@ export function isValidDataSourcePath(path: string): boolean {
 }
 
 /**
- * Resolves whether a run is client-facing for `page.create@1` auto-attach:
- * - System agents (`page-builder`) NEVER auto-attach `page.create@1`.
+ * Resolves whether a run is client-facing for `autoAttach = 'client-facing'` platform tools
+ * (`page.create@1`, `doc.create@1`, `doc.read@1`, `doc.edit@1`):
+ * - System agents (`page-builder`) NEVER auto-attach client-facing platform tools.
  * - Explicit `clientFacing` flag wins when provided.
  * - Backward-compatible fallback: `harness` or any Space run is client-facing; other runs fail closed (`false`).
  */
@@ -89,6 +90,7 @@ export function isForbiddenPageBuilderTool(
   queue?: string,
 ): boolean {
   if (key === PAGE_CREATE_TOOL_KEY) return true;
+  if (key.startsWith('doc.') || queue === 'docs') return true;
   if (key.startsWith('space.')) return true;
   if (key.startsWith('fs.')) return true;
   if (queue === 'device') return true;
@@ -139,7 +141,9 @@ export class RunsService {
   /**
    * Permission resolution (task 7.1): intersection of user permissions, agent ceiling (version spec), and
    * tenant policy; for a child run, also intersected with the initiator run's permissions. Limits take the minimum.
-   * For eligible client-facing runs while `page-builder` is active, auto-attaches `page.create@1` and `can_run_agents`.
+   * For eligible client-facing runs of non-system agents, auto-attaches active `autoAttach = 'client-facing'`
+   * platform tools (`doc.create@1`, `doc.read@1`, `doc.edit@1`, and `page.create@1` + `can_run_agents` while
+   * `page-builder` is active).
    */
   async compute(
     m: EntityManager,
@@ -215,17 +219,31 @@ export class RunsService {
       ? new Map(input.parentTools.map((t) => [t.key, t]))
       : null;
 
-    const autoAttachPageCreate =
+    const clientFacingTools = this.tools.listAutoAttach
+      ? await this.tools.listAutoAttach('client-facing', m)
+      : [];
+    const autoAttachKeys = new Set<string>(clientFacingTools.map((t) => t.ref));
+    autoAttachKeys.add(PAGE_CREATE_TOOL_KEY);
+
+    const eligibleAutoAttach = new Map<string, GrantedTool['risk']>();
+    if (
       Boolean(input.clientFacing) &&
-      Boolean(input.pageBuilderActive) &&
-      input.agentId !== PAGE_BUILDER_AGENT_ID;
+      input.agentId !== PAGE_BUILDER_AGENT_ID
+    ) {
+      for (const t of clientFacingTools) {
+        if (deniedByPolicy(t.ref, policy.deniedTools)) continue;
+        if (t.ref === PAGE_CREATE_TOOL_KEY && !input.pageBuilderActive)
+          continue;
+        eligibleAutoAttach.set(t.ref, t.riskClass);
+      }
+    }
 
     const tools: GrantedTool[] = [];
     const dropped: string[] = [];
     for (const w of wanted) {
-      if (w.key === PAGE_CREATE_TOOL_KEY) {
-        // `page.create@1` is platform-governed: auto-attached below when eligible, never granted while stopped.
-        if (!autoAttachPageCreate) dropped.push(w.key);
+      if (autoAttachKeys.has(w.key)) {
+        // Platform `autoAttach = 'client-facing'` tools are governed centrally: attached once below when eligible.
+        if (!eligibleAutoAttach.has(w.key)) dropped.push(w.key);
         continue;
       }
       const risk = available.get(w.key);
@@ -245,15 +263,17 @@ export class RunsService {
     }
 
     let canRunAgents: string[] | undefined;
-    if (autoAttachPageCreate) {
+    for (const [key, risk] of eligibleAutoAttach) {
       tools.push({
-        key: PAGE_CREATE_TOOL_KEY,
+        key,
         approval: 'never',
-        risk: 'read',
+        risk,
       });
-      const merged = new Set<string>(spec.capabilities?.canRunAgents ?? []);
-      merged.add(PAGE_BUILDER_AGENT_ID);
-      canRunAgents = [...merged];
+      if (key === PAGE_CREATE_TOOL_KEY) {
+        const merged = new Set<string>(spec.capabilities?.canRunAgents ?? []);
+        merged.add(PAGE_BUILDER_AGENT_ID);
+        canRunAgents = [...merged];
+      }
     }
 
     tools.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -328,11 +348,14 @@ export class RunsService {
     tools.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
     const policy = await this.tenantPolicy(m);
+    // Platform system agents (`page-builder`) use their platform manifest limits
+    // capped by tenant policy, rather than user role authoring defaults (e.g. role.maxTokens = 5M).
     const limits = await this.resolveLimits(
       m,
       input.userId,
       spec.limits,
       policy,
+      { includeRoleLimits: false },
     );
     return {
       tools,
@@ -350,8 +373,10 @@ export class RunsService {
     userId: number,
     specLimits: CapabilityTokenClaims['limits'],
     policy: TenantPolicy,
+    opts?: { readonly includeRoleLimits?: boolean },
   ): Promise<CapabilityTokenClaims['limits']> {
-    const role = await userLimits(m, userId);
+    const role =
+      opts?.includeRoleLimits === false ? null : await userLimits(m, userId);
     const min = (...xs: (number | null | undefined)[]) =>
       Math.min(...xs.filter((x): x is number => typeof x === 'number'));
     const specTimeoutSec = Math.ceil(durationToMs(specLimits.timeout) / 1000);

@@ -4,10 +4,8 @@ import {
   type AgentSpec,
   type ApprovalPolicy,
 } from '@megabrain/contracts';
-import {
-  PAGE_CREATE_TOOL_KEY,
-  type RiskClass,
-} from '@megabrain/contracts/cortex';
+import type { RiskClass } from '@megabrain/contracts/cortex';
+import { PLATFORM_CLIENT_FACING_TOOL_KEY_SET } from '@modules/tools/platform-tools';
 
 /**
  * "Became riskier" (design agent-builder, decision 4): pure function over two specs and run access.
@@ -52,13 +50,19 @@ export function riskDelta(
   prev: Side | null,
   next: Side,
   classOf: (toolKey: string) => RiskClass | null,
+  lockedPlatformTools: ReadonlySet<string> = PLATFORM_CLIENT_FACING_TOOL_KEY_SET,
 ): RiskChange[] {
   const out: RiskChange[] = [];
   const before = new Map(
     (prev ? specTools(prev.spec) : []).map((t) => [t.key, t.approval]),
   );
   for (const t of specTools(next.spec)) {
-    if (t.key === PAGE_CREATE_TOOL_KEY) continue;
+    if (
+      lockedPlatformTools.has(t.key) ||
+      lockedPlatformTools.has(`registry:${t.key}`)
+    ) {
+      continue;
+    }
     const was = before.get(t.key);
     if (was === undefined) {
       const cls = classOf(t.key);

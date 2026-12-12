@@ -214,6 +214,11 @@ describe('generic-page-agent: авторизация клиентских зап
       })),
     );
     expect(childClaims.can_run_agents).toBeUndefined();
+    expect(childClaims.limits).toEqual({
+      maxSteps: 80,
+      maxTokens: 8_000_000,
+      timeout: '15m',
+    });
     expect(childClaims.space_access).toEqual({
       read: ['docs/sales.csv'],
       writePrefix: `artifacts/${PAGE_BUILDER_AGENT_ID}/${childRunId}/`,

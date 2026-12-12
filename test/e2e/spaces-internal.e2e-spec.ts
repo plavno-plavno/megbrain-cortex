@@ -114,7 +114,9 @@ describe('spaces-internal: внутренний API /internal/v1/spaces и /inte
     expect(userSpaces.body.spaces).toEqual([
       {
         id: spaceId,
+        slug: created.body.slug,
         title: 'Internal Space Check',
+        description: '',
         role: 'owner',
         status: 'active',
       },
@@ -124,5 +126,88 @@ describe('spaces-internal: внутренний API /internal/v1/spaces и /inte
       .get('/internal/v1/users/user:99999999/spaces')
       .auth(rtToken, bearer)
       .expect(404);
+  });
+
+  it('workspace-search-metadata: Получение списка Spaces с полями slug и description и сохранение статусов active/archived', async () => {
+    const empRole = await ds()
+      .getRepository(RoleEntity)
+      .findOneByOrFail({ name: 'employee' });
+    const member = await createUser(t, { roles: [empRole] });
+    const other = await createUser(t, { roles: [empRole] });
+    const memberJwt = (await login(t, member.email, member.password)).token;
+    const otherJwt = (await login(t, other.email, other.password)).token;
+
+    const withDesc = await request(t.url)
+      .post('/api/v1/spaces')
+      .auth(memberJwt, bearer)
+      .send({
+        title: 'Quarterly Sales Planning',
+        description: 'Revenue forecasts and Q2 executive decks',
+      })
+      .expect(201);
+
+    const withoutDesc = await request(t.url)
+      .post('/api/v1/spaces')
+      .auth(memberJwt, bearer)
+      .send({ title: 'No Description Space' })
+      .expect(201);
+
+    const archived = await request(t.url)
+      .post('/api/v1/spaces')
+      .auth(memberJwt, bearer)
+      .send({
+        title: 'Old FY25 Space',
+        description: 'Archived planning space',
+      })
+      .expect(201);
+    await request(t.url)
+      .post(`/api/v1/spaces/${archived.body.id}/archive`)
+      .auth(memberJwt, bearer)
+      .expect(200);
+
+    // Foreign space owned by another user must never leak into member's list.
+    const foreign = await request(t.url)
+      .post('/api/v1/spaces')
+      .auth(otherJwt, bearer)
+      .send({ title: 'Secret Foreign Space', description: 'Top secret' })
+      .expect(201);
+
+    const res = await request(t.url)
+      .get(`/internal/v1/users/user:${member.user.id}/spaces`)
+      .auth(rtToken, bearer)
+      .expect(200);
+
+    const byId = new Map<string, Record<string, unknown>>(
+      (res.body.spaces as Record<string, unknown>[]).map((s) => [
+        String(s.id),
+        s,
+      ]),
+    );
+    expect(byId.size).toBe(3);
+    expect(byId.has(foreign.body.id)).toBe(false);
+    expect(byId.get(withDesc.body.id)).toEqual({
+      id: withDesc.body.id,
+      slug: withDesc.body.slug,
+      title: 'Quarterly Sales Planning',
+      description: 'Revenue forecasts and Q2 executive decks',
+      role: 'owner',
+      status: 'active',
+    });
+    expect(byId.get(withoutDesc.body.id)).toEqual({
+      id: withoutDesc.body.id,
+      slug: withoutDesc.body.slug,
+      title: 'No Description Space',
+      description: '',
+      role: 'owner',
+      status: 'active',
+    });
+    expect(byId.get(archived.body.id)).toEqual({
+      id: archived.body.id,
+      slug: archived.body.slug,
+      title: 'Old FY25 Space',
+      description: 'Archived planning space',
+      role: 'owner',
+      status: 'archived',
+    });
   });
 });

@@ -40,7 +40,32 @@ export interface PlatformBootstrapResult {
   blobsWritten: boolean;
 }
 
-const FALLBACK_MODEL = { provider: 'deepseek', id: 'deepseek-chat' } as const;
+const FALLBACK_MODEL = { provider: 'deepseek', id: 'deepseek-flash' } as const;
+
+interface AvailableModel {
+  provider: string;
+  id: string;
+  label?: string;
+  isDefault: boolean;
+}
+
+/** Keep the connection's actual routing key, including when Flash is served by a gateway. */
+function pageBuilderModel(models: AvailableModel[]) {
+  const selected =
+    models.find(
+      (m) => m.provider === 'deepseek' && m.id === 'deepseek-flash',
+    ) ??
+    models.find((m) => m.id === 'deepseek-flash') ??
+    models.find((m) =>
+      [m.id, m.label].some((name) =>
+        /(?:^|[/:])deepseek[- ]v?4[.]1[- ]flash(?:-1017)?$/i.test(name ?? ''),
+      ),
+    ) ??
+    models.find((m) => m.isDefault) ??
+    models[0] ??
+    FALLBACK_MODEL;
+  return { provider: selected.provider, id: selected.id };
+}
 
 /**
  * Idempotent bootstrap of platform-supplied system agents (`page-builder`).
@@ -64,7 +89,7 @@ export class PlatformAgentsBootstrapService implements OnApplicationBootstrap {
   }
 
   /**
-   * Idempotently creates v1 or releases v(N+1) of `page-builder` when the canonical bundle hash changes.
+   * Idempotently creates v1 or releases v(N+1) of `page-builder` when the bundle or the selected model changes.
    * Preserves existing `status` (including `stopped` from emergency shutdown) across platform releases.
    */
   async bootstrap(
@@ -87,20 +112,31 @@ export class PlatformAgentsBootstrapService implements OnApplicationBootstrap {
 
       const agents = m.getRepository(Agent);
       const existing = await agents.findOneBy({ id: bundle.id });
+      const model = await this.resolveModel(m);
 
       if (
         existing &&
         existing.platformSpecSha256 === sha256 &&
         existing.currentVersion !== null
       ) {
-        return {
-          action: 'unchanged' as const,
-          agentId: bundle.id,
+        const published = await m.getRepository(AgentVersion).findOneBy({
+          agent: { id: bundle.id },
           version: existing.currentVersion,
-          sha256,
-          status: existing.status,
-          blobsWritten: false,
-        };
+        });
+        const previous = published && JSON.parse(published.spec).model;
+        if (
+          previous?.provider === model.provider &&
+          previous?.id === model.id
+        ) {
+          return {
+            action: 'unchanged' as const,
+            agentId: bundle.id,
+            version: existing.currentVersion,
+            sha256,
+            status: existing.status,
+            blobsWritten: false,
+          };
+        }
       }
 
       const requiredRefs = bundle.tools.map((t) =>
@@ -108,7 +144,6 @@ export class PlatformAgentsBootstrapService implements OnApplicationBootstrap {
       );
       await this.assertToolsReady(m, requiredRefs);
 
-      const model = await this.resolveModel(m);
       const [{ max }] = (await m.query(
         `SELECT COALESCE(MAX(v.version), 0) AS max FROM agent_version v WHERE v."agentId" = $1`,
         [bundle.id],
@@ -274,22 +309,21 @@ export class PlatformAgentsBootstrapService implements OnApplicationBootstrap {
   ): Promise<{ provider: string; id: string }> {
     try {
       if (this.llm) {
-        const models = await this.llm.models();
-        const picked = models.find((x) => x.isDefault) ?? models[0];
-        if (picked) return { provider: picked.provider, id: picked.id };
-        return { ...FALLBACK_MODEL };
+        return pageBuilderModel(await this.llm.models());
       }
       const open = await m.getRepository(LlmConnection).find({
         where: { status: 'open' },
         order: { isDefault: 'DESC', title: 'ASC' },
       });
-      for (const c of open) {
-        if (c.isDefault && c.defaultModel) {
-          return { provider: c.id, id: c.defaultModel };
-        }
-      }
-      const first = open.find((c) => c.models.length > 0);
-      if (first) return { provider: first.id, id: first.models[0].id };
+      return pageBuilderModel(
+        open.flatMap((c) =>
+          c.models.map((item) => ({
+            ...item,
+            provider: c.id,
+            isDefault: c.isDefault && c.defaultModel === item.id,
+          })),
+        ),
+      );
     } catch (e) {
       this.logger.warn(
         `Failed to resolve default LLM model during bootstrap, falling back to ${FALLBACK_MODEL.provider}/${FALLBACK_MODEL.id}: ${e instanceof Error ? e.message : String(e)}`,

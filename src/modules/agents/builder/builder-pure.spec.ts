@@ -169,6 +169,39 @@ describe('«Стало опаснее» (riskDelta)', () => {
       riskDelta(null, side(next, ['employee']), classOf).map((x) => x.code),
     ).toEqual(['tool_added']);
   });
+
+  it('автоподключаемые платформенные инструменты (page.create@1, doc.create@1, doc.read@1, doc.edit@1 и переданные динамически) не попадают в «Стало опаснее»', () => {
+    const withPlatformTools = spec({
+      tools: [
+        { ref: 'mcp:invoices', allow: ['invoices.search'] },
+        { ref: 'registry:page.create@1' },
+        { ref: 'registry:doc.create@1' },
+        { ref: 'registry:doc.read@1' },
+        { ref: 'registry:doc.edit@1' },
+      ],
+    });
+    // Even if classOf returns null (unknown) for platform keys, riskDelta skips them.
+    expect(riskDelta(side(spec()), side(withPlatformTools), classOf)).toEqual(
+      [],
+    );
+    expect(riskDelta(null, side(withPlatformTools), classOf)).toEqual([]);
+
+    // Dynamic lockedPlatformTools set passed from ToolsService.listAutoAttach is also honored.
+    const withFuturePlatform = spec({
+      tools: [
+        { ref: 'mcp:invoices', allow: ['invoices.search'] },
+        { ref: 'registry:slides.create@1' },
+      ],
+    });
+    expect(
+      riskDelta(
+        side(spec()),
+        side(withFuturePlatform),
+        classOf,
+        new Set(['slides.create@1']),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('разделы, упоминания, идентификатор', () => {

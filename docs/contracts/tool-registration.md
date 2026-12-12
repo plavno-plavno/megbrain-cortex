@@ -35,7 +35,8 @@
 - Неверное тело — `400 {"code": "invalid_request"}`; нет учётки или права — `401`/`403`.
 - Только что зарегистрированный обычный инструмент **не допущен**: у него нет класса риска. Спека агента со ссылкой на него не проходит валидацию, а в права запуска он не попадает, пока администратор клиента не назначит класс (`PUT /api/v1/tools/{name}/{version}/risk-class`, `{"riskClass": "read|write|external|irreversible"}`, право `admin:tools:risk`). Смена класса поднимает версию политики.
 - **Платформенные инструменты (`managedByPlatform = true`):** мигрируются и сидируются платформой с фиксированным `riskClass = "read"`:
-  - `page.create@1` (`queue = system`, `autoAttach = client-facing`, `systemOnly = false`) с JSON-схемами входа и выхода — автоматически подключается клиентским запускам;
+  - `page.create@1` (`queue = system`, `autoAttach = client-facing`, `systemOnly = false`) с JSON-схемами входа и выхода — автоматически подключается клиентским запускам при активном `page-builder`;
+  - `doc.create@1`, `doc.read@1`, `doc.edit@1` (`queue = docs`, `autoAttach = client-facing`, `systemOnly = false`, `riskClass = read`, `managedByPlatform = true`) с JSON-схемами входа и выхода (`DocBlueprint` v1 и `applyDocPatch`) — автоматически подключаются всем клиентским запускам независимо от статуса `page-builder`;
   - 6 инструментов `page.write_files@1`, `page.load_data@1`, `page.build@1`, `page.behave@1`, `page.check@1`, `page.snapshot@1` (`queue = sandbox`, `systemOnly = true`) и `page.review@1` (`queue = llm`, `systemOnly = true`) — назначаются исключительно системному агенту `page-builder`.
   - Изменение класса риска платформенного инструмента отклоняется с `403 {"code": "platform_tool_immutable"}`.
   - Включение платформенного инструмента в `tenant_policy.deniedTools` (`PUT /api/v1/policy`) отклоняется с `422 {"code": "platform_tool_protected"}`.

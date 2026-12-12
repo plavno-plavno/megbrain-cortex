@@ -1053,5 +1053,11 @@
   "StartTLS для ldap://": "ldap:// کے لیے StartTLS",
   "Streamable HTTP, например https://mcp.example.com/mcp или http://intranet:8080/mcp.": "Streamable HTTP، مثلاً https://mcp.example.com/mcp یا http://intranet:8080/mcp۔",
   "vLLM, Ollama, LM Studio, свой шлюз": "vLLM، Ollama، LM Studio، اپنا گیٹ وے",
-  "xlsx/pdf → таблица": "xlsx/pdf ← ٹیبل"
+  "xlsx/pdf → таблица": "xlsx/pdf ← ٹیبل",
+  "Движки агентов Megabrain": "Megabrain ایجنٹوں کے انجن",
+  "Выбор действует со следующего запроса. Модели агентов сохраняются.": "تبدیلیاں اگلی درخواست سے نافذ ہوں گی۔ ایجنٹوں کے ماڈل وہی رہیں گے۔",
+  "Основной чат": "مرکزی چیٹ",
+  "HTML-агент": "HTML ایجنٹ",
+  "Как у всех ({engine})": "پہلے سے طے شدہ ({engine})",
+  "Настройки движков сохранены.": "انجن کی ترتیبات محفوظ ہو گئیں۔"
 }

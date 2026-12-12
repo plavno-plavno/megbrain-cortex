@@ -1,4 +1,7 @@
-import type { RiskClass } from '@megabrain/contracts/cortex';
+import {
+  PAGE_CREATE_TOOL_KEY,
+  type RiskClass,
+} from '@megabrain/contracts/cortex';
 import type { ToolAutoAttach, ToolQueue } from './builtin-tool.entity';
 
 export interface PlatformToolSeed {
@@ -15,6 +18,20 @@ export interface PlatformToolSeed {
 }
 
 export const PLATFORM_TOOL_RELEASE = 'platform:generic-page-agent@1';
+export const PLATFORM_DOC_RELEASE = 'platform:docx-editor@1';
+
+export const DOC_CREATE_TOOL_KEY = 'doc.create@1';
+export const DOC_READ_TOOL_KEY = 'doc.read@1';
+export const DOC_EDIT_TOOL_KEY = 'doc.edit@1';
+
+export const PLATFORM_DOC_TOOL_KEYS = [
+  DOC_CREATE_TOOL_KEY,
+  DOC_READ_TOOL_KEY,
+  DOC_EDIT_TOOL_KEY,
+] as const;
+
+export const DOCX_MEDIA_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export const PAGE_CREATE_INPUT_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -83,8 +100,9 @@ export const PAGE_CREATE_INPUT_SCHEMA: Record<string, unknown> = {
       type: 'integer',
       minimum: 1,
       maximum: 8,
-      default: 5,
-      description: 'Maximum build-verify-fix iterations (1..8, default 5).',
+      default: 8,
+      description:
+        'Build ceiling (1..8, default 8). Omit unless the user requests a lower limit. Finish on acceptance.',
     },
   },
 };
@@ -182,7 +200,7 @@ export const PLATFORM_PAGE_TOOLS: readonly PlatformToolSeed[] = [
     version: 1,
     queue: 'sandbox',
     description:
-      'Выполняет поведенческие интерактивные сценарии (клики, ввод, переходы, проверки состояния) на собранной странице в песочнице.',
+      'Выполняет поведенческие сценарии (click и hover с position:{x,y} в CSS-пикселях от угла элемента, ввод, переходы, проверки состояния) на собранной странице в песочнице.',
     riskClass: 'read',
     systemOnly: true,
     autoAttach: 'none',
@@ -208,7 +226,7 @@ export const PLATFORM_PAGE_TOOLS: readonly PlatformToolSeed[] = [
     version: 1,
     queue: 'sandbox',
     description:
-      'Публикует проверенный однофайловый HTML-артефакт и отчёт проверок в каталог artifacts/page-builder/{runId}/ пространства.',
+      'Повторно открывает итоговый HTML в чистой сессии и при успешной проверке сохраняет страницу и отчёт в пространстве.',
     riskClass: 'read',
     systemOnly: true,
     autoAttach: 'none',
@@ -221,7 +239,7 @@ export const PLATFORM_PAGE_TOOLS: readonly PlatformToolSeed[] = [
     version: 1,
     queue: 'llm',
     description:
-      'Проводит визуальную VLM-оценку скриншотов собранной страницы и фиксирует доверенный вердикт шлюза качества.',
+      'Сверяет снимки и результаты проверок с брифом, выбирает принятие, доработку оформления или исправление страницы.',
     riskClass: 'read',
     systemOnly: true,
     autoAttach: 'none',
@@ -230,3 +248,347 @@ export const PLATFORM_PAGE_TOOLS: readonly PlatformToolSeed[] = [
     outputSchema: null,
   },
 ] as const;
+
+const DOC_ARTIFACT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['path', 'title', 'mediaType', 'sha256'],
+  properties: {
+    path: { type: 'string', minLength: 1 },
+    title: { type: 'string', minLength: 1 },
+    mediaType: { const: DOCX_MEDIA_TYPE },
+    sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+  },
+};
+
+export const DOC_CREATE_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['blueprint'],
+  properties: {
+    blueprint: {
+      type: 'object',
+      required: ['version', 'meta', 'blocks'],
+      description: 'Structured DocBlueprint v1 document specification.',
+      properties: {
+        version: { const: 1 },
+        meta: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', minLength: 1 },
+            subtitle: { type: 'string' },
+            author: { type: 'string' },
+            date: { type: 'string' },
+            subject: { type: 'string' },
+            language: { type: 'string' },
+          },
+        },
+        page: {
+          type: 'object',
+          properties: {
+            size: { type: 'string', enum: ['A4', 'Letter'] },
+            orientation: { type: 'string', enum: ['portrait', 'landscape'] },
+            margins: { type: 'string', enum: ['normal', 'narrow', 'wide'] },
+          },
+        },
+        headerFooter: {
+          type: 'object',
+          properties: {
+            headerText: { type: 'string' },
+            footerText: { type: 'string' },
+            pageNumbers: { type: 'boolean' },
+            differentFirstPage: { type: 'boolean' },
+          },
+        },
+        theme: {
+          type: 'string',
+          enum: ['corporate', 'minimal', 'legal'],
+        },
+        blocks: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 2000,
+          items: {
+            type: 'object',
+            required: ['id', 'type'],
+            properties: {
+              id: { type: 'string', minLength: 1 },
+              type: {
+                type: 'string',
+                enum: [
+                  'heading',
+                  'paragraph',
+                  'bulletList',
+                  'orderedList',
+                  'taskList',
+                  'table',
+                  'callout',
+                  'blockquote',
+                  'codeBlock',
+                  'toc',
+                  'image',
+                  'pageBreak',
+                  'horizontalRule',
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+    slug: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 120,
+      description: 'Optional output filename without extension.',
+    },
+    targetPath: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 1024,
+      description:
+        'Optional destination path in docs/ instead of artifacts/{agent}/{run}/.',
+    },
+    verifyVisual: {
+      type: 'boolean',
+      default: true,
+      description: 'Whether to run LibreOffice/pdftoppm/VLM visual QA.',
+    },
+  },
+};
+
+export const DOC_CREATE_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'path',
+    'title',
+    'sha256',
+    'wordCount',
+    'sectionsCount',
+    'visualStatus',
+  ],
+  properties: {
+    path: { type: 'string', minLength: 1 },
+    title: { type: 'string', minLength: 1 },
+    sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    pageCount: { type: 'integer', minimum: 1 },
+    wordCount: { type: 'integer', minimum: 0 },
+    sectionsCount: { type: 'integer', minimum: 0 },
+    visualStatus: {
+      type: 'string',
+      enum: ['passed', 'skipped', 'warnings'],
+    },
+    visualIssues: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    artifact: DOC_ARTIFACT_SCHEMA,
+  },
+};
+
+export const DOC_READ_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['path'],
+  properties: {
+    path: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 1024,
+      description: 'Space path inside inbox/, docs/, or artifacts/.',
+    },
+    versionId: {
+      type: 'string',
+      minLength: 1,
+      description: 'Optional Space file version identifier.',
+    },
+  },
+};
+
+export const DOC_READ_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'path',
+    'sha256',
+    'fidelity',
+    'warnings',
+    'untrusted',
+    'meta',
+    'blocks',
+  ],
+  properties: {
+    path: { type: 'string', minLength: 1 },
+    sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    fidelity: {
+      type: 'string',
+      enum: ['lossless', 'imported'],
+    },
+    warnings: {
+      type: 'array',
+      items: {
+        type: 'string',
+        enum: [
+          'smartart',
+          'floating_shapes',
+          'macros',
+          'track_changes',
+          'comments',
+          'unsupported_elements',
+        ],
+      },
+    },
+    untrusted: { const: true },
+    meta: { type: 'object' },
+    page: { type: 'object' },
+    headerFooter: { type: 'object' },
+    theme: {
+      type: 'string',
+      enum: ['corporate', 'minimal', 'legal'],
+    },
+    blocks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['id', 'type'],
+        properties: {
+          id: { type: 'string', minLength: 1 },
+          type: { type: 'string' },
+        },
+      },
+    },
+  },
+};
+
+export const DOC_EDIT_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['path', 'expectedSha256', 'ops'],
+  properties: {
+    path: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 1024,
+      description: 'Space path of the target .docx document.',
+    },
+    expectedSha256: {
+      type: 'string',
+      pattern: '^[0-9a-f]{64}$',
+      description:
+        'Optimistic concurrency lock matching the SHA-256 read via doc.read@1.',
+    },
+    ops: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 200,
+      description: 'Atomic applyDocPatch operations to apply sequentially.',
+      items: {
+        type: 'object',
+        required: ['op'],
+        properties: {
+          op: {
+            type: 'string',
+            enum: [
+              'replace_section',
+              'replace_block',
+              'insert_after',
+              'insert_before',
+              'append',
+              'delete_block',
+              'update_table',
+              'set_meta',
+              'set_page',
+              'set_header_footer',
+              'set_theme',
+            ],
+          },
+        },
+      },
+    },
+    verifyVisual: {
+      type: 'boolean',
+      default: true,
+      description: 'Whether to run LibreOffice/pdftoppm/VLM visual QA.',
+    },
+  },
+};
+
+export const DOC_EDIT_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['path', 'sha256', 'versionId', 'appliedOps', 'visualStatus'],
+  properties: {
+    path: { type: 'string', minLength: 1 },
+    sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    versionId: { type: 'string', minLength: 1 },
+    appliedOps: { type: 'integer', minimum: 1 },
+    visualStatus: {
+      type: 'string',
+      enum: ['passed', 'skipped', 'warnings'],
+    },
+    visualIssues: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    artifact: DOC_ARTIFACT_SCHEMA,
+  },
+};
+
+/** All 3 platform-managed structured DOCX tools (`docx-editor`) executed on queue `docs`. */
+export const PLATFORM_DOC_TOOLS: readonly PlatformToolSeed[] = [
+  {
+    name: 'doc.create',
+    version: 1,
+    queue: 'docs',
+    description:
+      'Создаёт структурированный документ Word (.docx) из DocBlueprint v1, выполняет проверки и опциональный визуальный QA, сохраняет в Space.',
+    riskClass: 'read',
+    systemOnly: false,
+    autoAttach: 'client-facing',
+    managedByPlatform: true,
+    inputSchema: DOC_CREATE_INPUT_SCHEMA,
+    outputSchema: DOC_CREATE_OUTPUT_SCHEMA,
+  },
+  {
+    name: 'doc.read',
+    version: 1,
+    queue: 'docs',
+    description:
+      'Читает документ Word (.docx) из Space с соблюдением грантов и возвращает структуру блоков с устойчивыми id, sha256, fidelity, warnings и untrusted: true.',
+    riskClass: 'read',
+    systemOnly: false,
+    autoAttach: 'client-facing',
+    managedByPlatform: true,
+    inputSchema: DOC_READ_INPUT_SCHEMA,
+    outputSchema: DOC_READ_OUTPUT_SCHEMA,
+  },
+  {
+    name: 'doc.edit',
+    version: 1,
+    queue: 'docs',
+    description:
+      'Точечно редактирует документ Word (.docx) в Space с проверкой expectedSha256, атомарным применением операций applyDocPatch, компиляцией и визуальным QA.',
+    riskClass: 'read',
+    systemOnly: false,
+    autoAttach: 'client-facing',
+    managedByPlatform: true,
+    inputSchema: DOC_EDIT_INPUT_SCHEMA,
+    outputSchema: DOC_EDIT_OUTPUT_SCHEMA,
+  },
+] as const;
+
+/** All platform-managed built-in tools (8 `page.*@1` + 3 `doc.*@1`). */
+export const PLATFORM_TOOLS: readonly PlatformToolSeed[] = [
+  ...PLATFORM_PAGE_TOOLS,
+  ...PLATFORM_DOC_TOOLS,
+] as const;
+
+/** Known client-facing auto-attached platform tool keys (`page.create@1` + `doc.*@1`). */
+export const PLATFORM_CLIENT_FACING_TOOL_KEYS = [
+  PAGE_CREATE_TOOL_KEY,
+  ...PLATFORM_DOC_TOOL_KEYS,
+] as const;
+
+export const PLATFORM_CLIENT_FACING_TOOL_KEY_SET: ReadonlySet<string> =
+  new Set<string>(PLATFORM_CLIENT_FACING_TOOL_KEYS);

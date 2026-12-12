@@ -234,7 +234,14 @@ describe('run-authorization-spaces: авторизация Space-запуско�
     expect(editorClaims.space_id).toBe(`shared:${spaceId}`);
     expect(editorClaims.space_role).toBe('editor');
     expect((editorClaims.tools ?? []).map((x) => x.key)).toEqual(
-      [`${webTool}@1`, `mcp:${erpConn}/orders.read`, 'page.create@1'].sort(),
+      [
+        `${webTool}@1`,
+        'doc.create@1',
+        'doc.edit@1',
+        'doc.read@1',
+        `mcp:${erpConn}/orders.read`,
+        'page.create@1',
+      ].sort(),
     );
     expect(editorClaims.can_run_agents).toEqual(['page-builder']);
 
@@ -324,6 +331,9 @@ describe('run-authorization-spaces: авторизация Space-запуско�
     expect((renewed1Claims.tools ?? []).map((x) => x.key)).toEqual(
       [
         `${webTool}@1`,
+        'doc.create@1',
+        'doc.edit@1',
+        'doc.read@1',
         `mcp:${erpConn}/orders.delete`,
         `mcp:${erpConn}/orders.read`,
         'page.create@1',

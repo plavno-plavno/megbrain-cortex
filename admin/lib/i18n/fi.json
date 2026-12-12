@@ -1053,5 +1053,11 @@
   "StartTLS для ldap://": "StartTLS ldap://-yhteydelle",
   "Streamable HTTP, например https://mcp.example.com/mcp или http://intranet:8080/mcp.": "Streamable HTTP, esim. https://mcp.example.com/mcp tai http://intranet:8080/mcp.",
   "vLLM, Ollama, LM Studio, свой шлюз": "vLLM, Ollama, LM Studio, oma yhdyskäytävä",
-  "xlsx/pdf → таблица": "xlsx/pdf → taulukko"
+  "xlsx/pdf → таблица": "xlsx/pdf → taulukko",
+  "Движки агентов Megabrain": "Megabrain-agenttien moottorit",
+  "Выбор действует со следующего запроса. Модели агентов сохраняются.": "Muutokset tulevat voimaan seuraavasta pyynnöstä. Agenttien mallit säilyvät ennallaan.",
+  "Основной чат": "Pääkeskustelu",
+  "HTML-агент": "HTML-agentti",
+  "Как у всех ({engine})": "Oletus ({engine})",
+  "Настройки движков сохранены.": "Moottorien asetukset tallennettu."
 }

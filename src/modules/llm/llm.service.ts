@@ -9,6 +9,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import {
+  HarnessEngines,
   LlmProviderKind,
   type LlmConnectionInfo,
 } from '@megabrain/contracts/cortex';
@@ -31,6 +32,8 @@ export const LLM_DEFAULT_URL: Record<LlmProviderKind, string | null> = {
 };
 
 export const LLM_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+const ENGINES_KEY = 'llm.harness_engines';
 
 /** Setting key: built-in cortex assistant model (agent builder). */
 const HARNESS_KEY = 'llm.harness_model';
@@ -107,6 +110,42 @@ export class LlmService {
     private readonly vault: VaultKv,
     private readonly audit: AuditService,
   ) {}
+
+  async engines(): Promise<HarnessEngines> {
+    const row = await this.ds
+      .getRepository(SystemSetting)
+      .findOneBy({ key: ENGINES_KEY });
+    return row
+      ? HarnessEngines.parse(row.value)
+      : { defaultEngine: 'megabrain', overrides: {} };
+  }
+
+  async setEngines(raw: unknown, actor: string): Promise<HarnessEngines> {
+    const parsed = HarnessEngines.safeParse(raw);
+    if (!parsed.success)
+      throw new UnprocessableEntityException({
+        code: 'invalid_harness_engines',
+        message: 'Invalid harness engine settings',
+        errors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    const value = parsed.data;
+    await this.ds.transaction(async (m) => {
+      await m
+        .getRepository(SystemSetting)
+        .save({ key: ENGINES_KEY, value, updatedBy: actor });
+      await this.audit.record(m, {
+        actor,
+        action: 'llm.harness_engines_set',
+        subjectType: 'system_setting',
+        subjectId: ENGINES_KEY,
+        details: value,
+      });
+    });
+    return value;
+  }
 
   private get repo() {
     return this.ds.getRepository(LlmConnection);

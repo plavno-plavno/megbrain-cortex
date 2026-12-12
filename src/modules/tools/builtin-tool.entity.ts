@@ -38,7 +38,7 @@ export class BuiltinTool {
   @Column({ type: 'boolean', default: false })
   systemOnly: boolean;
 
-  /** Automatic inclusion rule in capability tokens (`client-facing` for `page.create@1`). */
+  /** Automatic inclusion rule in capability tokens (`client-facing` for `page.create@1`, `doc.*@1`). */
   @Column({ type: 'varchar', length: 32, default: 'none' })
   autoAttach: ToolAutoAttach;
 

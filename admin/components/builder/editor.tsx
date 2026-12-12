@@ -387,6 +387,10 @@ function Editor({
   );
   const env: BuilderEnv = { agentId: summary.id, catalog: groups, models: catalog.models, roles: catalog.roles, agents: catalog.agents ?? [], readOnly, idLocked: true };
   const riskOf = useCallback((k: string) => groups.flatMap((g) => g.tools).find((x) => x.key === k)?.risk ?? null, [groups]);
+  const lockedKeys = useMemo(
+    () => new Set(groups.flatMap((g) => g.tools).filter((x) => x.locked).map((x) => x.key)),
+    [groups],
+  );
 
   const refreshChecks = useCallback(async () => {
     const id = encodeURIComponent(summary.id);
@@ -437,7 +441,7 @@ function Editor({
     .filter((m) => !connected.has(m))
     .map((m) => ({ path: "instructions", message: t("Инструмент /{x} упомянут, но не подключён", { x: m }) }));
   const states = sectionStates(errors, warnings);
-  const dangers = useMemo(() => dangersOf(base, form, riskOf, t), [base, form, riskOf, t]);
+  const dangers = useMemo(() => dangersOf(base, form, riskOf, t, lockedKeys), [base, form, riskOf, t, lockedKeys]);
   const changes = useMemo(() => (base ? formChanges(base, form, t) : []), [base, form, t]);
   const texts = [
     ...(form.instructions !== (base?.instructions ?? "") ? [{ label: t("Инструкции"), before: base?.instructions ?? "", after: form.instructions }] : []),

@@ -134,6 +134,22 @@ describe('группа 11: админ-API для консоли', () => {
       expect(allValues).not.toContain('agent:publish:page-builder');
       expect(allValues).not.toContain('tool:use:page.create');
       expect(allValues).not.toContain('tool:use:page.write_files');
+      expect(allValues).not.toContain('tool:use:doc.create');
+      expect(allValues).not.toContain('tool:use:doc.read');
+      expect(allValues).not.toContain('tool:use:doc.edit');
+
+      for (const key of ['doc.create@1', 'doc.read@1', 'doc.edit@1']) {
+        expect(
+          tools.body.data.find((x: { key: string }) => x.key === key),
+        ).toMatchObject({
+          key,
+          queue: 'docs',
+          riskClass: 'read',
+          autoAttach: 'client-facing',
+          systemOnly: false,
+          managedByPlatform: true,
+        });
+      }
     });
   });
 });

@@ -38,7 +38,7 @@ export interface PageBuilderBundle {
   };
 }
 
-export const PAGE_BUILDER_RELEASE = '1.0.0';
+export const PAGE_BUILDER_RELEASE = '1.1.0';
 export const PAGE_BUILDER_TITLE = 'Конструктор страниц';
 export const PAGE_BUILDER_DESCRIPTION =
   'Системный агент платформы для генерации, интерактивной и визуальной проверки автономных однофайловых HTML-страниц (отчётов, презентаций, аналитических дашбордов, диаграмм, дорожных карт, матриц сравнения и спецификаций).';
@@ -56,7 +56,7 @@ export const PAGE_BUILDER_CAPABILITIES = {
 
 export const PAGE_BUILDER_LIMITS = {
   maxSteps: 80,
-  maxTokens: 4_000_000,
+  maxTokens: 8_000_000,
   timeout: '15m',
 } as const;
 

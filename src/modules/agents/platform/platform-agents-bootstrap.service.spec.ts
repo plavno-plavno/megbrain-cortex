@@ -40,7 +40,7 @@ describe('page-builder bundle, guards & PlatformAgentsBootstrapService', () => {
       });
       expect(bundle.limits).toEqual({
         maxSteps: 80,
-        maxTokens: 4_000_000,
+        maxTokens: 8_000_000,
         timeout: '15m',
       });
       expect(bundle.skills.map((s) => s.name)).toEqual([
@@ -151,6 +151,8 @@ describe('page-builder bundle, guards & PlatformAgentsBootstrapService', () => {
           }
           if (entity === AgentVersion) {
             return {
+              findOneBy: ({ version }: { version: number }) =>
+                Promise.resolve(versions.find((v) => v.version === version)),
               insert: (row: any) => {
                 versions.push({
                   version: row.version,
@@ -241,6 +243,7 @@ describe('page-builder bundle, guards & PlatformAgentsBootstrapService', () => {
       );
       return {
         svc,
+        llm,
         getAgent: () => agentRow,
         setAgentStatus: (status: 'active' | 'stopped') => {
           if (agentRow) agentRow.status = status;
@@ -250,6 +253,23 @@ describe('page-builder bundle, guards & PlatformAgentsBootstrapService', () => {
         locks,
       };
     }
+
+    it('переключает только page-builder на установленную DeepSeek V4.1 Flash при том же пакете', async () => {
+      const env = makeBootstrapEnv(new MemoryBlobStore());
+      await env.svc.bootstrap('acme');
+      env.llm.models.mockResolvedValue([
+        { provider: 'armada', id: 'qwen', isDefault: true },
+        { provider: 'installed', id: 'deepseek-flash', isDefault: false },
+      ]);
+      const result = await env.svc.bootstrap('acme');
+      expect(result).toMatchObject({ action: 'updated', version: 2 });
+      expect(JSON.parse(env.versions[1].spec).model).toEqual({
+        provider: 'installed',
+        id: 'deepseek-flash',
+      });
+      expect((await env.svc.bootstrap('acme')).action).toBe('unchanged');
+      expect(env.versions).toHaveLength(2);
+    });
 
     it('с MemoryBlobStore: создаёт v1, идемпотентен при повторе, выпускает v2 при смене хэша и сохраняет status=stopped', async () => {
       const blobs = new MemoryBlobStore();
@@ -299,7 +319,7 @@ describe('page-builder bundle, guards & PlatformAgentsBootstrapService', () => {
       env.setAgentStatus('stopped');
       const v2Bundle = {
         ...loadPageBuilderBundle(),
-        release: '1.1.0',
+        release: '1.2.0',
         instructions: loadPageBuilderBundle().instructions + '\n<!-- v2 -->',
       };
       const updated = await env.svc.bootstrap('acme', { bundle: v2Bundle });

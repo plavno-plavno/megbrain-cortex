@@ -971,11 +971,13 @@ export class SpacesService {
 
     const rows: {
       id: string;
+      slug: string;
       title: string;
+      description: string;
       role: SpaceRole;
       status: string;
     }[] = await this.ds.query(
-      `SELECT s."id", s."title", sm."role", s."status"
+      `SELECT s."id", s."slug", s."title", COALESCE(s."description", '') AS "description", sm."role", s."status"
          FROM "space_member" sm
          JOIN "space" s ON s."id" = sm."space_id"
         WHERE sm."subject_type" = 'user'

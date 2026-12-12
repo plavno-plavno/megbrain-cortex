@@ -5,10 +5,21 @@ import {
 } from '@megabrain/contracts/cortex';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { BuiltinTool } from './builtin-tool.entity';
-import { PLATFORM_PAGE_TOOLS } from './platform-tools';
+import {
+  DOC_CREATE_TOOL_KEY,
+  DOC_EDIT_TOOL_KEY,
+  DOC_READ_TOOL_KEY,
+  DOCX_MEDIA_TYPE,
+  PLATFORM_CLIENT_FACING_TOOL_KEYS,
+  PLATFORM_DOC_RELEASE,
+  PLATFORM_DOC_TOOLS,
+  PLATFORM_DOC_TOOL_KEYS,
+  PLATFORM_PAGE_TOOLS,
+  PLATFORM_TOOLS,
+} from './platform-tools';
 import { ToolsService } from './tools.service';
 
-describe('ToolsService & PLATFORM_PAGE_TOOLS', () => {
+describe('ToolsService & PLATFORM_TOOLS', () => {
   function makeHarness(initial: Partial<BuiltinTool>[] = []) {
     const store = new Map<string, BuiltinTool>();
     let seq = 1;
@@ -252,5 +263,232 @@ describe('ToolsService & PLATFORM_PAGE_TOOLS', () => {
       ['web.fetch@1', 'page.write_files@1'],
     );
     expect(avail.map((a) => a.ref)).toEqual(['web.fetch@1']);
+  });
+
+  it('PLATFORM_DOC_TOOLS содержит 3 платформенных инструмента DOCX с очередью docs и JSON-схемами', () => {
+    expect(PLATFORM_DOC_RELEASE).toBe('platform:docx-editor@1');
+    expect(PLATFORM_DOC_TOOLS).toHaveLength(3);
+    expect(PLATFORM_TOOLS).toHaveLength(11);
+    expect(PLATFORM_DOC_TOOL_KEYS).toEqual([
+      DOC_CREATE_TOOL_KEY,
+      DOC_READ_TOOL_KEY,
+      DOC_EDIT_TOOL_KEY,
+    ]);
+    expect(PLATFORM_CLIENT_FACING_TOOL_KEYS).toEqual([
+      PAGE_CREATE_TOOL_KEY,
+      DOC_CREATE_TOOL_KEY,
+      DOC_READ_TOOL_KEY,
+      DOC_EDIT_TOOL_KEY,
+    ]);
+
+    const byKey = new Map(
+      PLATFORM_DOC_TOOLS.map((t) => [`${t.name}@${t.version}`, t]),
+    );
+    for (const key of PLATFORM_DOC_TOOL_KEYS) {
+      const t = byKey.get(key);
+      expect(t).toMatchObject({
+        queue: 'docs',
+        riskClass: 'read',
+        systemOnly: false,
+        autoAttach: 'client-facing',
+        managedByPlatform: true,
+      });
+      expect(t?.inputSchema).toBeTruthy();
+      expect(t?.outputSchema).toBeTruthy();
+    }
+
+    const create = byKey.get(DOC_CREATE_TOOL_KEY)!;
+    expect(create.inputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: ['blueprint'],
+      properties: expect.objectContaining({
+        blueprint: expect.objectContaining({
+          required: ['version', 'meta', 'blocks'],
+        }),
+        slug: expect.any(Object),
+        targetPath: expect.any(Object),
+        verifyVisual: expect.any(Object),
+      }),
+    });
+    expect(create.outputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'path',
+        'title',
+        'sha256',
+        'wordCount',
+        'sectionsCount',
+        'visualStatus',
+      ],
+      properties: expect.objectContaining({
+        artifact: expect.objectContaining({
+          properties: expect.objectContaining({
+            mediaType: { const: DOCX_MEDIA_TYPE },
+          }),
+        }),
+      }),
+    });
+
+    const read = byKey.get(DOC_READ_TOOL_KEY)!;
+    expect(read.inputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: ['path'],
+      properties: expect.objectContaining({
+        path: expect.any(Object),
+        versionId: expect.any(Object),
+      }),
+    });
+    expect(read.outputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'path',
+        'sha256',
+        'fidelity',
+        'warnings',
+        'untrusted',
+        'meta',
+        'blocks',
+      ],
+      properties: expect.objectContaining({
+        untrusted: { const: true },
+        fidelity: { type: 'string', enum: ['lossless', 'imported'] },
+      }),
+    });
+
+    const edit = byKey.get(DOC_EDIT_TOOL_KEY)!;
+    expect(edit.inputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: ['path', 'expectedSha256', 'ops'],
+      properties: expect.objectContaining({
+        path: expect.any(Object),
+        expectedSha256: expect.objectContaining({
+          pattern: '^[0-9a-f]{64}$',
+        }),
+        ops: expect.objectContaining({
+          minItems: 1,
+          maxItems: 200,
+        }),
+        verifyVisual: expect.any(Object),
+      }),
+    });
+    expect(edit.outputSchema).toMatchObject({
+      type: 'object',
+      additionalProperties: false,
+      required: ['path', 'sha256', 'versionId', 'appliedOps', 'visualStatus'],
+    });
+  });
+
+  it('listAutoAttach возвращает активные несистемные client-facing инструменты по имени и исключает systemOnly и без класса риска', async () => {
+    const { svc } = makeHarness([
+      ...PLATFORM_TOOLS,
+      {
+        name: 'doc.unclassified',
+        version: 1,
+        queue: 'docs',
+        riskClass: null,
+        systemOnly: false,
+        autoAttach: 'client-facing',
+        managedByPlatform: false,
+      },
+      {
+        name: 'sys.hidden',
+        version: 1,
+        queue: 'sandbox',
+        riskClass: 'read',
+        systemOnly: true,
+        autoAttach: 'client-facing',
+        managedByPlatform: true,
+      },
+      {
+        name: 'web.fetch',
+        version: 1,
+        queue: 'web-fetch',
+        riskClass: 'read',
+        systemOnly: false,
+        autoAttach: 'none',
+        managedByPlatform: false,
+      },
+    ]);
+
+    const attached = await svc.listAutoAttach('client-facing');
+    expect(attached).toEqual([
+      {
+        ref: DOC_CREATE_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'docs',
+        managedByPlatform: true,
+      },
+      {
+        ref: DOC_EDIT_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'docs',
+        managedByPlatform: true,
+      },
+      {
+        ref: DOC_READ_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'docs',
+        managedByPlatform: true,
+      },
+      {
+        ref: PAGE_CREATE_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'system',
+        managedByPlatform: true,
+      },
+    ]);
+  });
+
+  it('register и setRiskClass защищают doc.create@1, doc.read@1 и doc.edit@1', async () => {
+    const { svc, store, policy } = makeHarness(
+      PLATFORM_DOC_TOOLS.map((t) => ({ ...t, release: PLATFORM_DOC_RELEASE })),
+    );
+
+    const rereg = await svc.register(
+      {
+        release: 'workers-docs-1',
+        tools: [
+          { name: 'doc.create', version: 1, queue: 'docs', description: 'x' },
+          { name: 'doc.read', version: 1, queue: 'docs', description: 'y' },
+          { name: 'doc.edit', version: 1, queue: 'docs', description: 'z' },
+        ],
+      },
+      'technical:workers',
+    );
+    expect(rereg).toEqual({ registered: 0, unchanged: 3 });
+    for (const key of PLATFORM_DOC_TOOL_KEYS) {
+      expect(store.get(key)).toMatchObject({
+        queue: 'docs',
+        riskClass: 'read',
+        autoAttach: 'client-facing',
+        managedByPlatform: true,
+      });
+      expect(store.get(key)?.inputSchema).toBeTruthy();
+      expect(store.get(key)?.outputSchema).toBeTruthy();
+    }
+
+    await expect(
+      svc.register(
+        {
+          release: 'workers-bad-queue',
+          tools: [{ name: 'doc.edit', version: 1, queue: 'space' }],
+        },
+        'technical:workers',
+      ),
+    ).rejects.toMatchObject({ response: { code: 'tool_conflict' } });
+
+    for (const name of ['doc.create', 'doc.read', 'doc.edit']) {
+      await expect(
+        svc.setRiskClass(name, 1, 'write', 'user:1'),
+      ).rejects.toMatchObject({
+        response: { code: 'platform_tool_immutable' },
+      });
+    }
+    expect(policy.bump).not.toHaveBeenCalled();
   });
 });
