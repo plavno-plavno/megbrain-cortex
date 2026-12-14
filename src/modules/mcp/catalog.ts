@@ -1032,4 +1032,193 @@ export const TOOLS: readonly ToolDef[] = [
         },
       }),
   }),
+
+  // Quotas & Limits
+  t({
+    name: 'quota_policy_get',
+    title: 'Get quota policy',
+    description:
+      'Tenant-wide renewable token quota settings: session window hours, weekly reset schedule, token weights, default user limits, and tenant caps.',
+    permission: 'admin:policy:read',
+    readOnly: true,
+    input: z.object({}),
+    routes: ['GET /admin/quotas/policy'],
+    run: (_i, api) => api('GET', '/admin/quotas/policy'),
+  }),
+  t({
+    name: 'quota_policy_set',
+    title: 'Update quota policy',
+    description:
+      'Change tenant-wide renewable token quota settings (sessionWindowHours 1..72, weeklyResetDay 1..7, weeklyResetHour 0..23, IANA timezone, weights, default and tenant caps in weighted units; null = unlimited).',
+    permission: 'admin:policy:write',
+    readOnly: false,
+    input: z.object({
+      sessionWindowHours: z.number().int().min(1).max(72).optional(),
+      weeklyResetDay: z.number().int().min(1).max(7).optional(),
+      weeklyResetHour: z.number().int().min(0).max(23).optional(),
+      timezone: z.string().min(1).max(64).optional(),
+      inputWeight: z.number().min(0).max(10).optional(),
+      cachedInputWeight: z.number().min(0).max(10).optional(),
+      outputWeight: z.number().min(0).max(10).optional(),
+      defaultSessionQuotaUnits: z.number().int().min(0).nullable().optional(),
+      defaultWeeklyQuotaUnits: z.number().int().min(0).nullable().optional(),
+      tenantSessionQuotaUnits: z.number().int().min(0).nullable().optional(),
+      tenantWeeklyQuotaUnits: z.number().int().min(0).nullable().optional(),
+    }),
+    routes: ['PUT /admin/quotas/policy'],
+    run: (i, api) =>
+      api('PUT', '/admin/quotas/policy', {
+        body: pick(i, [
+          'sessionWindowHours',
+          'weeklyResetDay',
+          'weeklyResetHour',
+          'timezone',
+          'inputWeight',
+          'cachedInputWeight',
+          'outputWeight',
+          'defaultSessionQuotaUnits',
+          'defaultWeeklyQuotaUnits',
+          'tenantSessionQuotaUnits',
+          'tenantWeeklyQuotaUnits',
+        ]),
+      }),
+  }),
+  t({
+    name: 'role_limits_set',
+    title: 'Set role run limits and quotas',
+    description:
+      'Update per-run guardrails (maxSteps, maxTokens, maxRunSeconds) and renewable weighted token quotas (sessionQuotaUnits, weeklyQuotaUnits; null = inherit defaults) for a role.',
+    permission: 'admin:policy:write',
+    readOnly: false,
+    input: z.object({
+      roleId: z.number().int().min(1),
+      maxSteps: z.number().int().min(1).max(10_000).optional(),
+      maxTokens: z.number().int().min(1_000).max(1_000_000_000).optional(),
+      maxRunSeconds: z.number().int().min(10).max(86_400).optional(),
+      sessionQuotaUnits: z.number().int().min(0).nullable().optional(),
+      weeklyQuotaUnits: z.number().int().min(0).nullable().optional(),
+    }),
+    routes: ['PUT /admin/roles/:id/limits'],
+    run: (i, api) =>
+      api('PUT', `/admin/roles/${i.roleId}/limits`, {
+        body: pick(i, [
+          'maxSteps',
+          'maxTokens',
+          'maxRunSeconds',
+          'sessionQuotaUnits',
+          'weeklyQuotaUnits',
+        ]),
+      }),
+  }),
+  t({
+    name: 'department_quotas_get',
+    title: 'Get department quotas',
+    description:
+      'Department session and weekly weighted token budgets, current usage, remaining units, resetsAt, and ancestor department budgets.',
+    permission: 'admin:departments:read',
+    readOnly: true,
+    input: z.object({ departmentId: z.number().int().min(1) }),
+    routes: ['GET /admin/departments/:id/quotas'],
+    run: (i, api) => api('GET', `/admin/departments/${i.departmentId}/quotas`),
+  }),
+  t({
+    name: 'department_quotas_set',
+    title: 'Set department quotas',
+    description:
+      'Set session and/or weekly weighted token budgets for a department (applies to all members of this department and nested departments; null = no budget cap).',
+    permission: 'admin:policy:write',
+    readOnly: false,
+    input: z.object({
+      departmentId: z.number().int().min(1),
+      sessionQuotaUnits: z.number().int().min(0).nullable().optional(),
+      weeklyQuotaUnits: z.number().int().min(0).nullable().optional(),
+    }),
+    routes: ['PUT /admin/departments/:id/quotas'],
+    run: (i, api) =>
+      api('PUT', `/admin/departments/${i.departmentId}/quotas`, {
+        body: pick(i, ['sessionQuotaUnits', 'weeklyQuotaUnits']),
+      }),
+  }),
+  t({
+    name: 'user_quotas_get',
+    title: 'Get user quotas',
+    description:
+      'User current weighted token usage, effective limits across tenant/departments/roles/override, active override details, and blocked status.',
+    permission: 'admin:users:read',
+    readOnly: true,
+    input: z.object({ userId: z.number().int().min(1) }),
+    routes: ['GET /admin/users/:id/quotas'],
+    run: (i, api) => api('GET', `/admin/users/${i.userId}/quotas`),
+  }),
+  t({
+    name: 'user_quota_override_set',
+    title: 'Set or clear user quota override',
+    description:
+      'Create/update a personal quota override for a user (with optional ISO expiresAt and note), or pass clear=true to delete the override.',
+    permission: 'admin:policy:write',
+    readOnly: false,
+    input: z.object({
+      userId: z.number().int().min(1),
+      clear: z.boolean().optional(),
+      sessionQuotaUnits: z.number().int().min(0).nullable().optional(),
+      weeklyQuotaUnits: z.number().int().min(0).nullable().optional(),
+      expiresAt: z.string().nullable().optional(),
+      note: z.string().max(1000).nullable().optional(),
+      reason,
+    }),
+    routes: [
+      'PUT /admin/users/:id/quotas/override',
+      'DELETE /admin/users/:id/quotas/override',
+    ],
+    run: (i, api) =>
+      i.clear
+        ? api('DELETE', `/admin/users/${i.userId}/quotas/override`, {
+            body: pick(i, ['reason']),
+          })
+        : api('PUT', `/admin/users/${i.userId}/quotas/override`, {
+            body: pick(i, [
+              'sessionQuotaUnits',
+              'weeklyQuotaUnits',
+              'expiresAt',
+              'note',
+            ]),
+          }),
+  }),
+  t({
+    name: 'user_quota_reset',
+    title: 'Reset user quota window',
+    description:
+      'Immediately reset the active session or weekly quota window for a user (audited; reason is required).',
+    permission: 'admin:policy:write',
+    readOnly: false,
+    input: z.object({
+      userId: z.number().int().min(1),
+      window: z.enum(['session', 'weekly']).default('session'),
+      reason: z.string().trim().min(1).max(500),
+    }),
+    routes: ['POST /admin/users/:id/quotas/reset'],
+    run: (i, api) =>
+      api('POST', `/admin/users/${i.userId}/quotas/reset`, {
+        body: { window: i.window ?? 'session', reason: i.reason },
+      }),
+  }),
+  t({
+    name: 'user_quota_bonus_grant',
+    title: 'Grant user quota bonus',
+    description:
+      'Grant one-off bonus weighted token units to the current session or weekly window of a user (not carried over to next window; reason is required).',
+    permission: 'admin:policy:write',
+    readOnly: false,
+    input: z.object({
+      userId: z.number().int().min(1),
+      window: z.enum(['session', 'weekly']),
+      units: z.number().int().positive(),
+      reason: z.string().trim().min(1).max(500),
+    }),
+    routes: ['POST /admin/users/:id/quotas/bonus'],
+    run: (i, api) =>
+      api('POST', `/admin/users/${i.userId}/quotas/bonus`, {
+        body: { window: i.window, units: i.units, reason: i.reason },
+      }),
+  }),
 ];

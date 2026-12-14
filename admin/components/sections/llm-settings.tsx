@@ -18,6 +18,7 @@ export type LlmKind = "deepseek" | "openai" | "anthropic" | "openai-compatible";
 interface Model {
   id: string;
   label?: string;
+  costMultiplier?: number;
 }
 export interface LlmView {
   id: string;
@@ -70,9 +71,9 @@ export function LlmSettingsSection({ can }: { can: Can }) {
   const edit = can("admin:settings:edit");
   const items = list.data?.items ?? [];
   const done = async (text: string) => {
+    await list.reload();
     setEditing(null);
     setMsg(text);
-    await list.reload();
   };
   return (
     <Page
@@ -95,6 +96,7 @@ export function LlmSettingsSection({ can }: { can: Can }) {
       {list.error ? <Notice tone="bad">{list.error}</Notice> : null}
       {list.data && editing === null ? <EngineSettings edit={edit} onSaved={setMsg} /> : null}
       {list.data && editing === null ? <HarnessModel items={items} edit={edit} onSaved={(text) => setMsg(text)} /> : null}
+      {list.data && editing === null ? <EmbeddingSettings items={items} edit={edit} onSaved={setMsg} /> : null}
       {editing !== null && list.data ? (
         <LlmForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? null : editing} defaults={list.data.defaults} taken={items.map((i) => i.id)} onDone={done} onCancel={() => setEditing(null)} />
       ) : null}
@@ -139,6 +141,9 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? defaults.deepseek ?? "");
   const [apiKey, setApiKey] = useState("");
   const [models, setModels] = useState<Model[]>(initial?.models ?? []);
+  const [multipliers, setMultipliers] = useState<Record<string, string>>(() =>
+    Object.fromEntries((initial?.models ?? []).map((m) => [m.id, m.costMultiplier !== undefined ? String(m.costMultiplier) : "1"])),
+  );
   const [offered, setOffered] = useState<Model[]>([]);
   const [defaultModel, setDefaultModel] = useState(initial?.defaultModel ?? "");
   const [isDefault, setIsDefault] = useState(initial?.isDefault ?? taken.length === 0);
@@ -173,11 +178,15 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
   // Default model is chosen from selected ones; deselecting it falls back to the first.
   const effDefault = selected.has(defaultModel) ? defaultModel : (models[0]?.id ?? "");
 
-  const toggle = (m: Model, on: boolean) => setModels((cur) => (on ? [...cur, m] : cur.filter((x) => x.id !== m.id)));
+  const toggle = (m: Model, on: boolean) => {
+    setModels((cur) => (on ? [...cur, m] : cur.filter((x) => x.id !== m.id)));
+    if (on) setMultipliers((cur) => (m.id in cur ? cur : { ...cur, [m.id]: m.costMultiplier !== undefined ? String(m.costMultiplier) : "1" }));
+  };
   const addManual = () => {
     const v = manual.trim();
     if (!v || selected.has(v)) return;
     setModels((cur) => [...cur, { id: v }]);
+    setMultipliers((cur) => (v in cur ? cur : { ...cur, [v]: "1" }));
     setManual("");
   };
 
@@ -197,7 +206,10 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
       if (r.ok) {
         setOffered(r.models);
         // First connection: if no models are selected yet, take all discovered ones (usually only a few).
-        if (!models.length && r.models.length <= 6) setModels(r.models);
+        if (!models.length && r.models.length <= 6) {
+          setModels(r.models);
+          setMultipliers((cur) => ({ ...Object.fromEntries(r.models.map((m) => [m.id, m.costMultiplier !== undefined ? String(m.costMultiplier) : "1"])), ...cur }));
+        }
       }
     } catch (e) {
       setProbe({
@@ -215,6 +227,20 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
     if (isNew && !ID.test(id)) errs.id = t("Латиница в нижнем регистре, цифры, «-», «.», «_»");
     if (isNew && taken.includes(id)) errs.id = t("Такой идентификатор уже есть");
     if (!baseUrl.trim()) errs.baseUrl = t("Нужен адрес API");
+    const modelsPayload: Model[] = [];
+    for (const m of models) {
+      const raw = (multipliers[m.id] ?? (m.costMultiplier !== undefined ? String(m.costMultiplier) : "1")).trim().replace(",", ".");
+      const n = raw === "" ? 1 : Number(raw);
+      if (!Number.isFinite(n) || n < 0.1 || n > 100) {
+        errs[`mult:${m.id}`] = t("Коэффициент должен быть от 0.1 до 100");
+      } else {
+        modelsPayload.push({
+          id: m.id,
+          ...(m.label ? { label: m.label } : {}),
+          costMultiplier: n,
+        });
+      }
+    }
     setFieldErr(errs);
     if (Object.keys(errs).length) return;
     setBusy(true);
@@ -222,7 +248,7 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
       const body = {
         title: title.trim(),
         baseUrl: baseUrl.trim(),
-        models,
+        models: modelsPayload,
         defaultModel: effDefault || null,
         isDefault,
         ...(apiKey ? { apiKey } : {}),
@@ -319,6 +345,34 @@ function LlmForm({ initial, defaults, taken, onDone, onCancel }: { initial: LlmV
               {t("Добавить")}
             </Button>
           </div>
+          {models.length > 0 ? (
+            <div className="space-y-2 rounded-xl border border-border/60 p-3" data-testid="llm-model-multipliers">
+              <p className="text-xs font-medium">{t("Коэффициенты стоимости моделей для квот")}</p>
+              <p className="text-xs text-muted-foreground">{t("Множитель от 0.1 до 100 (по умолчанию 1). Например, 3 для более дорогой модели.")}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {models.map((m) => (
+                  <div key={m.id} className="flex items-center justify-between gap-3 rounded-lg border border-border/50 px-3 py-1.5">
+                    <span className="min-w-0 truncate text-xs font-mono">{m.label ?? m.id}</span>
+                    <div className="flex flex-col items-end">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={t("Коэффициент стоимости для {model}", { model: m.id })}
+                        value={multipliers[m.id] ?? (m.costMultiplier !== undefined ? String(m.costMultiplier) : "1")}
+                        onChange={(e) => setMultipliers((cur) => ({ ...cur, [m.id]: e.target.value }))}
+                        data-testid={`llm-model-multiplier-${m.id}`}
+                        className={cn(
+                          "w-20 rounded-md border bg-transparent px-2 py-1 text-right font-mono text-xs outline-none",
+                          fieldErr[`mult:${m.id}`] ? "border-destructive" : "border-input",
+                        )}
+                      />
+                      {fieldErr[`mult:${m.id}`] ? <span className="mt-0.5 text-[11px] text-destructive">{fieldErr[`mult:${m.id}`]}</span> : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -507,6 +561,513 @@ function EngineSettings({ edit, onSaved }: { edit: boolean; onSaved: (message: s
           <Button disabled={busy} onClick={() => void save()} data-testid="engine-save">{t("Сохранить")}</Button>
           <Button disabled={busy} variant="outline" onClick={() => { setDraft(null); setError(null); }}>{t("Отмена")}</Button>
         </div>
+      ) : null}
+    </Card>
+  );
+}
+
+export type EmbeddingMode = "preset" | "local" | "connection";
+export type EmbeddingPresetId = "openai" | "voyage" | "cohere" | "jina" | "mistral" | "openrouter";
+
+export interface EmbeddingPresetModelView {
+  id: string;
+  label: string;
+  defaultDimensions: number;
+}
+
+export interface EmbeddingPresetView {
+  id: EmbeddingPresetId;
+  label: string;
+  baseUrl: string;
+  requiresKey: boolean;
+  models: EmbeddingPresetModelView[];
+}
+
+export interface EmbeddingAdminView {
+  enabled: boolean;
+  mode: EmbeddingMode;
+  preset?: EmbeddingPresetId;
+  baseUrl?: string;
+  connectionId?: string;
+  model?: string;
+  dimensions?: number;
+  batchSize: number;
+  generation: number;
+  hasKey: boolean;
+  connectionClosed?: boolean;
+  presets: EmbeddingPresetView[];
+}
+
+export interface EmbeddingDraft {
+  enabled: boolean;
+  mode: EmbeddingMode;
+  preset: EmbeddingPresetId;
+  baseUrl: string;
+  connectionId: string;
+  model: string;
+  dimensions: string;
+  batchSize: string;
+  apiKey: string;
+  clearKey: boolean;
+}
+
+export interface EmbeddingProbeView {
+  ok: boolean;
+  dimensions?: number;
+  latencyMs: number;
+  error?: string;
+}
+
+export function toEmbeddingDraft(view: EmbeddingAdminView): EmbeddingDraft {
+  const preset = view.preset ?? view.presets[0]?.id ?? "openai";
+  const presetSpec = view.presets.find((p) => p.id === preset);
+  const defaultModel = presetSpec?.models[0]?.id ?? "";
+  const defaultDims = presetSpec?.models[0]?.defaultDimensions;
+  return {
+    enabled: view.enabled,
+    mode: view.mode ?? "preset",
+    preset,
+    baseUrl: view.baseUrl ?? (view.mode === "preset" ? (presetSpec?.baseUrl ?? "") : ""),
+    connectionId: view.connectionId ?? "",
+    model: view.model ?? (view.mode === "preset" ? defaultModel : ""),
+    dimensions: view.dimensions !== undefined ? String(view.dimensions) : defaultDims !== undefined && view.mode === "preset" ? String(defaultDims) : "",
+    batchSize: String(view.batchSize ?? 32),
+    apiKey: "",
+    clearKey: false,
+  };
+}
+
+export function resolveDraftBaseUrl(draft: EmbeddingDraft, presets: EmbeddingPresetView[], connections: LlmView[]): string {
+  if (draft.mode === "preset") {
+    return presets.find((p) => p.id === draft.preset)?.baseUrl ?? "";
+  }
+  if (draft.mode === "connection") {
+    return connections.find((c) => c.id === draft.connectionId)?.baseUrl ?? "";
+  }
+  return draft.baseUrl.trim().replace(/\/+$/, "");
+}
+
+export function requiresReindexConfirmation(saved: EmbeddingAdminView, draft: EmbeddingDraft, connections: LlmView[]): boolean {
+  if (!saved.enabled || saved.generation < 1 || !draft.enabled) return false;
+  const nextDims = Number(draft.dimensions.trim());
+  const prevBaseUrl = (saved.baseUrl ?? "").replace(/\/+$/, "");
+  const nextBaseUrl = resolveDraftBaseUrl(draft, saved.presets, connections).replace(/\/+$/, "");
+  return saved.model !== draft.model.trim() || saved.dimensions !== nextDims || prevBaseUrl !== nextBaseUrl;
+}
+
+export function validateEmbeddingDraft(
+  draft: EmbeddingDraft,
+  saved: EmbeddingAdminView,
+  connections: LlmView[],
+): { ok: true; payload: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const batchSize = Number(draft.batchSize.trim());
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 256) {
+    errors.batchSize = "Размер пакета должен быть целым числом от 1 до 256";
+  }
+
+  const presetSpec = saved.presets.find((p) => p.id === draft.preset);
+  const model = draft.model.trim();
+  const dimsRaw = draft.dimensions.trim();
+  const dimensions = dimsRaw ? Number(dimsRaw) : undefined;
+
+  if (draft.enabled) {
+    if (!model) errors.model = "Укажите имя модели эмбеддингов";
+    if (draft.mode === "local" && !draft.baseUrl.trim()) {
+      errors.baseUrl = "Нужен адрес API";
+    }
+    if (draft.mode === "connection") {
+      const conn = connections.find((c) => c.id === draft.connectionId && c.status === "open");
+      if (!conn) errors.connectionId = "Выберите открытое подключение LLM";
+    }
+    if (dimensions === undefined || !Number.isInteger(dimensions) || dimensions < 64 || dimensions > 4000) {
+      errors.dimensions = "Размерность должна быть от 64 до 4000 (нажмите «Проверить»)";
+    }
+    if (draft.mode === "preset" && presetSpec?.requiresKey) {
+      const hasEffectiveKey = Boolean(draft.apiKey.trim()) || (saved.hasKey && !draft.clearKey && saved.mode !== "connection");
+      if (!hasEffectiveKey) {
+        errors.apiKey = "Введите API-ключ провайдера";
+      }
+    }
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+
+  const payload: Record<string, unknown> = {
+    enabled: draft.enabled,
+    mode: draft.mode,
+    batchSize,
+    ...(draft.mode === "preset" ? { preset: draft.preset } : {}),
+    ...(draft.mode === "local" && draft.baseUrl.trim() ? { baseUrl: draft.baseUrl.trim() } : {}),
+    ...(draft.mode === "connection" && draft.connectionId ? { connectionId: draft.connectionId } : {}),
+    ...(model ? { model } : {}),
+    ...(dimensions !== undefined && Number.isInteger(dimensions) ? { dimensions } : {}),
+  };
+  if (draft.mode !== "connection") {
+    if (draft.clearKey) payload.apiKey = "";
+    else if (draft.apiKey.trim()) payload.apiKey = draft.apiKey.trim();
+  }
+  return { ok: true, payload };
+}
+
+const EMBEDDING_PROBE_ERRORS: Record<string, string> = {
+  unauthorized: "Провайдер отклонил ключ.",
+  unreachable: "Адрес недоступен.",
+  timeout: "Провайдер не ответил за 10 секунд.",
+  unsupported_dimensions: "Размерность вектора вне допустимого диапазона 64–4000.",
+  invalid_response: "Сервер вернул некорректный ответ /embeddings.",
+  connection_closed: "Выбранное подключение LLM закрыто.",
+};
+
+export function embeddingProbeError(t: T, e?: string): string {
+  if (!e) return t("Проверка не прошла.");
+  if (EMBEDDING_PROBE_ERRORS[e]) return t(EMBEDDING_PROBE_ERRORS[e]);
+  return t("Провайдер ответил ошибкой ({code}).", { code: e.replace("http_", "HTTP ") });
+}
+
+export function EmbeddingSettings({ items, edit, onSaved }: { items: LlmView[]; edit: boolean; onSaved: (message: string) => void }) {
+  const t = useT();
+  const path = "/admin/settings/llm/embedding";
+  const current = useOne<EmbeddingAdminView>(path);
+  const [draft, setDraft] = useState<EmbeddingDraft | null>(null);
+  const [probe, setProbe] = useState<EmbeddingProbeView | "busy" | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmReindex, setConfirmReindex] = useState(false);
+
+  if (current.error) return <Notice tone="bad">{current.error}</Notice>;
+  if (!current.data) return null;
+
+  const saved = current.data;
+  const form = draft ?? toEmbeddingDraft(saved);
+  const openConnections = items.filter((c) => c.status === "open");
+  const presetSpec = saved.presets.find((p) => p.id === form.preset) ?? saved.presets[0];
+
+  const update = (patch: Partial<EmbeddingDraft>) => {
+    setDraft({ ...form, ...patch });
+    setFieldErr({});
+    setError(null);
+  };
+
+  const pickMode = (mode: EmbeddingMode) => {
+    if (mode === "preset") {
+      const p = presetSpec ?? saved.presets[0];
+      update({
+        mode,
+        preset: p?.id ?? "openai",
+        baseUrl: p?.baseUrl ?? "",
+        model: p?.models[0]?.id ?? "",
+        dimensions: p?.models[0]?.defaultDimensions ? String(p.models[0].defaultDimensions) : "",
+        clearKey: false,
+      });
+    } else if (mode === "local") {
+      update({
+        mode,
+        baseUrl: saved.mode === "local" && saved.baseUrl ? saved.baseUrl : "",
+        model: saved.mode === "local" && saved.model ? saved.model : "",
+        dimensions: saved.mode === "local" && saved.dimensions ? String(saved.dimensions) : "",
+        clearKey: false,
+      });
+    } else {
+      const firstOpen = openConnections[0];
+      update({
+        mode,
+        connectionId: form.connectionId || firstOpen?.id || "",
+        model: saved.mode === "connection" && saved.model ? saved.model : (firstOpen?.defaultModel ?? firstOpen?.models[0]?.id ?? ""),
+        dimensions: saved.mode === "connection" && saved.dimensions ? String(saved.dimensions) : "",
+        clearKey: false,
+      });
+    }
+    setProbe(null);
+  };
+
+  const pickPreset = (preset: EmbeddingPresetId) => {
+    const spec = saved.presets.find((p) => p.id === preset);
+    update({
+      preset,
+      baseUrl: spec?.baseUrl ?? "",
+      model: spec?.models[0]?.id ?? "",
+      dimensions: spec?.models[0]?.defaultDimensions ? String(spec.models[0].defaultDimensions) : "",
+    });
+    setProbe(null);
+  };
+
+  const runProbe = async () => {
+    setError(null);
+    if (!form.model.trim()) {
+      setFieldErr({ model: t("Укажите имя модели эмбеддингов") });
+      return;
+    }
+    setProbe("busy");
+    try {
+      const body: Record<string, unknown> = {
+        mode: form.mode,
+        model: form.model.trim(),
+        ...(form.mode === "preset" ? { preset: form.preset } : {}),
+        ...(form.mode === "local" && form.baseUrl.trim() ? { baseUrl: form.baseUrl.trim() } : {}),
+        ...(form.mode === "connection" && form.connectionId ? { connectionId: form.connectionId } : {}),
+        ...(form.mode !== "connection" && form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+      };
+      const res = await api<EmbeddingProbeView>(`${path}/probe`, { method: "POST", body });
+      setProbe(res);
+      if (res.ok && res.dimensions) {
+        update({ dimensions: String(res.dimensions) });
+      }
+    } catch (e) {
+      setProbe({
+        ok: false,
+        latencyMs: 0,
+        error: e instanceof ApiError ? e.message : undefined,
+      });
+    }
+  };
+
+  const commitSave = async () => {
+    const check = validateEmbeddingDraft(form, saved, items);
+    if (!check.ok) {
+      setFieldErr(Object.fromEntries(Object.entries(check.errors).map(([k, v]) => [k, t(v)])));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<EmbeddingAdminView>(path, { method: "PUT", body: check.payload });
+      current.setData(updated);
+      setDraft(null);
+      setProbe(null);
+      onSaved(t("Настройка модели эмбеддингов сохранена."));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("Не удалось сохранить"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveClick = () => {
+    const check = validateEmbeddingDraft(form, saved, items);
+    if (!check.ok) {
+      setFieldErr(Object.fromEntries(Object.entries(check.errors).map(([k, v]) => [k, t(v)])));
+      return;
+    }
+    if (requiresReindexConfirmation(saved, form, items)) {
+      setConfirmReindex(true);
+      return;
+    }
+    void commitSave();
+  };
+
+  return (
+    <Card testId="llm-embedding">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium">{t("Модель эмбеддингов")}</h3>
+            {saved.enabled ? (
+              <Badge tone="ok" testId="embedding-status">
+                {t("включена")} · v{saved.generation}
+              </Badge>
+            ) : (
+              <Badge testId="embedding-status">{t("выключена")}</Badge>
+            )}
+            {saved.hasKey ? (
+              <Badge tone="ok" testId="embedding-has-key">
+                <KeyRound className="me-1 inline h-3 w-3" />
+                {t("ключ сохранён")}
+              </Badge>
+            ) : null}
+            {saved.connectionClosed ? <Badge tone="bad">{t("подключение закрыто")}</Badge> : null}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("Используется для гибридного векторного поиска по файлам пространств. Ключ API хранится только в vault.")}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">{form.enabled ? t("Векторный поиск включён") : t("Только текстовый поиск")}</span>
+          <Toggle checked={form.enabled} disabled={!edit || busy} testId="embedding-enabled" onChange={(enabled) => update({ enabled })} />
+        </div>
+      </div>
+
+      {saved.connectionClosed ? (
+        <Notice tone="bad">{t("Привязанное подключение LLM закрыто или удалено — векторный поиск приостановлен до обновления настройки.")}</Notice>
+      ) : null}
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <label className="grid gap-1.5 text-xs">
+          {t("Источник модели")}
+          <Choice<EmbeddingMode>
+            value={form.mode}
+            disabled={!edit || busy}
+            testId="embedding-mode"
+            className="w-full justify-between"
+            options={[
+              { value: "preset", label: t("Внешний провайдер (пресет)") },
+              { value: "local", label: t("Локальный / OpenAI-совместимый") },
+              { value: "connection", label: t("Существующее подключение LLM") },
+            ]}
+            onChange={pickMode}
+          />
+        </label>
+
+        {form.mode === "preset" ? (
+          <label className="grid gap-1.5 text-xs">
+            {t("Провайдер")}
+            <Choice<EmbeddingPresetId>
+              value={form.preset}
+              disabled={!edit || busy}
+              testId="embedding-preset"
+              className="w-full justify-between"
+              options={saved.presets.map((p) => ({ value: p.id, label: p.label, hint: p.baseUrl.replace(/^https?:\/\//, "") }))}
+              onChange={pickPreset}
+            />
+          </label>
+        ) : form.mode === "connection" ? (
+          <label className="grid gap-1.5 text-xs">
+            {t("Подключение LLM")}
+            <Choice<string>
+              value={form.connectionId}
+              disabled={!edit || busy || openConnections.length === 0}
+              testId="embedding-connection"
+              className="w-full justify-between"
+              options={openConnections.map((c) => ({ value: c.id, label: c.title, hint: c.baseUrl }))}
+              onChange={(connectionId) => update({ connectionId })}
+            />
+            {fieldErr.connectionId ? <span className="text-xs text-destructive">{fieldErr.connectionId}</span> : null}
+          </label>
+        ) : (
+          <Field
+            label={t("Адрес OpenAI-совместимого сервера (baseUrl)")}
+            value={form.baseUrl}
+            onChange={(baseUrl) => update({ baseUrl })}
+            testId="embedding-base-url"
+            invalid={fieldErr.baseUrl}
+            hint={t("Например: http://tei.internal:8080/v1 или http://ollama:11434/v1")}
+          />
+        )}
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-3">
+        {form.mode === "preset" && presetSpec ? (
+          <label className="grid gap-1.5 text-xs">
+            {t("Модель")}
+            <Choice<string>
+              value={form.model}
+              disabled={!edit || busy}
+              testId="embedding-model-select"
+              className="w-full justify-between"
+              options={presetSpec.models.map((m) => ({ value: m.id, label: m.label }))}
+              onChange={(model) => {
+                const found = presetSpec.models.find((m) => m.id === model);
+                update({ model, ...(found ? { dimensions: String(found.defaultDimensions) } : {}) });
+              }}
+            />
+            {fieldErr.model ? <span className="text-xs text-destructive">{fieldErr.model}</span> : null}
+          </label>
+        ) : (
+          <Field
+            label={t("Имя модели")}
+            value={form.model}
+            onChange={(model) => update({ model })}
+            testId="embedding-model"
+            invalid={fieldErr.model}
+            hint={t("Например: BAAI/bge-m3")}
+          />
+        )}
+
+        <Field
+          label={t("Размерность вектора (64–4000)")}
+          value={form.dimensions}
+          onChange={(dimensions) => update({ dimensions })}
+          testId="embedding-dimensions"
+          invalid={fieldErr.dimensions}
+          hint={t("Определяется автоматически кнопкой «Проверить»")}
+        />
+
+        <Field
+          label={t("Размер пакета (batchSize)")}
+          value={form.batchSize}
+          onChange={(batchSize) => update({ batchSize })}
+          testId="embedding-batch-size"
+          invalid={fieldErr.batchSize}
+        />
+      </div>
+
+      {form.mode !== "connection" && edit ? (
+        <div className="mt-4 grid gap-2 md:grid-cols-2 md:items-end">
+          <Field
+            label={form.mode === "local" ? t("API-ключ (необязательно для локального сервера)") : t("API-ключ провайдера")}
+            type="password"
+            value={form.apiKey}
+            onChange={(apiKey) => update({ apiKey, clearKey: false })}
+            testId="embedding-api-key"
+            invalid={fieldErr.apiKey}
+            hint={saved.hasKey && !form.clearKey ? t("Оставьте пустым, чтобы сохранить текущий ключ в vault.") : undefined}
+          />
+          {form.mode === "local" && saved.hasKey && !form.clearKey ? (
+            <Button variant="ghost" onClick={() => update({ apiKey: "", clearKey: true })} data-testid="embedding-clear-key">
+              {t("Удалить сохранённый ключ")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {probe && probe !== "busy" ? (
+        <div className="mt-3">
+          {probe.ok ? (
+            <Notice tone="ok" testId="embedding-probe-ok">
+              {t("Подключение работает: {dims} изм., {ms} мс.", { dims: probe.dimensions ?? 0, ms: probe.latencyMs })}
+            </Notice>
+          ) : (
+            <Notice tone="bad" testId="embedding-probe-error">
+              {embeddingProbeError(t, probe.error)}
+            </Notice>
+          )}
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-destructive" data-testid="embedding-error">
+          {error}
+        </p>
+      ) : null}
+
+      {edit ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" disabled={busy || probe === "busy"} onClick={() => void runProbe()} data-testid="embedding-probe">
+            {probe === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {t("Проверить")}
+          </Button>
+          <Button disabled={busy} onClick={handleSaveClick} data-testid="embedding-save">
+            {t("Сохранить")}
+          </Button>
+          {draft ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setDraft(null);
+                setProbe(null);
+                setFieldErr({});
+                setError(null);
+              }}
+            >
+              {t("Отмена")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {confirmReindex ? (
+        <Confirm
+          title={t("Сменить модель эмбеддингов?")}
+          object={`${saved.model ?? "—"} (${saved.dimensions ?? 0}) → ${form.model.trim()} (${form.dimensions.trim()})`}
+          consequences={t("Запустится фоновая переиндексация контекстов нового поколения. Поиск продолжит работать на текущем индексе до её завершения.")}
+          action={t("Сменить и переиндексировать")}
+          onConfirm={async () => {
+            await commitSave();
+          }}
+          onClose={() => setConfirmReindex(false)}
+        />
       ) : null}
     </Card>
   );

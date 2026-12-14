@@ -7,6 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { useList } from "@/lib/use-list";
 import { Confirm } from "@/components/confirm";
 import { Page } from "@/components/page";
+import { parseOptionalUnits } from "@/components/quota-bar";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
 import type { Can } from "@/components/console";
@@ -19,7 +20,13 @@ export interface RoleRow {
   allowRoots: boolean;
   allowWrite: boolean;
   uploadFileTypes: string[];
-  limits: { maxSteps: number; maxTokens: number; maxRunSeconds: number };
+  limits: {
+    maxSteps: number;
+    maxTokens: number;
+    maxRunSeconds: number;
+    sessionQuotaUnits?: number | null;
+    weeklyQuotaUnits?: number | null;
+  };
   grants: string[];
   console: string[];
   users: number;
@@ -183,10 +190,51 @@ function RoleCard({
 }) {
   const { t, locale } = useI18n();
   const [policy, setPolicy] = useState({ allowRoots: role.allowRoots, allowWrite: role.allowWrite, types: role.uploadFileTypes.join(", ") });
+  const [limitsForm, setLimitsForm] = useState({
+    maxSteps: String(role.limits.maxSteps),
+    maxTokens: String(role.limits.maxTokens),
+    maxRunSeconds: String(role.limits.maxRunSeconds),
+    sessionQuotaUnits: role.limits.sessionQuotaUnits != null ? String(role.limits.sessionQuotaUnits) : "",
+    weeklyQuotaUnits: role.limits.weeklyQuotaUnits != null ? String(role.limits.weeklyQuotaUnits) : "",
+  });
+  const [savingLimits, setSavingLimits] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const canGrants = can("admin:roles:write");
   const canPolicy = can("admin:roles:update");
+  const canLimits = can("admin:roles:update") || can("admin:policy:write");
+
+  const saveLimits = async () => {
+    setMsg(null);
+    const maxSteps = Number(limitsForm.maxSteps.trim());
+    const maxTokens = Number(limitsForm.maxTokens.trim());
+    const maxRunSeconds = Number(limitsForm.maxRunSeconds.trim());
+    const sessionQuotaUnits = parseOptionalUnits(limitsForm.sessionQuotaUnits);
+    const weeklyQuotaUnits = parseOptionalUnits(limitsForm.weeklyQuotaUnits);
+    if (
+      !Number.isInteger(maxSteps) || maxSteps < 1 ||
+      !Number.isInteger(maxTokens) || maxTokens < 1_000 ||
+      !Number.isInteger(maxRunSeconds) || maxRunSeconds < 10 ||
+      Number.isNaN(sessionQuotaUnits) ||
+      Number.isNaN(weeklyQuotaUnits)
+    ) {
+      setMsg({ tone: "bad", text: t("Проверьте числовые значения лимитов и квот.") });
+      return;
+    }
+    setSavingLimits(true);
+    try {
+      await api(`/admin/roles/${role.id}/limits`, {
+        method: "PUT",
+        body: { maxSteps, maxTokens, maxRunSeconds, sessionQuotaUnits, weeklyQuotaUnits },
+      });
+      await onSaved();
+      setMsg({ tone: "ok", text: t("Лимиты и квоты роли сохранены.") });
+    } catch (e) {
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Лимиты не сохранены") });
+    } finally {
+      setSavingLimits(false);
+    }
+  };
 
   const savePolicy = async () => {
     setMsg(null);
@@ -259,10 +307,55 @@ function RoleCard({
       <Card title={t("Права")} testId="role-grants">
         <RoleAccessEditor roleId={role.id} roleName={role.name} initial={{ grants: role.grants, console: role.console }} canEdit={canGrants} onSaved={onSaved} />
       </Card>
-      <Card title={t("Лимиты запусков")}>
-        <p className="text-sm text-muted-foreground">
+      <Card title={t("Лимиты запусков и квоты")} testId="role-limits">
+        <p className="mb-3 text-xs text-muted-foreground">
           {t("шагов {steps} · токенов {tokens} · до {min} мин", { steps: role.limits.maxSteps, tokens: role.limits.maxTokens.toLocaleString(locale), min: Math.round(role.limits.maxRunSeconds / 60) })}
         </p>
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field
+              label={t("Макс. шагов за запуск")}
+              value={limitsForm.maxSteps}
+              onChange={(v) => canLimits && setLimitsForm({ ...limitsForm, maxSteps: v })}
+              testId="role-max-steps"
+            />
+            <Field
+              label={t("Макс. токенов за запуск")}
+              value={limitsForm.maxTokens}
+              onChange={(v) => canLimits && setLimitsForm({ ...limitsForm, maxTokens: v })}
+              testId="role-max-tokens"
+            />
+            <Field
+              label={t("Таймаут запуска (сек)")}
+              value={limitsForm.maxRunSeconds}
+              onChange={(v) => canLimits && setLimitsForm({ ...limitsForm, maxRunSeconds: v })}
+              testId="role-max-run-seconds"
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label={t("Сессионная квота (взвешенные ед.)")}
+              hint={t("Пусто — наследует базовую настройку организации.")}
+              value={limitsForm.sessionQuotaUnits}
+              onChange={(v) => canLimits && setLimitsForm({ ...limitsForm, sessionQuotaUnits: v })}
+              testId="role-session-quota"
+            />
+            <Field
+              label={t("Недельная квота (взвешенные ед.)")}
+              hint={t("Пусто — наследует базовую настройку организации.")}
+              value={limitsForm.weeklyQuotaUnits}
+              onChange={(v) => canLimits && setLimitsForm({ ...limitsForm, weeklyQuotaUnits: v })}
+              testId="role-weekly-quota"
+            />
+          </div>
+          {canLimits ? (
+            <div className="flex justify-end">
+              <Button disabled={savingLimits} onClick={() => void saveLimits()} data-testid="role-limits-save">
+                {t("Сохранить лимиты")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       </Card>
       {confirmDelete ? (
         <DeleteRoleConfirm

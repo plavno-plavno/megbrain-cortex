@@ -2653,4 +2653,209 @@ describe('группа 11: консоль администратора', () => {
       expect(await admPage.getByTestId('dangers').count()).toBe(0);
     });
   });
+
+  describe('token-quotas: управление квотами в админ-консоли', () => {
+    afterEach(async () => {
+      // Restore default quota_policy so other suites are unaffected.
+      await ds().query(
+        `UPDATE "quota_policy"
+            SET "session_window_hours" = 5,
+                "weekly_reset_day" = 1,
+                "weekly_reset_hour" = 0,
+                "timezone" = 'UTC',
+                "input_weight" = 0.25,
+                "cached_input_weight" = 0.05,
+                "output_weight" = 1,
+                "default_session_quota_units" = NULL,
+                "default_weekly_quota_units" = NULL,
+                "tenant_session_quota_units" = NULL,
+                "tenant_weekly_quota_units" = NULL
+          WHERE "id" = 1`,
+      );
+    });
+
+    it('/settings/quotas: client-admin редактирует и сохраняет политику, security-officer видит read-only', async () => {
+      const { page: admPage } = await admin();
+      await admPage.getByTestId('nav-settings').click();
+      await admPage.getByTestId('nav-settings-quotas').click();
+      await admPage.getByTestId('quotas-settings').waitFor();
+
+      await admPage.getByTestId('quota-session-hours').fill('6');
+      await admPage.getByTestId('quota-timezone').fill('Europe/Moscow');
+      await admPage.getByTestId('quota-default-session').fill('2500000');
+      await admPage.getByTestId('quota-tenant-weekly').fill('100000000');
+      await admPage.getByTestId('quota-policy-save').click();
+      await admPage.getByTestId('quota-policy-msg').waitFor();
+
+      // Reload page and confirm persistence.
+      await admPage.goto(`${adminUrl}/settings/quotas`);
+      await admPage.getByTestId('quotas-settings').waitFor();
+      expect(
+        await admPage.getByTestId('quota-session-hours').inputValue(),
+      ).toBe('6');
+      expect(await admPage.getByTestId('quota-timezone').inputValue()).toBe(
+        'Europe/Moscow',
+      );
+      expect(
+        await admPage.getByTestId('quota-default-session').inputValue(),
+      ).toBe('2500000');
+
+      // Security officer has admin:policy:read only -> read-only notice, no save button.
+      const { page: offPage } = await officer();
+      await offPage.goto(`${adminUrl}/settings/quotas`);
+      await offPage.getByTestId('quotas-settings').waitFor();
+      await offPage.getByTestId('quotas-readonly').waitFor();
+      expect(await offPage.getByTestId('quota-policy-save').count()).toBe(0);
+    });
+
+    it('роли: редактирование лимитов запусков и возобновляемых квот роли', async () => {
+      const testRole = await createRole(t, [], slug('qrole'));
+      const { page } = await admin();
+      await page.getByTestId('nav-roles').click();
+      await page
+        .getByTestId('role-row')
+        .filter({ hasText: testRole.name })
+        .click();
+      await page.getByTestId('role-card').waitFor();
+
+      await page.getByTestId('role-max-tokens').fill('600000');
+      await page.getByTestId('role-session-quota').fill('1500000');
+      await page.getByTestId('role-weekly-quota').fill('10000000');
+      await page.getByTestId('role-limits-save').click();
+      await page.getByTestId('role-msg').waitFor();
+
+      const [saved] = await ds().query(
+        `SELECT "maxTokens", "session_quota_units", "weekly_quota_units" FROM "role" WHERE id = $1`,
+        [testRole.id],
+      );
+      expect(Number(saved.maxTokens)).toBe(600000);
+      expect(Number(saved.session_quota_units)).toBe(1500000);
+      expect(Number(saved.weekly_quota_units)).toBe(10000000);
+    });
+
+    it('департаменты и пользователи: бюджет подразделения, оверрайд, бонус и сброс окна', async () => {
+      const parentName = `HQ-${slug('p')}`;
+      const childName = `R&D-${slug('c')}`;
+      const parent = await ds().getRepository(Department).save({
+        name: parentName,
+        source: 'manual',
+        parentId: null,
+        ancestors: [],
+        sessionQuotaUnits: '2000000',
+        weeklyQuotaUnits: '10000000',
+      });
+      await ds().query(`UPDATE departments SET ancestors = $1 WHERE id = $2`, [
+        [parent.id],
+        parent.id,
+      ]);
+      const child = await ds()
+        .getRepository(Department)
+        .save({
+          name: childName,
+          source: 'manual',
+          parentId: parent.id,
+          ancestors: [parent.id],
+        });
+      await ds().query(`UPDATE departments SET ancestors = $1 WHERE id = $2`, [
+        [parent.id, child.id],
+        child.id,
+      ]);
+      const emp = await userWith('employee');
+      await ds().query(`UPDATE "user" SET "departmentId" = $1 WHERE id = $2`, [
+        child.id,
+        emp.user.id,
+      ]);
+
+      const { page } = await admin();
+      // 1. Department card: ancestor budget shown, edit own budget, grant bonus, reset session window.
+      await page.getByTestId('nav-departments').click();
+      await page
+        .getByTestId('department-row')
+        .filter({ hasText: childName })
+        .click();
+      await page.getByTestId('department-quotas').waitFor();
+      await page.getByTestId('dept-quota-ancestors').waitFor();
+
+      await page.getByTestId('dept-session-quota').fill('500000');
+      await page.getByTestId('dept-weekly-quota').fill('3000000');
+      await page.getByTestId('dept-quotas-save').click();
+      await page.getByTestId('dept-quotas-msg').waitFor();
+
+      await page.getByTestId('dept-quota-bonus').click();
+      await page.getByTestId('bonus-dialog').waitFor();
+      await page.getByTestId('bonus-units').fill('100000');
+      await page.getByTestId('bonus-reason').fill('quarterly launch');
+      await page.getByTestId('bonus-ok').click();
+      await page.getByTestId('bonus-dialog').waitFor({ state: 'detached' });
+      await expect(
+        page.getByTestId('dept-quota-session-bar').textContent(),
+      ).resolves.toContain('600');
+
+      await page.getByTestId('dept-quota-reset').click();
+      await page.getByTestId('confirm-reason').fill('reset dept test');
+      await page.getByTestId('confirm-ok').click();
+      await page.getByTestId('confirm').waitFor({ state: 'detached' });
+
+      // 2. User card: shows quotas + department budget, override CRUD, bonus and reset.
+      await openUser(page, emp.email);
+      await page.getByTestId('user-quotas').waitFor();
+      await page.getByTestId('user-quota-dept').waitFor();
+
+      await page.getByTestId('user-override-session').fill('900000');
+      await page.getByTestId('user-override-note').fill('VIP analyst');
+      await page.getByTestId('user-override-save').click();
+      await page.getByTestId('user-quota-override-badge').waitFor();
+
+      await page.getByTestId('user-quota-bonus').click();
+      await page.getByTestId('bonus-units').fill('50000');
+      await page.getByTestId('bonus-reason').fill('urgent report');
+      await page.getByTestId('bonus-ok').click();
+      await page.getByTestId('bonus-dialog').waitFor({ state: 'detached' });
+      await expect(
+        page.getByTestId('user-quota-session-bar').textContent(),
+      ).resolves.toContain('950');
+
+      await page.getByTestId('user-quota-reset').click();
+      await page.getByTestId('confirm-reason').fill('reset user test');
+      await page.getByTestId('confirm-ok').click();
+      await page.getByTestId('confirm').waitFor({ state: 'detached' });
+
+      await page.getByTestId('user-override-delete').click();
+      await page
+        .getByTestId('user-quota-override-badge')
+        .waitFor({ state: 'detached' });
+    });
+
+    it('подключения LLM: сохранение costMultiplier у модели', async () => {
+      const connId = slug('qllm');
+      const { page } = await admin();
+      await page.getByTestId('nav-settings').click();
+      await page.getByTestId('nav-settings-llm').click();
+      await page.getByTestId('llm-settings').waitFor();
+
+      await page.getByTestId('llm-add').click();
+      await page.getByTestId('llm-form').waitFor();
+      await page.getByTestId('llm-title').fill('Quota LLM');
+      await page.getByTestId('llm-id').fill(connId);
+      await page.getByTestId('llm-url').fill('http://127.0.0.1:11434/v1');
+      await page.getByTestId('llm-model-manual').fill('claude-opus');
+      await page.getByTestId('llm-model-add').click();
+
+      const multInput = page.getByTestId('llm-model-multiplier-claude-opus');
+      await multInput.waitFor();
+      await multInput.fill('3.5');
+      await page.getByTestId('llm-save').click();
+      await page.getByTestId('llm-msg').waitFor();
+
+      // Re-open connection and verify multiplier round-tripped from DB.
+      await page.getByTestId('llm-row').filter({ hasText: connId }).click();
+      await page.getByTestId('llm-form').waitFor();
+      expect(
+        await page.getByTestId('llm-model-multiplier-claude-opus').inputValue(),
+      ).toBe('3.5');
+
+      // Clean up test LLM connection.
+      await ds().query(`DELETE FROM "llm_connection" WHERE id = $1`, [connId]);
+    });
+  });
 });

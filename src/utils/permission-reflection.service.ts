@@ -190,6 +190,10 @@ export class PermissionReflectionService implements OnModuleInit {
           import('../modules/spaces/admin-spaces.controller').then(
             (m) => m.AdminSpacesController,
           ),
+        () =>
+          import('../modules/quotas/quotas.controller').then(
+            (m) => m.AdminQuotasController,
+          ),
       ];
 
       // Load all controllers in parallel

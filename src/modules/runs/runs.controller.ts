@@ -19,6 +19,7 @@ import {
   AuthorizeRunRequest,
   DelegatedDataSourcePath,
   RenewRunRequest,
+  ReportUsageRequest,
   UpgradeRunRequest,
 } from '@megabrain/contracts/cortex';
 
@@ -33,6 +34,7 @@ import { userRef } from '@utils/ids/external-id';
 import { User } from '@usersModule/entities/user.entity';
 import { AuditService } from '@modules/audit/audit.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { QuotasService } from '@modules/quotas/quotas.service';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { BuiltinTool, toolKey } from '@modules/tools/builtin-tool.entity';
@@ -50,7 +52,10 @@ const parse = <T>(schema: z.ZodType<T>, raw: unknown): T => {
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/runs', version: VERSION_NEUTRAL })
 export class InternalRunsController {
-  constructor(private readonly runs: RunsService) {}
+  constructor(
+    private readonly runs: RunsService,
+    private readonly quotas: QuotasService,
+  ) {}
 
   @Post()
   @HttpCode(200)
@@ -80,6 +85,13 @@ export class InternalRunsController {
     if (!hash)
       throw new InternalError(400, 'invalid_request', 'hash is required');
     return this.runs.permissions(runId, hash);
+  }
+
+  @Post(':runId/usage')
+  @HttpCode(200)
+  @Internal('internal:runtime')
+  reportUsage(@Param('runId') runId: string, @Body() raw: unknown) {
+    return this.quotas.recordUsage(runId, parse(ReportUsageRequest, raw));
   }
 }
 

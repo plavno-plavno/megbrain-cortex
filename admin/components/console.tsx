@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -27,6 +27,7 @@ const McpAccessSection = dynamic(() => import("./sections/mcp-access").then((m) 
 const LlmSettingsSection = dynamic(() => import("./sections/llm-settings").then((m) => m.LlmSettingsSection), { ssr: false });
 const DirectorySection = dynamic(() => import("./sections/directory").then((m) => m.DirectorySection), { ssr: false });
 const LanguageSection = dynamic(() => import("./sections/language").then((m) => m.LanguageSection), { ssr: false });
+const QuotasSection = dynamic(() => import("./sections/quotas").then((m) => m.QuotasSection), { ssr: false });
 
 export interface Access {
   user: { id: string; email: string; name: string | null; language: string };
@@ -98,6 +99,7 @@ const SECTIONS = [
     need: [],
     children: [
       { key: "language", label: "Язык", icon: Languages, need: [] },
+      { key: "quotas", label: "Квоты и лимиты", icon: Gauge, need: ["admin:policy:read"] },
       { key: "llm", label: "Подключения LLM", icon: BrainCircuit, need: ["admin:settings:read"] },
       { key: "mcp", label: "Доступ через MCP", icon: PlugZap, need: ["admin:settings:read"] },
       { key: "directory", label: "Active Directory", icon: Network, need: ["admin:settings:read"] },
@@ -316,6 +318,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
         {current.key === "audit" && <AuditSection />}
         {current.key === "settings" && settingsSub === "language" ? <LanguageSection /> : null}
+        {current.key === "settings" && settingsSub === "quotas" ? <QuotasSection can={can} /> : null}
         {current.key === "settings" && settingsSub === "llm" ? <LlmSettingsSection can={can} /> : null}
         {current.key === "settings" && settingsSub === "mcp" ? <McpAccessSection can={can} /> : null}
         {current.key === "settings" && settingsSub === "directory" ? <DirectorySection can={can} /> : null}

@@ -6,11 +6,17 @@ import {
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { BuiltinTool } from './builtin-tool.entity';
 import {
+  CONTEXT_LIST_TOOL_KEY,
+  CONTEXT_READ_TOOL_KEY,
+  CONTEXT_SEARCH_TOOL_KEY,
   DOC_CREATE_TOOL_KEY,
   DOC_EDIT_TOOL_KEY,
   DOC_READ_TOOL_KEY,
   DOCX_MEDIA_TYPE,
   PLATFORM_CLIENT_FACING_TOOL_KEYS,
+  PLATFORM_CONTEXT_RELEASE,
+  PLATFORM_CONTEXT_TOOLS,
+  PLATFORM_CONTEXT_TOOL_KEYS,
   PLATFORM_DOC_RELEASE,
   PLATFORM_DOC_TOOLS,
   PLATFORM_DOC_TOOL_KEYS,
@@ -268,7 +274,8 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
   it('PLATFORM_DOC_TOOLS содержит 3 платформенных инструмента DOCX с очередью docs и JSON-схемами', () => {
     expect(PLATFORM_DOC_RELEASE).toBe('platform:docx-editor@1');
     expect(PLATFORM_DOC_TOOLS).toHaveLength(3);
-    expect(PLATFORM_TOOLS).toHaveLength(11);
+    expect(PLATFORM_CONTEXT_TOOLS).toHaveLength(3);
+    expect(PLATFORM_TOOLS).toHaveLength(14);
     expect(PLATFORM_DOC_TOOL_KEYS).toEqual([
       DOC_CREATE_TOOL_KEY,
       DOC_READ_TOOL_KEY,
@@ -279,6 +286,9 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
       DOC_CREATE_TOOL_KEY,
       DOC_READ_TOOL_KEY,
       DOC_EDIT_TOOL_KEY,
+      CONTEXT_SEARCH_TOOL_KEY,
+      CONTEXT_READ_TOOL_KEY,
+      CONTEXT_LIST_TOOL_KEY,
     ]);
 
     const byKey = new Map(
@@ -418,6 +428,24 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
     const attached = await svc.listAutoAttach('client-facing');
     expect(attached).toEqual([
       {
+        ref: CONTEXT_LIST_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'space',
+        managedByPlatform: true,
+      },
+      {
+        ref: CONTEXT_READ_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'space',
+        managedByPlatform: true,
+      },
+      {
+        ref: CONTEXT_SEARCH_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'space',
+        managedByPlatform: true,
+      },
+      {
         ref: DOC_CREATE_TOOL_KEY,
         riskClass: 'read',
         queue: 'docs',
@@ -483,6 +511,72 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
     ).rejects.toMatchObject({ response: { code: 'tool_conflict' } });
 
     for (const name of ['doc.create', 'doc.read', 'doc.edit']) {
+      await expect(
+        svc.setRiskClass(name, 1, 'write', 'user:1'),
+      ).rejects.toMatchObject({
+        response: { code: 'platform_tool_immutable' },
+      });
+    }
+    expect(policy.bump).not.toHaveBeenCalled();
+  });
+
+  it('PLATFORM_CONTEXT_TOOLS регистрируются идемпотентно на очереди space, защищены от смены очереди (409) и риска (403)', async () => {
+    expect(PLATFORM_CONTEXT_RELEASE).toBe('platform:space-context@1');
+    const { svc, store, policy } = makeHarness(
+      PLATFORM_CONTEXT_TOOLS.map((t) => ({
+        ...t,
+        release: PLATFORM_CONTEXT_RELEASE,
+      })),
+    );
+
+    const rereg = await svc.register(
+      {
+        release: 'workers-ctx-1',
+        tools: [
+          {
+            name: 'context.search',
+            version: 1,
+            queue: 'space',
+            description: 's',
+          },
+          {
+            name: 'context.read',
+            version: 1,
+            queue: 'space',
+            description: 'r',
+          },
+          {
+            name: 'context.list',
+            version: 1,
+            queue: 'space',
+            description: 'l',
+          },
+        ],
+      },
+      'technical:workers',
+    );
+    expect(rereg).toEqual({ registered: 0, unchanged: 3 });
+    for (const key of PLATFORM_CONTEXT_TOOL_KEYS) {
+      expect(store.get(key)).toMatchObject({
+        queue: 'space',
+        riskClass: 'read',
+        systemOnly: false,
+        autoAttach: 'client-facing',
+        managedByPlatform: true,
+      });
+    }
+
+    await expect(
+      svc.register(
+        {
+          release: 'workers-bad-ctx-queue',
+          tools: [{ name: 'context.search', version: 1, queue: 'docs' }],
+        },
+        'technical:workers',
+      ),
+    ).rejects.toMatchObject({ response: { code: 'tool_conflict' } });
+
+    for (const name of ['context.search', 'context.read', 'context.list']) {
       await expect(
         svc.setRiskClass(name, 1, 'write', 'user:1'),
       ).rejects.toMatchObject({

@@ -18,12 +18,13 @@ import { cn } from "@/lib/utils";
 import { Page } from "@/components/page";
 import { Pager } from "@/components/pager";
 import { Confirm } from "@/components/confirm";
+import { BonusDialog, formatResetTime, parseOptionalUnits, QuotaProgressRow, type DepartmentQuotaSummaryView, type UserQuotaSnapshotView } from "@/components/quota-bar";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Pills, Row, Toggle } from "@/components/ui/fields";
 import { Choice } from "@/components/builder/controls";
 import { useDepartments, type DepartmentLine } from "@/lib/departments";
 import type { Can } from "@/components/console";
-import { useT } from "@/lib/i18n";
+import { useI18n, useT } from "@/lib/i18n";
 import { DeviceRows, type DeviceView } from "./devices";
 import { RunTraceView } from "./run-trace";
 
@@ -52,6 +53,34 @@ interface UserCard extends UserRow {
   disabledByDirectory: boolean;
   devices: DeviceView[];
   provisioning: Provisioning;
+}
+interface AdminUserQuotasView {
+  userId: number;
+  snapshot: UserQuotaSnapshotView;
+  effective: {
+    user: {
+      sessionLimit: number | null;
+      weeklyLimit: number | null;
+      roleMaxSession: number | null;
+      roleMaxWeekly: number | null;
+      override: {
+        sessionQuotaUnits: number | null;
+        weeklyQuotaUnits: number | null;
+        expiresAt: string | null;
+        note: string | null;
+        active: boolean;
+      } | null;
+    };
+  };
+  departments: DepartmentQuotaSummaryView[];
+}
+
+function isoToLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export const STATUS = { active: "активен", disabled: "отключён" } as const;
@@ -307,6 +336,8 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
         </ul>
       </Card>
 
+      <UserQuotasCard key={u.id} id={u.id} label={`${u.name ?? u.email} (${u.email})`} can={can} />
+
       <Card
         title={t("Подготовка рабочего места")}
         testId="user-provisioning"
@@ -360,6 +391,255 @@ function UserCardView({ id, can, roles, lines, onBack }: { id: number; can: Can;
         />
       ) : null}
     </Page>
+  );
+}
+
+function UserQuotasCard({ id, label, can }: { id: number; label: string; can: Can }) {
+  const { t, locale } = useI18n();
+  const q = useOne<AdminUserQuotasView>(`/admin/users/${id}/quotas`);
+  const [sessionDraft, setSessionDraft] = useState<string | null>(null);
+  const [weeklyDraft, setWeeklyDraft] = useState<string | null>(null);
+  const [expiresDraft, setExpiresDraft] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [resetWin, setResetWin] = useState<"session" | "weekly" | null>(null);
+  const [bonusOpen, setBonusOpen] = useState(false);
+  const canEdit = can("admin:policy:write");
+
+  const data = q.data;
+  const ov = data?.effective.user.override ?? null;
+  const sessionStr = sessionDraft ?? (ov?.sessionQuotaUnits != null ? String(ov.sessionQuotaUnits) : "");
+  const weeklyStr = weeklyDraft ?? (ov?.weeklyQuotaUnits != null ? String(ov.weeklyQuotaUnits) : "");
+  const expiresStr = expiresDraft ?? isoToLocalInput(ov?.expiresAt ?? null);
+  const noteStr = noteDraft ?? (ov?.note ?? "");
+
+  const parsedSession = parseOptionalUnits(sessionStr);
+  const parsedWeekly = parseOptionalUnits(weeklyStr);
+  const sessionErr = Number.isNaN(parsedSession) ? t("Введите неотрицательное целое число или оставьте пустым") : null;
+  const weeklyErr = Number.isNaN(parsedWeekly) ? t("Введите неотрицательное целое число или оставьте пустым") : null;
+  const parsedExpires = expiresStr.trim() ? new Date(expiresStr) : null;
+  const expiresErr = parsedExpires && Number.isNaN(parsedExpires.getTime()) ? t("Укажите корректную дату и время") : null;
+  const invalid = Boolean(sessionErr || weeklyErr || expiresErr);
+
+  const clearDrafts = () => {
+    setSessionDraft(null);
+    setWeeklyDraft(null);
+    setExpiresDraft(null);
+    setNoteDraft(null);
+  };
+
+  const saveOverride = async () => {
+    if (invalid) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const updated = await api<AdminUserQuotasView>(`/admin/users/${id}/quotas/override`, {
+        method: "PUT",
+        body: {
+          sessionQuotaUnits: parsedSession,
+          weeklyQuotaUnits: parsedWeekly,
+          expiresAt: parsedExpires ? parsedExpires.toISOString() : null,
+          note: noteStr.trim() || null,
+        },
+      });
+      q.setData(updated);
+      clearDrafts();
+      setMsg({ tone: "ok", text: t("Персональное исключение сохранено.") });
+    } catch (e) {
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось сохранить") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteOverride = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const updated = await api<AdminUserQuotasView>(`/admin/users/${id}/quotas/override`, {
+        method: "DELETE",
+        body: {},
+      });
+      q.setData(updated);
+      clearDrafts();
+      setMsg({ tone: "ok", text: t("Персональное исключение снято.") });
+    } catch (e) {
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось выполнить действие") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title={t("Квоты и расход")}
+      testId="user-quotas"
+      actions={
+        data?.snapshot.blocked ? (
+          <Badge tone="bad" testId="user-quota-blocked">
+            {t("Заблокирован по квоте")}
+          </Badge>
+        ) : ov?.active ? (
+          <Badge tone="ok" testId="user-quota-override-badge">
+            {t("Персональный лимит")}
+          </Badge>
+        ) : null
+      }
+    >
+      {q.error ? <Notice tone="bad">{q.error}</Notice> : null}
+      {msg ? (
+        <div className="mb-3">
+          <Notice tone={msg.tone} testId="user-quotas-msg">
+            {msg.text}
+          </Notice>
+        </div>
+      ) : null}
+      {!data ? (
+        <p className="text-sm text-muted-foreground">{t("Загрузка…")}</p>
+      ) : (
+        <div className="space-y-4">
+          {data.snapshot.blockedBy ? (
+            <Notice tone="bad" testId="user-quota-blocked-reason">
+              {data.snapshot.blockedBy.scope === "department"
+                ? t("Исчерпан бюджет подразделения «{dept}». Сброс: {time}.", {
+                    dept: data.snapshot.blockedBy.departmentName ?? "",
+                    time: formatResetTime(data.snapshot.blockedBy.resetsAt, locale) ?? data.snapshot.blockedBy.resetsAt,
+                  })
+                : data.snapshot.blockedBy.scope === "tenant"
+                  ? t("Исчерпан общий лимит организации. Сброс: {time}.", {
+                      time: formatResetTime(data.snapshot.blockedBy.resetsAt, locale) ?? data.snapshot.blockedBy.resetsAt,
+                    })
+                  : t("Исчерпана личная квота пользователя. Сброс: {time}.", {
+                      time: formatResetTime(data.snapshot.blockedBy.resetsAt, locale) ?? data.snapshot.blockedBy.resetsAt,
+                    })}
+            </Notice>
+          ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <QuotaProgressRow
+              label={t("Сессионное окно ({h} ч)", { h: data.snapshot.sessionWindowHours })}
+              state={data.snapshot.session}
+              testId="user-quota-session-bar"
+            />
+            <QuotaProgressRow
+              label={t("Недельный лимит")}
+              state={data.snapshot.weekly}
+              testId="user-quota-weekly-bar"
+            />
+          </div>
+
+          {data.snapshot.department ? (
+            <div className="space-y-2 border-t border-border pt-3" data-testid="user-quota-dept">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t("Бюджет подразделения «{name}»", { name: data.snapshot.department.departmentName })}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <QuotaProgressRow label={t("Сессионный бюджет")} state={data.snapshot.department.session} />
+                <QuotaProgressRow label={t("Недельный бюджет")} state={data.snapshot.department.weekly} />
+              </div>
+            </div>
+          ) : null}
+
+          {canEdit ? (
+            <div className="space-y-4 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t("Персональное исключение (переопределяет лимиты ролей и политики)")}
+                </p>
+                {ov && !ov.active ? <Badge tone="warn">{t("Срок истёк")}</Badge> : null}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label={t("Персональный сессионный лимит (ед.)")}
+                  value={sessionStr}
+                  onChange={setSessionDraft}
+                  testId="user-override-session"
+                  invalid={sessionErr}
+                  hint={t("Пусто — по ролям и политике")}
+                />
+                <Field
+                  label={t("Персональный недельный лимит (ед.)")}
+                  value={weeklyStr}
+                  onChange={setWeeklyDraft}
+                  testId="user-override-weekly"
+                  invalid={weeklyErr}
+                  hint={t("Пусто — по ролям и политике")}
+                />
+                <Field
+                  label={t("Действует до")}
+                  type="datetime-local"
+                  value={expiresStr}
+                  onChange={setExpiresDraft}
+                  testId="user-override-expires"
+                  invalid={expiresErr}
+                  hint={t("Пусто — бессрочно")}
+                />
+                <Field
+                  label={t("Комментарий")}
+                  value={noteStr}
+                  onChange={setNoteDraft}
+                  testId="user-override-note"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button disabled={busy || invalid} onClick={() => void saveOverride()} data-testid="user-override-save">
+                  {t("Сохранить исключение")}
+                </Button>
+                {ov ? (
+                  <Button variant="outline" disabled={busy} onClick={() => void deleteOverride()} data-testid="user-override-delete">
+                    {t("Снять исключение")}
+                  </Button>
+                ) : null}
+                <Button variant="outline" disabled={busy} onClick={() => setResetWin("session")} data-testid="user-quota-reset">
+                  {t("Сбросить сессионное окно")}
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => setResetWin("weekly")} data-testid="user-quota-reset-weekly">
+                  {t("Сбросить недельное окно")}
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => setBonusOpen(true)} data-testid="user-quota-bonus">
+                  {t("Выдать бонус")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {resetWin ? (
+        <Confirm
+          title={resetWin === "session" ? t("Сбросить сессионное окно пользователя?") : t("Сбросить недельное окно пользователя?")}
+          object={label}
+          consequences={t("Текущий счётчик расхода и временный бонус этого окна будут обнулены. Действие запишется в журнал аудита.")}
+          action={t("Сбросить")}
+          onClose={() => setResetWin(null)}
+          onConfirm={async (reason) => {
+            const updated = await api<AdminUserQuotasView>(`/admin/users/${id}/quotas/reset`, {
+              method: "POST",
+              body: { window: resetWin, reason },
+            });
+            q.setData(updated);
+            setMsg({ tone: "ok", text: t("Окно квоты сброшено.") });
+          }}
+        />
+      ) : null}
+
+      {bonusOpen ? (
+        <BonusDialog
+          title={t("Выдать бонус пользователю")}
+          object={label}
+          onClose={() => setBonusOpen(false)}
+          onConfirm={async (window, units, reason) => {
+            const updated = await api<AdminUserQuotasView>(`/admin/users/${id}/quotas/bonus`, {
+              method: "POST",
+              body: { window, units, reason },
+            });
+            q.setData(updated);
+            setMsg({ tone: "ok", text: t("Бонус выдан.") });
+          }}
+        />
+      ) : null}
+    </Card>
   );
 }
 

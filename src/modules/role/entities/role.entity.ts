@@ -53,6 +53,13 @@ export class RoleEntity extends EntityHelper {
   @Column({ type: 'bigint', default: 5_368_709_120 })
   spaceQuotaBytes: string;
 
+  /** Renewable weighted token quotas (token-quotas): nullable = inherit tenant policy defaults / unlimited. */
+  @Column({ name: 'session_quota_units', type: 'bigint', nullable: true })
+  sessionQuotaUnits: string | null;
+
+  @Column({ name: 'weekly_quota_units', type: 'bigint', nullable: true })
+  weeklyQuotaUnits: string | null;
+
   /**
    * Default permissions already granted to this role by the built-in roles seed. Newly added permissions
    * (from routes introduced in a newer version) are backfilled by the seed, while permissions revoked by an admin are not restored.

@@ -100,6 +100,26 @@ export class LlmAdminController {
     return this.llm.setHarnessModel(body, userRef(req.user.id));
   }
 
+  /** Embedding model settings for Space Context hybrid search (`embedding-model-settings`). */
+  @Get('embedding')
+  @Permission(READ)
+  embedding() {
+    return this.llm.getEmbeddingModel();
+  }
+
+  @Put('embedding')
+  @Permission(EDIT)
+  setEmbedding(@Body() body: unknown, @Request() req: { user: User }) {
+    return this.llm.setEmbeddingModel(body, userRef(req.user.id));
+  }
+
+  @Post('embedding/probe')
+  @HttpCode(200)
+  @Permission(EDIT)
+  probeEmbedding(@Body() body: unknown) {
+    return this.llm.probeEmbedding(body);
+  }
+
   @Patch(':id')
   @Permission(EDIT)
   async update(
@@ -128,6 +148,12 @@ export class InternalLlmController {
   @Internal('internal:runtime')
   engines() {
     return this.llm.engines();
+  }
+
+  @Get('embedding')
+  @Internal('internal:runtime')
+  embedding() {
+    return this.llm.getInternalEmbeddingConfig();
   }
 
   @Get()

@@ -10,6 +10,7 @@ import type { LlmProviderKind } from '@megabrain/contracts/cortex';
 export interface LlmModel {
   id: string;
   label?: string;
+  costMultiplier?: number;
 }
 
 /**

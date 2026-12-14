@@ -929,6 +929,28 @@ export class SpacesService {
       throw new InternalError(403, 'forbidden', 'not a space member');
     }
 
+    let deptAncestors: number[] | undefined;
+    if (user.department) {
+      if (
+        Array.isArray(user.department.ancestors) &&
+        user.department.ancestors.length > 0
+      ) {
+        deptAncestors = user.department.ancestors;
+      } else if (typeof user.department.id === 'number') {
+        try {
+          const rows = (await this.ds.query(
+            'SELECT ancestors FROM departments WHERE id = $1',
+            [user.department.id],
+          )) as Array<{ ancestors?: number[] | null }>;
+          const anc = rows?.[0]?.ancestors;
+          deptAncestors =
+            Array.isArray(anc) && anc.length > 0 ? anc : [user.department.id];
+        } catch {
+          deptAncestors = [user.department.id];
+        }
+      }
+    }
+
     const iat = Math.floor(Date.now() / 1000);
     const exp = iat + this.cortex.capabilityTokenTtlSec;
     const pv = await this.policy.current(this.ds.manager);
@@ -943,6 +965,7 @@ export class SpacesService {
       tenant: this.cortex.tenant,
       space_id: `shared:${spaceId}`,
       space_role: member.role,
+      ...(deptAncestors?.length ? { dept_ancestors: deptAncestors } : {}),
       pv,
     });
 
@@ -1066,11 +1089,20 @@ export class SpacesService {
       first_name: string | null;
       last_name: string | null;
       status_id: number | null;
+      department_id: number | null;
+      department_name: string | null;
+      department_path: string | null;
     }[] = await m.query(
       `SELECT sm."subject_id", sm."role", sm."added_by", sm."added_at",
-              u."email", u."firstName" AS first_name, u."lastName" AS last_name, u."statusId" AS status_id
+              u."email", u."firstName" AS first_name, u."lastName" AS last_name, u."statusId" AS status_id,
+              d.id AS department_id, d.name AS department_name,
+              (SELECT string_agg(parent.name, ' / ' ORDER BY path.ord)
+                 FROM unnest(d.ancestors) WITH ORDINALITY AS path(id, ord)
+                 JOIN departments parent ON parent.id = path.id
+                WHERE parent."archivedAt" IS NULL) AS department_path
          FROM "space_member" sm
          JOIN "user" u ON u."id" = sm."subject_id"
+         LEFT JOIN departments d ON d.id = u."departmentId" AND d."archivedAt" IS NULL
         WHERE sm."space_id" = $1 AND sm."subject_type" = 'user'
         ORDER BY sm."role" ASC, sm."subject_id" ASC`,
       [spaceId],
@@ -1138,6 +1170,9 @@ export class SpacesService {
         ref: userRef(mb.subject_id),
         email: mb.email,
         name: [mb.first_name, mb.last_name].filter(Boolean).join(' ') || null,
+        departmentId: mb.department_id ?? null,
+        departmentName: mb.department_name ?? null,
+        departmentPath: mb.department_path ?? mb.department_name ?? null,
         active: mb.status_id === StatusEnum.active,
         role: mb.role,
         addedBy: mb.added_by,

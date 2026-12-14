@@ -378,6 +378,11 @@ describe('RunsService.compute (личная и Space авторизация)', (
       expect(isForbiddenPageBuilderTool('doc.parse@2', 'docs')).toBe(true);
       expect(isForbiddenPageBuilderTool('custom.docx@1', 'docs')).toBe(true);
       expect(isForbiddenPageBuilderTool('space.read@1', 'space')).toBe(true);
+      expect(isForbiddenPageBuilderTool('context.search@1', 'space')).toBe(
+        true,
+      );
+      expect(isForbiddenPageBuilderTool('context.read@1', 'space')).toBe(true);
+      expect(isForbiddenPageBuilderTool('context.list@1', 'space')).toBe(true);
       expect(isForbiddenPageBuilderTool('space.save_artifact@1', 'space')).toBe(
         true,
       );
@@ -626,9 +631,16 @@ describe('RunsService.compute (личная и Space авторизация)', (
         }),
         getRepository: (entity: unknown) => {
           if (entity === User) {
+            const getUser = (id: number) => ({
+              id,
+              status: { id: StatusEnum.active },
+              ...(id === 2
+                ? { department: { id: 12, ancestors: [1, 4, 12] } }
+                : {}),
+            });
             return {
-              findOne: ({ where: { id } }: any) =>
-                Promise.resolve({ id, status: { id: StatusEnum.active } }),
+              findOne: ({ where: { id } }: any) => Promise.resolve(getUser(id)),
+              findOneBy: ({ id }: any) => Promise.resolve(getUser(id)),
             };
           }
           if (entity === Agent) {
@@ -1046,6 +1058,101 @@ describe('RunsService.compute (личная и Space авторизация)', (
       expect(issuedTokens.get(parentAfterResume.token)!.can_run_agents).toEqual(
         [PAGE_BUILDER_AGENT_ID],
       );
+
+      // 12. Renewable quotas integration (token-quotas): JWT quota claim + 429 quota_exceeded on authorize/renew.
+      let quotaVerdict: {
+        exhausted: boolean;
+        budget?: any;
+        exceeded?: any;
+      } = {
+        exhausted: false,
+        budget: {
+          remainingUnits: 12_500,
+          limitingScope: 'user',
+          limitingWindow: 'session',
+          resetsAt: '2026-12-12T20:00:00.000Z',
+          weights: {
+            input: 0.25,
+            cachedInput: 0.05,
+            output: 1,
+            modelMultiplier: 1,
+          },
+        },
+      };
+      const quotaSvc = new RunsService(
+        ds,
+        authz,
+        tools,
+        connections,
+        keys,
+        policy,
+        config,
+        { checkForRun: jest.fn(() => Promise.resolve(quotaVerdict)) } as any,
+      );
+      const withQuota = await quotaSvc.authorize({
+        runId: 'run-quota-ok',
+        userId: 'user:1',
+        agentId: 'sales-report',
+        version: 1,
+      });
+      expect(issuedTokens.get(withQuota.token)!.quota).toEqual(
+        quotaVerdict.budget,
+      );
+
+      // Exhausted -> 429 quota_exceeded on both authorize and renew
+      const exceededDetail = {
+        scope: 'department',
+        window: 'weekly',
+        limit: 50_000,
+        used: 50_000,
+        remaining: 0,
+        resetsAt: '2026-12-14T00:00:00.000Z',
+        departmentName: 'Sales',
+      };
+      quotaVerdict = { exhausted: true, exceeded: exceededDetail };
+      await expect(
+        quotaSvc.authorize({
+          runId: 'run-quota-blocked',
+          userId: 'user:1',
+          agentId: 'sales-report',
+          version: 1,
+        }),
+      ).rejects.toMatchObject({
+        status: 429,
+        response: { code: 'quota_exceeded', quota: exceededDetail },
+      });
+      await expect(
+        quotaSvc.renew('run-quota-ok', withQuota.token),
+      ).rejects.toMatchObject({
+        status: 429,
+        response: { code: 'quota_exceeded', quota: exceededDetail },
+      });
+
+      // No limits configured -> quota claim omitted
+      quotaVerdict = { exhausted: false };
+      const unlimited = await quotaSvc.authorize({
+        runId: 'run-quota-unlimited',
+        userId: 'user:1',
+        agentId: 'sales-report',
+        version: 1,
+      });
+      expect(issuedTokens.get(unlimited.token)!.quota).toBeUndefined();
+
+      // 13. Space Context (`space-context-stage-1`): dept_ancestors claim populated when user has department and omitted otherwise.
+      expect(issuedTokens.get(unlimited.token)!.dept_ancestors).toBeUndefined();
+      const withDept = await svc.authorize({
+        runId: 'run-dept-ctx',
+        userId: 'user:2',
+        agentId: 'sales-report',
+        version: 1,
+      });
+      expect(issuedTokens.get(withDept.token)!.dept_ancestors).toEqual([
+        1, 4, 12,
+      ]);
+      const renewedDept = await svc.renew('run-dept-ctx', withDept.token);
+      expect(issuedTokens.get(renewedDept.token)!.dept_ancestors).toEqual([
+        1, 4, 12,
+      ]);
     });
   });
 });

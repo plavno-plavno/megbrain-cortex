@@ -2,6 +2,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -9,16 +10,32 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import {
+  EmbeddingModelMode,
+  EmbeddingPresetId,
   HarnessEngines,
   LlmProviderKind,
+  type InternalEmbeddingConfig,
   type LlmConnectionInfo,
 } from '@megabrain/contracts/cortex';
 import { AuditService } from '@modules/audit/audit.service';
 import { VaultKv } from '@modules/mailbox/vault-kv';
+import { OutboxService } from '@modules/outbox/outbox.service';
+import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import type { LanguageModel } from 'ai';
+import {
+  EMBEDDING_PRESET_MAP,
+  EMBEDDING_PRESETS,
+  type EmbeddingPresetSpec,
+} from './embedding-presets';
 import { LlmConnection, type LlmModel } from './llm-connection.entity';
 import { languageModelOf } from './llm-client';
 import { SystemSetting } from './system-setting.entity';
+
+export { EMBEDDING_PRESET_MAP, EMBEDDING_PRESETS };
+export const EMBEDDING_KEY = 'llm.embedding_model';
+export const EMBEDDING_SECRET_PATH = 'megabrain/llm/embedding';
+export const EMBEDDING_SECRET_REF = `${EMBEDDING_SECRET_PATH}#apiKey`;
+const MAX_EMBEDDING_PROBE_BYTES = 512 * 1024;
 
 /** Provider API key in vault; cortex stores only the `path#apiKey` reference. */
 export const llmSecretPath = (id: string) => `megabrain/llm/${id}`;
@@ -46,6 +63,7 @@ export type HarnessModelRef = z.infer<typeof HarnessModel>;
 const Model = z.object({
   id: z.string().trim().min(1).max(200),
   label: z.string().trim().max(200).optional(),
+  costMultiplier: z.number().min(0.1).max(100).optional(),
 });
 
 const Create = z.object({
@@ -102,6 +120,73 @@ export interface ProbeResult {
   error?: string;
 }
 
+export interface StoredEmbeddingSetting {
+  enabled: boolean;
+  mode: EmbeddingModelMode;
+  preset?: EmbeddingPresetId;
+  baseUrl?: string;
+  connectionId?: string;
+  model?: string;
+  dimensions?: number;
+  batchSize: number;
+  secretRef?: string | null;
+  generation: number;
+}
+
+export interface EmbeddingAdminView {
+  enabled: boolean;
+  mode: EmbeddingModelMode;
+  preset?: EmbeddingPresetId;
+  baseUrl?: string;
+  connectionId?: string;
+  model?: string;
+  dimensions?: number;
+  batchSize: number;
+  generation: number;
+  hasKey: boolean;
+  connectionClosed?: boolean;
+  presets: readonly EmbeddingPresetSpec[];
+}
+
+export interface EmbeddingProbeResult {
+  ok: boolean;
+  dimensions?: number;
+  latencyMs: number;
+  error?: string;
+}
+
+const EmbeddingUpdate = z.object({
+  enabled: z.boolean(),
+  mode: EmbeddingModelMode.default('preset'),
+  preset: EmbeddingPresetId.optional(),
+  baseUrl: z.url().max(1000).optional(),
+  connectionId: z.string().regex(LLM_ID).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+  dimensions: z.number().int().min(64).max(4000).optional(),
+  batchSize: z.number().int().min(1).max(256).default(32),
+  /** Write-only API key: omit to preserve existing secret, empty string removes it. */
+  apiKey: z.string().max(4000).optional(),
+});
+
+const EmbeddingProbe = z.object({
+  mode: EmbeddingModelMode,
+  preset: EmbeddingPresetId.optional(),
+  baseUrl: z.url().max(1000).optional(),
+  connectionId: z.string().regex(LLM_ID).optional(),
+  model: z.string().trim().min(1).max(200),
+  dimensions: z.number().int().min(64).max(4000).optional(),
+  apiKey: z.string().max(4000).optional(),
+});
+
+const DEFAULT_EMBEDDING_SETTING: StoredEmbeddingSetting = {
+  enabled: false,
+  mode: 'preset',
+  preset: 'openai',
+  batchSize: 32,
+  secretRef: null,
+  generation: 0,
+};
+
 /** LLM connections in system settings: keys live in vault, runtime receives references only. */
 @Injectable()
 export class LlmService {
@@ -109,6 +194,8 @@ export class LlmService {
     @InjectDataSource() private readonly ds: DataSource,
     private readonly vault: VaultKv,
     private readonly audit: AuditService,
+    @Optional() private readonly outbox?: OutboxService,
+    @Optional() private readonly policy?: PolicyVersionService,
   ) {}
 
   async engines(): Promise<HarnessEngines> {
@@ -326,6 +413,9 @@ export class LlmService {
         subjectId: id,
         details: { changed, key: keyChange },
       });
+      if (before.status !== 'closed' && c.status === 'closed') {
+        await this.notifyIfLinkedEmbeddingAffected(m, id);
+      }
       return c;
     });
   }
@@ -341,6 +431,7 @@ export class LlmService {
         subjectId: id,
         details: { kind: c.kind, baseUrl: c.baseUrl },
       });
+      await this.notifyIfLinkedEmbeddingAffected(m, id);
     });
     if (c.secretRef)
       await this.vault.remove(llmSecretPath(id)).catch(() => undefined);
@@ -505,5 +596,508 @@ export class LlmService {
       ? ((await this.vault.get(llmSecretPath(c.id)))?.apiKey ?? undefined)
       : undefined;
     return { model: languageModelOf(c, ref.id, key), ref };
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Embedding model settings (`embedding-model-settings`)
+  // -------------------------------------------------------------------------------------------
+
+  private async readEmbeddingSetting(
+    m: EntityManager = this.ds.manager,
+  ): Promise<StoredEmbeddingSetting> {
+    const row = await m
+      .getRepository(SystemSetting)
+      .findOneBy({ key: EMBEDDING_KEY });
+    if (!row || typeof row.value !== 'object' || row.value === null) {
+      return { ...DEFAULT_EMBEDDING_SETTING };
+    }
+    const v = row.value as Partial<StoredEmbeddingSetting>;
+    return {
+      enabled: Boolean(v.enabled),
+      mode: v.mode ?? 'preset',
+      ...(v.preset ? { preset: v.preset } : {}),
+      ...(v.baseUrl ? { baseUrl: v.baseUrl } : {}),
+      ...(v.connectionId ? { connectionId: v.connectionId } : {}),
+      ...(v.model ? { model: v.model } : {}),
+      ...(typeof v.dimensions === 'number' ? { dimensions: v.dimensions } : {}),
+      batchSize:
+        typeof v.batchSize === 'number' &&
+        v.batchSize >= 1 &&
+        v.batchSize <= 256
+          ? v.batchSize
+          : 32,
+      secretRef: v.secretRef ?? null,
+      generation:
+        typeof v.generation === 'number' && v.generation >= 0
+          ? v.generation
+          : 0,
+    };
+  }
+
+  private async notifyIfLinkedEmbeddingAffected(
+    m: EntityManager,
+    connectionId: string,
+  ): Promise<void> {
+    if (!this.outbox) return;
+    const emb = await this.readEmbeddingSetting(m);
+    if (
+      emb.enabled &&
+      emb.mode === 'connection' &&
+      emb.connectionId === connectionId
+    ) {
+      const pv = this.policy ? await this.policy.current(m) : 0;
+      await this.outbox.enqueue(m, {
+        type: 'llm.embedding_model_changed',
+        pv,
+        enabled: false,
+        generation: emb.generation,
+      });
+    }
+  }
+
+  /** Admin view of `llm.embedding_model`: exposes `hasKey`, never the API key value. */
+  async getEmbeddingModel(): Promise<EmbeddingAdminView> {
+    const cur = await this.readEmbeddingSetting();
+    let hasKey = Boolean(cur.secretRef);
+    let connectionClosed: boolean | undefined;
+    let resolvedBaseUrl = cur.baseUrl;
+
+    if (cur.mode === 'preset' && cur.preset) {
+      resolvedBaseUrl =
+        EMBEDDING_PRESET_MAP[cur.preset]?.baseUrl ?? cur.baseUrl;
+    } else if (cur.mode === 'connection' && cur.connectionId) {
+      const conn = await this.repo.findOneBy({ id: cur.connectionId });
+      if (!conn || conn.status !== 'open') {
+        connectionClosed = true;
+        hasKey = false;
+      } else {
+        hasKey = Boolean(conn.secretRef);
+        resolvedBaseUrl = conn.baseUrl;
+      }
+    }
+
+    return {
+      enabled: cur.enabled,
+      mode: cur.mode,
+      ...(cur.preset ? { preset: cur.preset } : {}),
+      ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+      ...(cur.connectionId ? { connectionId: cur.connectionId } : {}),
+      ...(cur.model ? { model: cur.model } : {}),
+      ...(cur.dimensions !== undefined ? { dimensions: cur.dimensions } : {}),
+      batchSize: cur.batchSize,
+      generation: cur.generation,
+      hasKey,
+      ...(connectionClosed ? { connectionClosed } : {}),
+      presets: EMBEDDING_PRESETS,
+    };
+  }
+
+  /** Runtime internal view (`GET /internal/v1/llm-connections/embedding`): flat config with `secretRef` only. */
+  async getInternalEmbeddingConfig(): Promise<InternalEmbeddingConfig> {
+    const cur = await this.readEmbeddingSetting();
+    if (!cur.enabled || !cur.model) {
+      return {
+        enabled: false,
+        generation: cur.generation,
+        batchSize: cur.batchSize,
+      };
+    }
+
+    if (cur.mode === 'connection') {
+      if (!cur.connectionId) {
+        return {
+          enabled: false,
+          generation: cur.generation,
+          batchSize: cur.batchSize,
+        };
+      }
+      const conn = await this.repo.findOneBy({ id: cur.connectionId });
+      if (!conn || conn.status !== 'open') {
+        return {
+          enabled: false,
+          generation: cur.generation,
+          batchSize: cur.batchSize,
+        };
+      }
+      return {
+        enabled: true,
+        baseUrl: conn.baseUrl,
+        secretRef: conn.secretRef,
+        model: cur.model,
+        ...(cur.dimensions !== undefined ? { dimensions: cur.dimensions } : {}),
+        batchSize: cur.batchSize,
+        generation: cur.generation,
+      };
+    }
+
+    const baseUrl =
+      cur.mode === 'preset' && cur.preset
+        ? EMBEDDING_PRESET_MAP[cur.preset]?.baseUrl
+        : cur.baseUrl;
+    if (!baseUrl) {
+      return {
+        enabled: false,
+        generation: cur.generation,
+        batchSize: cur.batchSize,
+      };
+    }
+    return {
+      enabled: true,
+      baseUrl,
+      secretRef: cur.secretRef ?? null,
+      model: cur.model,
+      ...(cur.dimensions !== undefined ? { dimensions: cur.dimensions } : {}),
+      batchSize: cur.batchSize,
+      generation: cur.generation,
+    };
+  }
+
+  /** Updates `llm.embedding_model`, writes/deletes Vault key, bumps `generation` on vector-space change, audits, and emits outbox event. */
+  async setEmbeddingModel(
+    raw: unknown,
+    actor: string,
+  ): Promise<EmbeddingAdminView> {
+    const parsed = EmbeddingUpdate.safeParse(raw);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_embedding_settings',
+        message: 'invalid embedding model settings',
+        errors: parsed.error.issues.map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+    }
+    const input = parsed.data;
+    const prev = await this.readEmbeddingSetting();
+
+    let resolvedBaseUrl: string | undefined;
+    let resolvedDimensions = input.dimensions;
+    let linkedConn: LlmConnection | null = null;
+
+    if (input.mode === 'preset') {
+      if (!input.preset) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_embedding_settings',
+          message: 'preset is required when mode is preset',
+          errors: [{ path: 'preset', message: 'required' }],
+        });
+      }
+      const spec = EMBEDDING_PRESET_MAP[input.preset];
+      resolvedBaseUrl = spec.baseUrl;
+      if (!resolvedDimensions && input.model) {
+        resolvedDimensions = spec.models.find(
+          (m) => m.id === input.model,
+        )?.defaultDimensions;
+      }
+    } else if (input.mode === 'local') {
+      resolvedBaseUrl = input.baseUrl?.replace(/\/+$/, '');
+      if (input.enabled && !resolvedBaseUrl) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_embedding_settings',
+          message: 'baseUrl is required for local embedding server',
+          errors: [{ path: 'baseUrl', message: 'required' }],
+        });
+      }
+    } else if (input.mode === 'connection') {
+      if (!input.connectionId) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_embedding_settings',
+          message: 'connectionId is required when mode is connection',
+          errors: [{ path: 'connectionId', message: 'required' }],
+        });
+      }
+      linkedConn = await this.repo.findOneBy({ id: input.connectionId });
+      if (!linkedConn || linkedConn.status !== 'open') {
+        throw new UnprocessableEntityException({
+          code: 'invalid_embedding_settings',
+          message: 'referenced LLM connection does not exist or is closed',
+          errors: [{ path: 'connectionId', message: 'not open' }],
+        });
+      }
+      resolvedBaseUrl = linkedConn.baseUrl;
+    }
+
+    if (input.enabled) {
+      if (!input.model) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_embedding_settings',
+          message: 'model is required when embedding is enabled',
+          errors: [{ path: 'model', message: 'required' }],
+        });
+      }
+      if (
+        !resolvedDimensions ||
+        resolvedDimensions < 64 ||
+        resolvedDimensions > 4000
+      ) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_embedding_settings',
+          message:
+            'dimensions (64..4000) is required when embedding is enabled',
+          errors: [{ path: 'dimensions', message: 'required (64..4000)' }],
+        });
+      }
+    }
+
+    // Handle Vault secret updates (never written to Postgres)
+    let nextSecretRef: string | null =
+      input.mode === 'connection' ? null : (prev.secretRef ?? null);
+    let keyChange: 'set' | 'removed' | null = null;
+    if (input.mode !== 'connection' && input.apiKey !== undefined) {
+      const cleaned = cleanKey(input.apiKey);
+      if (cleaned) {
+        this.requireVault();
+        await this.vault.put(EMBEDDING_SECRET_PATH, { apiKey: cleaned });
+        nextSecretRef = EMBEDDING_SECRET_REF;
+        keyChange = 'set';
+      } else {
+        if (this.vault.configured) {
+          await this.vault.remove(EMBEDDING_SECRET_PATH).catch(() => undefined);
+        }
+        nextSecretRef = null;
+        keyChange = 'removed';
+      }
+    }
+
+    if (
+      input.enabled &&
+      input.mode === 'preset' &&
+      input.preset &&
+      EMBEDDING_PRESET_MAP[input.preset].requiresKey &&
+      !nextSecretRef
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_embedding_settings',
+        message: 'apiKey is required for external embedding preset',
+        errors: [{ path: 'apiKey', message: 'required' }],
+      });
+    }
+
+    const prevBaseUrl =
+      prev.mode === 'preset' && prev.preset
+        ? EMBEDDING_PRESET_MAP[prev.preset]?.baseUrl
+        : prev.mode === 'connection' && prev.connectionId
+          ? ((await this.repo.findOneBy({ id: prev.connectionId }))?.baseUrl ??
+            prev.baseUrl)
+          : prev.baseUrl;
+
+    const vectorSpaceChanged =
+      input.enabled &&
+      (prev.generation === 0 ||
+        prev.model !== input.model ||
+        prev.dimensions !== resolvedDimensions ||
+        prevBaseUrl !== resolvedBaseUrl);
+    const nextGeneration = vectorSpaceChanged
+      ? prev.generation + 1
+      : prev.generation;
+
+    const next: StoredEmbeddingSetting = {
+      enabled: input.enabled,
+      mode: input.mode,
+      ...(input.mode === 'preset' && input.preset
+        ? { preset: input.preset }
+        : {}),
+      ...(input.mode === 'local' && resolvedBaseUrl
+        ? { baseUrl: resolvedBaseUrl }
+        : input.mode === 'preset' && resolvedBaseUrl
+          ? { baseUrl: resolvedBaseUrl }
+          : {}),
+      ...(input.mode === 'connection' && input.connectionId
+        ? { connectionId: input.connectionId }
+        : {}),
+      ...(input.model ? { model: input.model } : {}),
+      ...(resolvedDimensions !== undefined
+        ? { dimensions: resolvedDimensions }
+        : {}),
+      batchSize: input.batchSize,
+      secretRef: nextSecretRef,
+      generation: nextGeneration,
+    };
+
+    await this.ds.transaction(async (m) => {
+      await m.getRepository(SystemSetting).save({
+        key: EMBEDDING_KEY,
+        value: next as unknown as Record<string, unknown>,
+        updatedBy: actor,
+      });
+      await this.audit.record(m, {
+        actor,
+        action: 'llm.embedding_model_set',
+        subjectType: 'system_setting',
+        subjectId: EMBEDDING_KEY,
+        details: {
+          before: {
+            enabled: prev.enabled,
+            mode: prev.mode,
+            model: prev.model ?? null,
+            dimensions: prev.dimensions ?? null,
+            generation: prev.generation,
+          },
+          after: {
+            enabled: next.enabled,
+            mode: next.mode,
+            preset: next.preset ?? null,
+            connectionId: next.connectionId ?? null,
+            model: next.model ?? null,
+            dimensions: next.dimensions ?? null,
+            batchSize: next.batchSize,
+            generation: next.generation,
+            hasKey: Boolean(nextSecretRef || linkedConn?.secretRef),
+            keyChange,
+          },
+        },
+      });
+      if (this.outbox) {
+        const pv = this.policy ? await this.policy.current(m) : 0;
+        await this.outbox.enqueue(m, {
+          type: 'llm.embedding_model_changed',
+          pv,
+          enabled: next.enabled,
+          ...(next.enabled && next.model ? { model: next.model } : {}),
+          ...(next.enabled && next.dimensions !== undefined
+            ? { dimensions: next.dimensions }
+            : {}),
+          generation: next.generation,
+        });
+      }
+    });
+
+    return this.getEmbeddingModel();
+  }
+
+  /**
+   * Probes an OpenAI-compatible embeddings endpoint (`POST {baseUrl}/embeddings`),
+   * auto-detecting `dimensions` (64..4000) without ever returning secrets or raw provider errors.
+   */
+  async probeEmbedding(raw: unknown): Promise<EmbeddingProbeResult> {
+    const parsed = EmbeddingProbe.safeParse(raw);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_embedding_settings',
+        message: 'invalid embedding probe parameters',
+        errors: parsed.error.issues.map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+    }
+    const input = parsed.data;
+    let baseUrl: string | undefined;
+    let key = cleanKey(input.apiKey);
+
+    if (input.mode === 'preset') {
+      if (!input.preset) {
+        return { ok: false, latencyMs: 0, error: 'missing_preset' };
+      }
+      baseUrl = EMBEDDING_PRESET_MAP[input.preset].baseUrl;
+      if (!key) {
+        const cur = await this.readEmbeddingSetting();
+        if (cur.secretRef && this.vault.configured) {
+          key = (await this.vault.get(EMBEDDING_SECRET_PATH))?.apiKey;
+        }
+      }
+    } else if (input.mode === 'local') {
+      baseUrl = input.baseUrl?.replace(/\/+$/, '');
+      if (!key) {
+        const cur = await this.readEmbeddingSetting();
+        if (cur.secretRef && this.vault.configured) {
+          key = (await this.vault.get(EMBEDDING_SECRET_PATH))?.apiKey;
+        }
+      }
+    } else if (input.mode === 'connection') {
+      if (!input.connectionId) {
+        return { ok: false, latencyMs: 0, error: 'missing_connection' };
+      }
+      const conn = await this.repo.findOneBy({ id: input.connectionId });
+      if (!conn || conn.status !== 'open') {
+        return { ok: false, latencyMs: 0, error: 'connection_closed' };
+      }
+      baseUrl = conn.baseUrl.replace(/\/+$/, '');
+      if (!key && conn.secretRef) {
+        this.requireVault();
+        key = (await this.vault.get(llmSecretPath(conn.id)))?.apiKey;
+      }
+    }
+
+    if (!baseUrl) {
+      return { ok: false, latencyMs: 0, error: 'missing_base_url' };
+    }
+
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+    };
+    const payload: Record<string, unknown> = {
+      model: input.model,
+      input: 'megabrain probe',
+      ...(input.dimensions !== undefined
+        ? { dimensions: input.dimensions }
+        : {}),
+    };
+
+    const started = Date.now();
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/embeddings`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (e) {
+      const latencyMs = Date.now() - started;
+      const name = e instanceof Error ? e.name : 'Error';
+      return {
+        ok: false,
+        latencyMs,
+        error: name === 'TimeoutError' ? 'timeout' : 'unreachable',
+      };
+    }
+
+    const latencyMs = Date.now() - started;
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, latencyMs, error: `http_${res.status}` };
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        ok: false,
+        latencyMs,
+        error:
+          res.status === 401 || res.status === 403
+            ? 'unauthorized'
+            : `http_${res.status}`,
+      };
+    }
+
+    const rawBytes = new Uint8Array(await res.arrayBuffer());
+    if (rawBytes.byteLength > MAX_EMBEDDING_PROBE_BYTES) {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+    let body: { data?: Array<{ embedding?: unknown }> } | null = null;
+    try {
+      body = JSON.parse(Buffer.from(rawBytes).toString('utf8')) as {
+        data?: Array<{ embedding?: unknown }>;
+      };
+    } catch {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+
+    const vec = body?.data?.[0]?.embedding;
+    if (
+      !Array.isArray(vec) ||
+      vec.length === 0 ||
+      !vec.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ) {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+    if (vec.length < 64 || vec.length > 4000) {
+      return { ok: false, latencyMs, error: 'unsupported_dimensions' };
+    }
+
+    return { ok: true, dimensions: vec.length, latencyMs };
   }
 }

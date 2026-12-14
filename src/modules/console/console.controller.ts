@@ -41,6 +41,7 @@ import {
 } from '@departmentsModule/effective-roles';
 import { DepartmentsAdminService } from '@departmentsModule/departments-admin.service';
 import { UserScopeService } from '@departmentsModule/user-scope.service';
+import { parseBigIntNullable } from '@modules/quotas/quota-calc';
 
 const userRow = (u: User) => ({
   id: u.id,
@@ -313,6 +314,8 @@ export class ConsoleController {
           maxSteps: r.maxSteps,
           maxTokens: r.maxTokens,
           maxRunSeconds: r.maxRunSeconds,
+          sessionQuotaUnits: parseBigIntNullable(r.sessionQuotaUnits),
+          weeklyQuotaUnits: parseBigIntNullable(r.weeklyQuotaUnits),
         },
         grants: await this.authz.permissionsOfRole(r.id),
         console: await RoleAccessController.consoleOf(this.ds, r.id),

@@ -1,5 +1,9 @@
 import {
+  CONTEXT_LIST_TOOL_KEY,
+  CONTEXT_READ_TOOL_KEY,
+  CONTEXT_SEARCH_TOOL_KEY,
   PAGE_CREATE_TOOL_KEY,
+  PLATFORM_CONTEXT_TOOL_KEYS,
   type RiskClass,
 } from '@megabrain/contracts/cortex';
 import type { ToolAutoAttach, ToolQueue } from './builtin-tool.entity';
@@ -19,6 +23,14 @@ export interface PlatformToolSeed {
 
 export const PLATFORM_TOOL_RELEASE = 'platform:generic-page-agent@1';
 export const PLATFORM_DOC_RELEASE = 'platform:docx-editor@1';
+export const PLATFORM_CONTEXT_RELEASE = 'platform:space-context@1';
+
+export {
+  CONTEXT_LIST_TOOL_KEY,
+  CONTEXT_READ_TOOL_KEY,
+  CONTEXT_SEARCH_TOOL_KEY,
+  PLATFORM_CONTEXT_TOOL_KEYS,
+};
 
 export const DOC_CREATE_TOOL_KEY = 'doc.create@1';
 export const DOC_READ_TOOL_KEY = 'doc.read@1';
@@ -578,16 +590,149 @@ export const PLATFORM_DOC_TOOLS: readonly PlatformToolSeed[] = [
   },
 ] as const;
 
-/** All platform-managed built-in tools (8 `page.*@1` + 3 `doc.*@1`). */
+export const CONTEXT_SEARCH_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['query'],
+  properties: {
+    query: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 1000,
+      description: 'Search query text or exact document identifier.',
+    },
+    modalities: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 6,
+      items: {
+        type: 'string',
+        enum: ['text', 'image', 'table', 'db', 'thread', 'audio'],
+      },
+    },
+    limit: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 20,
+      default: 6,
+    },
+  },
+};
+
+export const CONTEXT_SEARCH_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: true,
+  required: ['hits', 'degraded', 'containsSharedContext', 'untrusted'],
+  properties: {
+    hits: { type: 'array', items: { type: 'object' } },
+    degraded: { type: 'boolean' },
+    containsSharedContext: { type: 'boolean' },
+    untrusted: { const: true },
+  },
+};
+
+export const CONTEXT_READ_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['sourceId'],
+  properties: {
+    sourceId: { type: 'string', minLength: 1, maxLength: 1024 },
+    scope: { type: 'string', minLength: 1, maxLength: 256 },
+    anchor: { type: 'object' },
+    expandSiblings: { type: 'boolean', default: true },
+    maxChars: { type: 'integer', minimum: 200, maximum: 40000, default: 12000 },
+  },
+};
+
+export const CONTEXT_READ_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: true,
+  required: ['sourceId', 'scope', 'title', 'text', 'untrusted'],
+  properties: {
+    sourceId: { type: 'string' },
+    scope: { type: 'string' },
+    title: { type: 'string' },
+    text: { type: 'string' },
+    truncated: { type: 'boolean' },
+    containsSharedContext: { type: 'boolean' },
+    untrusted: { const: true },
+  },
+};
+
+export const CONTEXT_LIST_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+  },
+};
+
+export const CONTEXT_LIST_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: true,
+  required: ['items', 'degraded', 'untrusted'],
+  properties: {
+    items: { type: 'array', items: { type: 'object' } },
+    degraded: { type: 'boolean' },
+    untrusted: { const: true },
+  },
+};
+
+/** All 3 platform-managed Space context tools (`space-context-stage-1`) executed on queue `space`. */
+export const PLATFORM_CONTEXT_TOOLS: readonly PlatformToolSeed[] = [
+  {
+    name: 'context.search',
+    version: 1,
+    queue: 'space',
+    description:
+      'Выполняет гибридный (семантический + полнотекстовый) поиск по доступным документам и файлам пространства, отдела и компании; возвращает фрагменты с якорями anchor и пометкой untrusted: true.',
+    riskClass: 'read',
+    systemOnly: false,
+    autoAttach: 'client-facing',
+    managedByPlatform: true,
+    inputSchema: CONTEXT_SEARCH_INPUT_SCHEMA,
+    outputSchema: CONTEXT_SEARCH_OUTPUT_SCHEMA,
+  },
+  {
+    name: 'context.read',
+    version: 1,
+    queue: 'space',
+    description:
+      'Читает полный фрагмент документа контекста (например, страницу PDF или раздел) по sourceId и якорю anchor с расширением соседних блоков и пометкой untrusted: true.',
+    riskClass: 'read',
+    systemOnly: false,
+    autoAttach: 'client-facing',
+    managedByPlatform: true,
+    inputSchema: CONTEXT_READ_INPUT_SCHEMA,
+    outputSchema: CONTEXT_READ_OUTPUT_SCHEMA,
+  },
+  {
+    name: 'context.list',
+    version: 1,
+    queue: 'space',
+    description:
+      'Возвращает оглавление доступных файлов и источников контекста текущего пространства со статусами индексации.',
+    riskClass: 'read',
+    systemOnly: false,
+    autoAttach: 'client-facing',
+    managedByPlatform: true,
+    inputSchema: CONTEXT_LIST_INPUT_SCHEMA,
+    outputSchema: CONTEXT_LIST_OUTPUT_SCHEMA,
+  },
+] as const;
+
+/** All platform-managed built-in tools (8 `page.*@1` + 3 `doc.*@1` + 3 `context.*@1`). */
 export const PLATFORM_TOOLS: readonly PlatformToolSeed[] = [
   ...PLATFORM_PAGE_TOOLS,
   ...PLATFORM_DOC_TOOLS,
+  ...PLATFORM_CONTEXT_TOOLS,
 ] as const;
 
-/** Known client-facing auto-attached platform tool keys (`page.create@1` + `doc.*@1`). */
+/** Known client-facing auto-attached platform tool keys (`page.create@1` + `doc.*@1` + `context.*@1`). */
 export const PLATFORM_CLIENT_FACING_TOOL_KEYS = [
   PAGE_CREATE_TOOL_KEY,
   ...PLATFORM_DOC_TOOL_KEYS,
+  ...PLATFORM_CONTEXT_TOOL_KEYS,
 ] as const;
 
 export const PLATFORM_CLIENT_FACING_TOOL_KEY_SET: ReadonlySet<string> =

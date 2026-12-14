@@ -7,6 +7,8 @@ import { useList, useOne } from "@/lib/use-list";
 import { useDepartments, type DepartmentLine, type DepartmentNode } from "@/lib/departments";
 import { Page } from "@/components/page";
 import { Pager } from "@/components/pager";
+import { Confirm } from "@/components/confirm";
+import { BonusDialog, parseOptionalUnits, QuotaProgressRow, type DepartmentQuotaSummaryView, type QuotaWindowStateView } from "@/components/quota-bar";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Field, List, Notice, Row, Toggle } from "@/components/ui/fields";
 import { Choice } from "@/components/builder/controls";
@@ -23,6 +25,15 @@ interface DepartmentCard extends Omit<DepartmentNode, "users"> {
   path: { id: number; name: string }[];
   users: { id: number; ref: string; email: string; name: string | null; departmentId: number; direct: boolean }[];
   usersDirect: number;
+}
+interface AdminDepartmentQuotasView {
+  departmentId: number;
+  departmentName: string;
+  sessionQuotaUnits: number | null;
+  weeklyQuotaUnits: number | null;
+  session: QuotaWindowStateView;
+  weekly: QuotaWindowStateView;
+  ancestors: DepartmentQuotaSummaryView[];
 }
 
 const ROOT = "root";
@@ -229,6 +240,8 @@ function DepartmentCardView({ id, can, lines, roles, onBack, onOpen }: { id: num
         </ul>
       </Card>
 
+      <DepartmentQuotasCard key={d.id} id={d.id} name={d.name} can={can} />
+
       <section className="flex flex-col gap-3">
         <p className="text-sm font-medium">{t("Сотрудники: {n}, напрямую: {direct}", { n: d.usersTotal, direct: d.usersDirect })}</p>
         <List testId="department-users" empty={t("В департаменте пока никого нет.")}>
@@ -262,5 +275,161 @@ function DepartmentCardView({ id, can, lines, roles, onBack, onOpen }: { id: num
         </div>
       ) : null}
     </Page>
+  );
+}
+
+function DepartmentQuotasCard({ id, name, can }: { id: number; name: string; can: Can }) {
+  const t = useT();
+  const q = useOne<AdminDepartmentQuotasView>(`/admin/departments/${id}/quotas`);
+  const [sessionDraft, setSessionDraft] = useState<string | null>(null);
+  const [weeklyDraft, setWeeklyDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [resetWin, setResetWin] = useState<"session" | "weekly" | null>(null);
+  const [bonusOpen, setBonusOpen] = useState(false);
+  const canEdit = can("admin:policy:write");
+
+  const data = q.data;
+  const sessionStr = sessionDraft ?? (data?.sessionQuotaUnits != null ? String(data.sessionQuotaUnits) : "");
+  const weeklyStr = weeklyDraft ?? (data?.weeklyQuotaUnits != null ? String(data.weeklyQuotaUnits) : "");
+  const parsedSession = parseOptionalUnits(sessionStr);
+  const parsedWeekly = parseOptionalUnits(weeklyStr);
+  const sessionErr = Number.isNaN(parsedSession) ? t("Введите неотрицательное целое число или оставьте пустым") : null;
+  const weeklyErr = Number.isNaN(parsedWeekly) ? t("Введите неотрицательное целое число или оставьте пустым") : null;
+  const invalid = Boolean(sessionErr || weeklyErr);
+
+  const save = async () => {
+    if (invalid) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const updated = await api<AdminDepartmentQuotasView>(`/admin/departments/${id}/quotas`, {
+        method: "PUT",
+        body: {
+          sessionQuotaUnits: parsedSession,
+          weeklyQuotaUnits: parsedWeekly,
+        },
+      });
+      q.setData(updated);
+      setSessionDraft(null);
+      setWeeklyDraft(null);
+      setMsg({ tone: "ok", text: t("Бюджет подразделения сохранён.") });
+    } catch (e) {
+      setMsg({ tone: "bad", text: e instanceof ApiError ? e.message : t("Не удалось сохранить") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title={t("Бюджет подразделения")} testId="department-quotas">
+      <p className="mb-3 text-xs text-muted-foreground">
+        {t("Общий бюджет департамента и всех вложенных подразделений во взвешенных единицах. При исчерпании работа сотрудников подразделения приостанавливается до сброса окна.")}
+      </p>
+      {q.error ? <Notice tone="bad">{q.error}</Notice> : null}
+      {msg ? (
+        <div className="mb-3">
+          <Notice tone={msg.tone} testId="dept-quotas-msg">
+            {msg.text}
+          </Notice>
+        </div>
+      ) : null}
+      {!data ? (
+        <p className="text-sm text-muted-foreground">{t("Загрузка…")}</p>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <QuotaProgressRow label={t("Сессионный бюджет")} state={data.session} testId="dept-quota-session-bar" />
+            <QuotaProgressRow label={t("Недельный бюджет")} state={data.weekly} testId="dept-quota-weekly-bar" />
+          </div>
+
+          {data.ancestors.length > 0 ? (
+            <div className="space-y-2 border-t border-border pt-3" data-testid="dept-quota-ancestors">
+              <p className="text-xs font-medium text-muted-foreground">{t("Бюджеты вышестоящих департаментов")}</p>
+              {data.ancestors.map((a) => (
+                <div key={a.departmentId} className="space-y-2 rounded-xl border border-border/60 p-3">
+                  <p className="text-xs font-medium">{a.departmentName}</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <QuotaProgressRow label={t("Сессионный бюджет")} state={a.session} />
+                    <QuotaProgressRow label={t("Недельный бюджет")} state={a.weekly} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {canEdit ? (
+            <div className="space-y-4 border-t border-border pt-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label={t("Сессионный бюджет (ед.)")}
+                  value={sessionStr}
+                  onChange={setSessionDraft}
+                  testId="dept-session-quota"
+                  invalid={sessionErr}
+                  hint={t("Пусто — без лимита")}
+                />
+                <Field
+                  label={t("Недельный бюджет (ед.)")}
+                  value={weeklyStr}
+                  onChange={setWeeklyDraft}
+                  testId="dept-weekly-quota"
+                  invalid={weeklyErr}
+                  hint={t("Пусто — без лимита")}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button disabled={busy || invalid} onClick={() => void save()} data-testid="dept-quotas-save">
+                  {t("Сохранить")}
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => setResetWin("session")} data-testid="dept-quota-reset">
+                  {t("Сбросить сессионное окно")}
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => setResetWin("weekly")} data-testid="dept-quota-reset-weekly">
+                  {t("Сбросить недельное окно")}
+                </Button>
+                <Button variant="outline" disabled={busy} onClick={() => setBonusOpen(true)} data-testid="dept-quota-bonus">
+                  {t("Выдать бонус")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {resetWin ? (
+        <Confirm
+          title={resetWin === "session" ? t("Сбросить сессионное окно департамента?") : t("Сбросить недельное окно департамента?")}
+          object={name}
+          consequences={t("Текущий счётчик расхода и временный бонус этого окна будут обнулены. Действие запишется в журнал аудита.")}
+          action={t("Сбросить")}
+          onClose={() => setResetWin(null)}
+          onConfirm={async (reason) => {
+            const updated = await api<AdminDepartmentQuotasView>(`/admin/departments/${id}/quotas/reset`, {
+              method: "POST",
+              body: { window: resetWin, reason },
+            });
+            q.setData(updated);
+            setMsg({ tone: "ok", text: t("Окно квоты сброшено.") });
+          }}
+        />
+      ) : null}
+
+      {bonusOpen ? (
+        <BonusDialog
+          title={t("Выдать бонус подразделению")}
+          object={name}
+          onClose={() => setBonusOpen(false)}
+          onConfirm={async (window, units, reason) => {
+            const updated = await api<AdminDepartmentQuotasView>(`/admin/departments/${id}/quotas/bonus`, {
+              method: "POST",
+              body: { window, units, reason },
+            });
+            q.setData(updated);
+            setMsg({ tone: "ok", text: t("Бонус выдан.") });
+          }}
+        />
+      ) : null}
+    </Card>
   );
 }

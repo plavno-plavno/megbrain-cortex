@@ -49,6 +49,7 @@ import { ConnectionsModule } from '@modules/connections/connections.module';
 import { LlmModule } from '@modules/llm/llm.module';
 import { AgentsModule } from '@modules/agents/agents.module';
 import { RunsModule } from '@modules/runs/runs.module';
+import { QuotasModule } from '@modules/quotas/quotas.module';
 import { ShutdownModule } from '@modules/shutdown/shutdown.module';
 import { TemporalModule } from '@modules/temporal/temporal.module';
 import { ObservabilityModule } from '@modules/observability/observability.module';
@@ -89,6 +90,7 @@ export const ModulesRunning = [
   LlmModule,
   AgentsModule,
   RunsModule,
+  QuotasModule,
   ShutdownModule,
   TemporalModule,
   ObservabilityModule,

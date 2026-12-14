@@ -117,12 +117,39 @@ describe('spaces-api: клиентские и админские API совме�
       .send({ role: 'viewer' })
       .expect(200);
 
+    const [parent] = await ds().query(
+      'INSERT INTO departments (name) VALUES ($1) RETURNING id, name',
+      [unique('Office')],
+    );
+    const [team] = await ds().query(
+      'INSERT INTO departments (name, "parentId") VALUES ($1, $2) RETURNING id',
+      ['Sales', parent.id],
+    );
+    await ds().query('UPDATE "user" SET "departmentId" = $1 WHERE id = $2', [
+      team.id,
+      editorUser.user.id,
+    ]);
+
     // Viewer can read the card, but cannot modify members/roster/archive -> 403.
     const viewerView = await request(t.url)
       .get(`/api/v1/spaces/${spaceId}`)
       .auth(viewerTok, bearer)
       .expect(200);
     expect(viewerView.body.role).toBe('viewer');
+    expect(viewerView.body.members).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          userId: editorUser.user.id,
+          departmentId: team.id,
+          departmentName: 'Sales',
+          departmentPath: parent.name + ' / Sales',
+        }),
+        expect.objectContaining({
+          userId: viewerUser.user.id,
+          departmentId: null,
+        }),
+      ]),
+    );
     await request(t.url)
       .post(`/api/v1/spaces/${spaceId}/archive`)
       .auth(viewerTok, bearer)

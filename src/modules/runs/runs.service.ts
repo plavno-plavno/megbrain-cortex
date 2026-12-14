@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +22,7 @@ import {
   type CapabilityTokenClaims,
   type GrantedTool,
   type PermissionsResponse,
+  type QuotaTokenBudget,
   type TokenResponse,
 } from '@megabrain/contracts/cortex';
 import { AllConfigType } from '@config/config.type';
@@ -34,6 +35,7 @@ import { isSystemAgent } from '@modules/agents/platform/guards';
 import { ConnectionsService } from '@modules/connections/connections.service';
 import { KeysService } from '@modules/keys/keys.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { QuotasService } from '@modules/quotas/quotas.service';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { ToolsService } from '@modules/tools/tools.service';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
@@ -57,6 +59,8 @@ export interface ComputedGrant {
   canRunAgents?: string[];
   /** Optional scoped Space access for delegated `page-builder` runs. */
   spaceAccess?: { read: string[]; writePrefix: string };
+  /** Agent model reference from the resolved version spec (used for model costMultiplier in quotas). */
+  model?: { provider: string; id: string };
 }
 
 const PAGE_SYSTEM_TOOL_SET: ReadonlySet<string> = new Set<string>(
@@ -91,6 +95,7 @@ export function isForbiddenPageBuilderTool(
 ): boolean {
   if (key === PAGE_CREATE_TOOL_KEY) return true;
   if (key.startsWith('doc.') || queue === 'docs') return true;
+  if (key.startsWith('context.')) return true;
   if (key.startsWith('space.')) return true;
   if (key.startsWith('fs.')) return true;
   if (queue === 'device') return true;
@@ -120,6 +125,7 @@ export class RunsService {
     private readonly keys: KeysService,
     private readonly policy: PolicyVersionService,
     private readonly config: ConfigService<AllConfigType>,
+    @Optional() private readonly quotas?: QuotasService,
   ) {}
 
   async tenantPolicy(
@@ -288,6 +294,7 @@ export class RunsService {
       tools,
       dropped,
       limits,
+      model: { provider: spec.model.provider, id: spec.model.id },
       ...(canRunAgents ? { canRunAgents } : {}),
     };
   }
@@ -361,6 +368,7 @@ export class RunsService {
       tools,
       dropped,
       limits,
+      model: { provider: spec.model.provider, id: spec.model.id },
       spaceAccess: {
         read: [...input.dataSources],
         writePrefix: `artifacts/${PAGE_BUILDER_AGENT_ID}/${input.runId}/`,
@@ -569,12 +577,66 @@ export class RunsService {
     return member.role;
   }
 
+  private async enforceQuota(
+    m: EntityManager,
+    userId: number,
+    model?: { provider: string; id: string },
+  ): Promise<QuotaTokenBudget | undefined> {
+    if (!this.quotas) return undefined;
+    const verdict = await this.quotas.checkForRun(m, userId, model);
+    if (verdict.exhausted && verdict.exceeded) {
+      const q = verdict.exceeded;
+      const msg =
+        q.scope === 'department'
+          ? `Department token quota exceeded (${q.departmentName ?? 'department'}) until ${q.resetsAt}`
+          : q.scope === 'tenant'
+            ? `Tenant token quota exceeded until ${q.resetsAt}`
+            : `${q.window === 'weekly' ? 'Weekly' : 'Session'} token quota exceeded until ${q.resetsAt}`;
+      throw new InternalError(429, 'quota_exceeded', msg, { quota: q });
+    }
+    return verdict.budget;
+  }
+
+  private async deptAncestorsOf(
+    m: EntityManager,
+    userId: number,
+  ): Promise<number[] | undefined> {
+    const userRepo = m.getRepository?.(User);
+    if (!userRepo) return undefined;
+    const user =
+      typeof userRepo.findOneBy === 'function'
+        ? await userRepo.findOneBy({ id: userId })
+        : typeof userRepo.findOne === 'function'
+          ? await userRepo.findOne({ where: { id: userId } })
+          : null;
+    const dept = user?.department;
+    if (!dept) return undefined;
+    if (Array.isArray(dept.ancestors) && dept.ancestors.length > 0) {
+      return dept.ancestors;
+    }
+    if (typeof dept.id === 'number' && typeof m.query === 'function') {
+      try {
+        const rows = (await m.query(
+          'SELECT ancestors FROM departments WHERE id = $1',
+          [dept.id],
+        )) as Array<{ ancestors?: number[] | null }>;
+        const anc = rows?.[0]?.ancestors;
+        if (Array.isArray(anc) && anc.length > 0) return anc;
+      } catch {
+        // Fallback when mocked EntityManager does not stub raw SQL query
+      }
+      return [dept.id];
+    }
+    return undefined;
+  }
+
   /** Issue a token and persist the granted permission set (tasks 7.4, 7.6, 7.7). */
   private async issue(
     m: EntityManager,
     run: RunGrant,
     grant: ComputedGrant,
     spaceRole?: CapabilitySpaceRole,
+    quota?: QuotaTokenBudget,
   ): Promise<TokenResponse> {
     const c = this.config.getOrThrow('cortex', { infer: true });
     const hash = toolsHash(grant.tools);
@@ -585,6 +647,7 @@ export class RunsService {
       .values({ runId: run.runId, hash, tools: grant.tools })
       .orIgnore()
       .execute();
+    const deptAncestors = await this.deptAncestorsOf(m, run.userId);
     const iat = Math.floor(Date.now() / 1000);
     const exp = iat + c.capabilityTokenTtlSec;
     const big =
@@ -606,10 +669,12 @@ export class RunsService {
       ...(run.spaceId && spaceRole
         ? { space_id: `shared:${run.spaceId}`, space_role: spaceRole }
         : {}),
+      ...(deptAncestors?.length ? { dept_ancestors: deptAncestors } : {}),
       ...(grant.canRunAgents?.length
         ? { can_run_agents: grant.canRunAgents }
         : {}),
       ...(grant.spaceAccess ? { space_access: grant.spaceAccess } : {}),
+      ...(quota ? { quota } : {}),
     } as CapabilityTokenClaims;
     return {
       token: await this.keys.sign('capability', claims),
@@ -661,6 +726,7 @@ export class RunsService {
           runId: req.runId,
           dataSources: delegatedDataSources,
         });
+        const quota = await this.enforceQuota(m, userId, grant.model);
         const run = await runs.save({
           runId: req.runId,
           userId,
@@ -672,7 +738,13 @@ export class RunsService {
           clientFacing: false,
           delegatedDataSources,
         });
-        return this.issue(m, run, grant, req.spaceId ? 'agent' : undefined);
+        return this.issue(
+          m,
+          run,
+          grant,
+          req.spaceId ? 'agent' : undefined,
+          quota,
+        );
       }
 
       const spaceRole = req.spaceId
@@ -698,6 +770,7 @@ export class RunsService {
         clientFacing,
         pageBuilderActive,
       });
+      const quota = await this.enforceQuota(m, userId, grant.model);
       const run = await runs.save({
         runId: req.runId,
         userId,
@@ -709,7 +782,7 @@ export class RunsService {
         clientFacing,
         delegatedDataSources: null,
       });
-      return this.issue(m, run, grant, spaceRole);
+      return this.issue(m, run, grant, spaceRole, quota);
     });
   }
 
@@ -775,9 +848,16 @@ export class RunsService {
           runId: run.runId,
           dataSources: run.delegatedDataSources ?? [],
         });
+        const quota = await this.enforceQuota(m, run.userId, grant.model);
         run.version = claims.agent.version;
         await m.getRepository(RunGrant).save(run);
-        return this.issue(m, run, grant, run.spaceId ? 'agent' : undefined);
+        return this.issue(
+          m,
+          run,
+          grant,
+          run.spaceId ? 'agent' : undefined,
+          quota,
+        );
       }
       const spaceRole = run.spaceId
         ? await this.admitSpace(m, run.userId, run.agentId, run.spaceId)
@@ -794,9 +874,10 @@ export class RunsService {
         clientFacing: run.clientFacing,
         pageBuilderActive,
       });
+      const quota = await this.enforceQuota(m, run.userId, grant.model);
       run.version = claims.agent.version;
       await m.getRepository(RunGrant).save(run);
-      return this.issue(m, run, grant, spaceRole);
+      return this.issue(m, run, grant, spaceRole, quota);
     });
   }
 
@@ -842,9 +923,16 @@ export class RunsService {
           runId: run.runId,
           dataSources: run.delegatedDataSources ?? [],
         });
+        const quota = await this.enforceQuota(m, run.userId, grant.model);
         run.version = version;
         await m.getRepository(RunGrant).save(run);
-        return this.issue(m, run, grant, run.spaceId ? 'agent' : undefined);
+        return this.issue(
+          m,
+          run,
+          grant,
+          run.spaceId ? 'agent' : undefined,
+          quota,
+        );
       }
       const spaceRole = run.spaceId
         ? await this.admitSpace(m, run.userId, run.agentId, run.spaceId)
@@ -867,9 +955,10 @@ export class RunsService {
           'forbidden',
           `version ${version} needs tools unavailable to the user: ${grant.dropped.join(', ')}`,
         );
+      const quota = await this.enforceQuota(m, run.userId, grant.model);
       run.version = version;
       await m.getRepository(RunGrant).save(run);
-      return this.issue(m, run, grant, spaceRole);
+      return this.issue(m, run, grant, spaceRole, quota);
     });
   }
 

@@ -86,9 +86,23 @@ describe('MCP: секреты, адреса возврата, каталог', (
       'audit',
       'department',
       'directory',
+      'quota',
     ];
     for (const s of sections)
       expect(names.some((n) => n.startsWith(s))).toBe(true);
+    for (const qTool of [
+      'quota_policy_get',
+      'quota_policy_set',
+      'role_limits_set',
+      'department_quotas_get',
+      'department_quotas_set',
+      'user_quotas_get',
+      'user_quota_override_set',
+      'user_quota_reset',
+      'user_quota_bonus_grant',
+    ]) {
+      expect(names).toContain(qTool);
+    }
   });
 
   it('настройки по умолчанию: адреса Claude; формат — только https без фрагмента', async () => {

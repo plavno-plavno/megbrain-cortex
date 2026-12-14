@@ -4,6 +4,7 @@ import { AuthModule } from '@modules/auth/auth.module';
 import { AuthzModule } from '@modules/authz/authz.module';
 import { ConnectionsModule } from '@modules/connections/connections.module';
 import { KeysModule } from '@modules/keys/keys.module';
+import { QuotasModule } from '@modules/quotas/quotas.module';
 import { ToolsModule } from '@modules/tools/tools.module';
 import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
 import { RunsService } from './runs.service';
@@ -19,6 +20,7 @@ import {
     AuthzModule,
     ConnectionsModule,
     KeysModule,
+    QuotasModule,
     ToolsModule,
   ],
   controllers: [InternalRunsController, PolicyAdminController],

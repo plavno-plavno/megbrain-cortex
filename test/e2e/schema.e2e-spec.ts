@@ -171,7 +171,9 @@ describe('схема и сиды', () => {
     expect(sysTools.find((t) => t.name === 'page.review')?.queue).toBe('llm');
 
     // Revert StructuredDocxTools migration: deletes strictly the 3 doc.*@1 rows, keeping all 8 page.*@1 rows intact.
-    await ds.undoLastMigration();
+    await revertUntil(
+      (n) => !n.some((x) => x.startsWith('StructuredDocxTools')),
+    );
     const afterRevert = await queryPlatformTools();
     expect(afterRevert).toHaveLength(8);
     expect(afterRevert.every((r) => r.name.startsWith('page.'))).toBe(true);
@@ -195,5 +197,66 @@ describe('схема и сиды', () => {
     await expect(
       ds.query(`DELETE FROM "agent" WHERE id = 'page-builder'`),
     ).rejects.toThrow(/system agent cannot be deleted/i);
+  });
+
+  it('token-quotas: таблицы квот, дефолтная строка quota_policy(1), колонки role/departments и обратимость миграции', async () => {
+    const policyRows = await ds.query(
+      `SELECT id, session_window_hours, weekly_reset_day, weekly_reset_hour, timezone, input_weight, cached_input_weight, output_weight
+         FROM "quota_policy" WHERE id = 1`,
+    );
+    expect(policyRows).toEqual([
+      {
+        id: 1,
+        session_window_hours: 5,
+        weekly_reset_day: 1,
+        weekly_reset_hour: 0,
+        timezone: 'UTC',
+        input_weight: 0.25,
+        cached_input_weight: 0.05,
+        output_weight: 1,
+      },
+    ]);
+
+    const tableRows: { table_name: string }[] = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_schema = 'public'
+          AND table_name IN ('quota_policy', 'user_quota_override', 'quota_usage_window', 'quota_usage_entry')`,
+    );
+    expect(tableRows.map((r) => r.table_name).sort()).toEqual([
+      'quota_policy',
+      'quota_usage_entry',
+      'quota_usage_window',
+      'user_quota_override',
+    ]);
+
+    const colRows: { table_name: string; column_name: string }[] =
+      await ds.query(
+        `SELECT table_name, column_name FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name IN ('role', 'departments')
+            AND column_name IN ('session_quota_units', 'weekly_quota_units')
+          ORDER BY table_name, column_name`,
+      );
+    expect(colRows).toEqual([
+      { table_name: 'departments', column_name: 'session_quota_units' },
+      { table_name: 'departments', column_name: 'weekly_quota_units' },
+      { table_name: 'role', column_name: 'session_quota_units' },
+      { table_name: 'role', column_name: 'weekly_quota_units' },
+    ]);
+
+    // Revert StructuredTokenQuotas and verify clean rollback + re-apply
+    await ds.undoLastMigration();
+    const afterUndo: { table_name: string }[] = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_schema = 'public'
+          AND table_name IN ('quota_policy', 'user_quota_override', 'quota_usage_window', 'quota_usage_entry')`,
+    );
+    expect(afterUndo).toEqual([]);
+
+    await ds.runMigrations();
+    const afterReapply = await ds.query(
+      `SELECT id FROM "quota_policy" WHERE id = 1`,
+    );
+    expect(afterReapply).toEqual([{ id: 1 }]);
   });
 });

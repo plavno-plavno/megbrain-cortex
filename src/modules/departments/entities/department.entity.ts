@@ -53,6 +53,13 @@ export class Department extends EntityHelper {
   })
   ancestors?: number[];
 
+  /** Hierarchical department weighted token budgets (token-quotas). */
+  @Column({ name: 'session_quota_units', type: 'bigint', nullable: true })
+  sessionQuotaUnits: string | null;
+
+  @Column({ name: 'weekly_quota_units', type: 'bigint', nullable: true })
+  weeklyQuotaUnits: string | null;
+
   @ManyToOne(() => Organization, {
     onDelete: 'CASCADE',
   })

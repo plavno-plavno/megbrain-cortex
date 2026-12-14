@@ -21,6 +21,7 @@ JWT, подпись **ES256** ключом назначения `capability` (о
 | `space_id`, `space_role` | *(опционально, для Space)* `shared:{spaceId}` и роль (`owner`, `editor`, либо `agent` для системного `page-builder`) |
 | `can_run_agents` | *(опционально)* делегируемые системные цели (например `["page-builder"]` на клиентских запусках с автоподключённым `page.create@1`) |
 | `space_access` | *(опционально, для `page-builder`)* суженная область доступа к Space: `{read: string[], writePrefix: "artifacts/page-builder/{runId}/"}` |
+| `quota` | *(опционально, при настроенных возобновляемых квотах)* `{remainingUnits, limitingScope, limitingWindow, resetsAt, departmentName?, weights: {input, cachedInput, output, modelMultiplier}}` — не сериализуется, если квоты не заданы |
 
 `key` — `web.fetch@1` для инструментов реестра, `mcp:erp/stock.get` для инструментов подключений. Секретов подключений и ссылок на них в токене нет.
 
@@ -40,10 +41,11 @@ JWT, подпись **ES256** ключом назначения `capability` (о
 
 Токен технической учётки с правом `internal:runtime`.
 
-- `POST /internal/v1/runs` `{runId, userId, agentId, version, parentRunId?, spaceId?, threadId?, clientFacing?, dataSources?}` → `{token, expiresAt}`. Каждый путь `dataSources` (до 100 шт.) проверяется по правилам `SpacePath` (`inbox/|docs/|artifacts/`, без `..`, ведущего `/`, управляющих символов и `.derived/`). Отказы: `400 invalid_request`; `403 forbidden` — нет `agent:run`, рекурсия `page-builder`, отсутствие `page.create@1` у родителя, подмена `spaceId` или headless-вызов `page-builder`; `403 user_disabled`; `403 agent_stopped`; `404 not_found` / `version_not_found`; `409 version_not_published`; `409 conflict` — `runId` занят другим запуском или Space архивирован.
-- `POST /internal/v1/runs/{runId}/renew` `{token}` → новый токен на версии из `token`, права пересчитаны. Токен принимается до часа после истечения. Отказы — как при выдаче, плюс `401` для чужого или поддельного токена.
-- `POST /internal/v1/runs/{runId}/upgrade` `{token, version}` → токен для более новой опубликованной версии. Если пользователю недоступен инструмент новой версии — `403 forbidden` с перечнем; продление прежней версии остаётся возможным.
+- `POST /internal/v1/runs` `{runId, userId, agentId, version, parentRunId?, spaceId?, threadId?, clientFacing?, dataSources?}` → `{token, expiresAt}`. Каждый путь `dataSources` (до 100 шт.) проверяется по правилам `SpacePath` (`inbox/|docs/|artifacts/`, без `..`, ведущего `/`, управляющих символов и `.derived/`). Отказы: `400 invalid_request`; `403 forbidden` — нет `agent:run`, рекурсия `page-builder`, отсутствие `page.create@1` у родителя, подмена `spaceId` или headless-вызов `page-builder`; `403 user_disabled`; `403 agent_stopped`; `404 not_found` / `version_not_found`; `409 version_not_published`; `409 conflict` — `runId` занят другим запуском или Space архивирован; `429 quota_exceeded` — исчерпана возобновляемая квота пользователя, департамента или тенанта (`{code, message, quota}`).
+- `POST /internal/v1/runs/{runId}/renew` `{token}` → новый токен на версии из `token`, права и квоты пересчитаны. Токен принимается до часа после истечения. Отказы — как при выдаче (включая `429 quota_exceeded`), плюс `401` для чужого или поддельного токена.
+- `POST /internal/v1/runs/{runId}/upgrade` `{token, version}` → токен для более новой опубликованной версии. Если пользователю недоступен инструмент новой версии — `403 forbidden` с перечнем; при исчерпании квоты — `429 quota_exceeded`; продление прежней версии остаётся возможным.
 - `GET /internal/v1/runs/{runId}/permissions?hash=sha256:…` → `{hash, tools}` — набор, выданный с этим хэшем. Набора с таким хэшем нет — `409 permissions_outdated`; другой набор не отдаётся никогда.
+- `POST /internal/v1/runs/{runId}/usage` `{stepId, model: {provider, id}, inputTokens, cachedInputTokens?, outputTokens}` → `{unitsCharged, exhausted, quota?, exceeded?}` — синхронное идемпотентное списание взвешенных токен-единиц по `(runId, stepId)` на инициатора запуска, его цепочку отделов и тенант.
 
 ## Пример
 
