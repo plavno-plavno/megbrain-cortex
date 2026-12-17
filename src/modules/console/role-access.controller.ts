@@ -65,6 +65,7 @@ const ACTION: Record<string, string> = {
   publish: 'публикация',
   provisioning: 'подготовка',
   revoke: 'отзыв',
+  curate: 'курация',
 };
 const SECTION: Record<string, string> = {
   users: 'Пользователи',
@@ -77,6 +78,7 @@ const SECTION: Record<string, string> = {
   audit: 'Журнал',
   runs: 'Активность',
   spaces: 'Пространства',
+  contexts: 'Контексты',
 };
 
 const RoleAccess = z

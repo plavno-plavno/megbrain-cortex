@@ -120,6 +120,26 @@ export class LlmAdminController {
     return this.llm.probeEmbedding(body);
   }
 
+  /** Cross-encoder reranker model settings (`reranker-model-settings`, Stage 5). */
+  @Get('reranker')
+  @Permission(READ)
+  reranker() {
+    return this.llm.getRerankerModel();
+  }
+
+  @Put('reranker')
+  @Permission(EDIT)
+  setReranker(@Body() body: unknown, @Request() req: { user: User }) {
+    return this.llm.setRerankerModel(body, userRef(req.user.id));
+  }
+
+  @Post('reranker/probe')
+  @HttpCode(200)
+  @Permission(EDIT)
+  probeReranker(@Body() body: unknown) {
+    return this.llm.probeReranker(body);
+  }
+
   @Patch(':id')
   @Permission(EDIT)
   async update(
@@ -154,6 +174,12 @@ export class InternalLlmController {
   @Internal('internal:runtime')
   embedding() {
     return this.llm.getInternalEmbeddingConfig();
+  }
+
+  @Get('reranker')
+  @Internal('internal:runtime')
+  reranker() {
+    return this.llm.getInternalRerankerConfig();
   }
 
   @Get()

@@ -138,3 +138,55 @@
 #### Scenario: Автоматическое снятие блокировки после resetsAt
 - **WHEN** наступает момент `resetsAt` исчерпанного окна и runtime запрашивает выдачу токена запуска
 - **THEN** cortex успешно выдаёт токен полномочий с обновлённым остатком квоты
+
+### Requirement: Автоподключение инструментов контекста для клиентских запусков
+При авторизации несистемного клиентского запуска (`resolveClientFacing === true`) система SHALL автоматически включать активные платформенные инструменты `context.{search,read,list}@1` с `risk = 'read'` и `approval = 'never'` без перечисления в `AgentSpec` и ручного гранта `tool:use:*`. Для фоновых запусков и `page-builder` инструменты `context.*` MUST NOT добавляться (концепт контекстов 9.2, концепт cortex 5).
+
+#### Scenario: Личный диалог или запуск агента в Space
+- **WHEN** runtime запрашивает токен для личного `harness` или агента в Space (`clientFacing = true`)
+- **THEN** в разрешённых инструментах токена присутствуют `registry:context.search@1`, `registry:context.read@1` и `registry:context.list@1` с `risk = 'read'` и `approval = 'never'`
+
+#### Scenario: Фоновый запуск без пользовательского интерфейса
+- **WHEN** runtime запрашивает токен с `clientFacing = false` и в спеке агента нет `context.*`
+- **THEN** инструменты `context.*@1` не добавляются автоматически
+
+#### Scenario: Изоляция системного агента `page-builder`
+- **WHEN** runtime запрашивает токен для системного агента `page-builder`
+- **THEN** ни один инструмент с префиксом `context.` не попадает в токен полномочий
+
+### Requirement: Передача цепочки департаментов (`dept_ancestors`) в токене полномочий
+При выпуске и продлении токена полномочий (`POST /internal/v1/runs`, `POST /internal/v1/runs/:runId/renew`, `POST /internal/v1/runs/:runId/upgrade`) система SHALL включать в claims опциональное поле `dept_ancestors` — упорядоченный массив числовых ID департаментов пользователя (от корня до его текущего отдела из `Department.ancestors[]`), если пользователь состоит в активном департаменте (концепт контекстов 3.1, концепт cortex 5).
+
+#### Scenario: Пользователь состоит в подразделении дерева оргструктуры
+- **WHEN** пользователь принадлежит отделу с `ancestors = [1, 4, 12]` и runtime запрашивает токен полномочий
+- **THEN** подписанный JWT содержит claim `dept_ancestors: [1, 4, 12]`
+
+#### Scenario: Пользователь не привязан к департаменту
+- **WHEN** у пользователя `departmentId = null`
+- **THEN** поле `dept_ancestors` опускается (или передаётся пустым массивом) без ошибки авторизации
+
+### Requirement: Политика согласования для автоподключаемых write-инструментов контекста (`context.save@1`, `context.share@1`)
+При автоподключении инструментов `autoAttach = 'client-facing'` в клиентский запуск (`resolveClientFacing === true`) система SHALL назначать `approval` по классу риска (`read` → `'never'`, `write` → `'always'`), а для `context.share@1` MUST безусловно фиксировать `approval = 'always'` без ослабления из `AgentSpec`. Фоновые запуски и `page-builder` MUST NOT получать эти инструменты (концепт контекстов 9.2, 10; концепт cortex 5).
+
+#### Scenario: Выдача токена полномочий для клиентского запуска с `context.save@1` и `context.share@1`
+- **WHEN** runtime запрашивает токен для личного `harness` или агента в Space (`clientFacing = true`)
+- **THEN** токен содержит `context.search@1`, `context.read@1`, `context.list@1` с `risk = 'read', approval = 'never'` и `context.save@1`, `context.share@1` с `risk = 'write', approval = 'always'`
+
+#### Scenario: Попытка ослабить `approval` для `context.share@1` в спеке агента
+- **WHEN** `AgentSpec` клиентского агента явно объявляет `context.share@1` с `approval: 'never'` или `'once'`
+- **THEN** в выданном токене полномочий `context.share@1` всё равно имеет `approval = 'always'` и `risk = 'write'`
+
+#### Scenario: Изоляция фоновых запусков и `page-builder`
+- **WHEN** runtime запрашивает токен для фонового запуска (`clientFacing = false`) или системного агента `page-builder`
+- **THEN** ни `context.save@1`, ни `context.share@1` не попадают в выданный токен полномочий
+
+### Requirement: Передача `context_policy`, `has_external_tools` и `dept_ancestors` в токенах и служебных эндпоинтах
+`RunsService.issue` SHALL включать `context_policy` и `has_external_tools` в `CapabilityTokenClaims` (включая режим `tools_hash`), `SpacesService.internalGetMember` — `context_policy` в `SpaceTokenClaims`, а `SessionTokenService.issue` — `dept_ancestors` в `SessionTokenClaims`. Cortex SHALL также предоставлять `GET /internal/v1/policy/context` и `GET /internal/v1/departments` (концепт контекстов 6, 10, 12).
+
+#### Scenario: Выдача токена с `tools_hash` сохраняет `has_external_tools` и `context_policy`
+- **WHEN** у запуска большой набор инструментов (выдаётся `tools_hash`), среди которых есть MCP-инструмент класса `external`
+- **THEN** выданный capability-токен содержит `has_external_tools: true` и `context_policy` из `tenant_policy`, позволяя `@megabrain/space` фильтровать `confidential`-источники локально без дополнительного запроса в Cortex
+
+#### Scenario: Служебный список департаментов и `dept_ancestors` в сессионном токене
+- **WHEN** пользователь из отдела `[1, 7]` проходит вход или runtime вызывает `GET /internal/v1/departments`
+- **THEN** сессионный токен содержит `dept_ancestors: [1, 7]`, а `/internal/v1/departments` возвращает `[{ id, name, parentId, ancestors }]` для отображения названий отделов в `<ContextBar>`

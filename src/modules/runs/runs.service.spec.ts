@@ -1,4 +1,10 @@
 import {
+  CONTEXT_LIST_TOOL_KEY,
+  CONTEXT_QUERY_TOOL_KEY,
+  CONTEXT_READ_TOOL_KEY,
+  CONTEXT_SAVE_TOOL_KEY,
+  CONTEXT_SEARCH_TOOL_KEY,
+  CONTEXT_SHARE_TOOL_KEY,
   PAGE_BUILDER_AGENT_ID,
   PAGE_CREATE_TOOL_KEY,
   PAGE_SYSTEM_TOOL_KEYS,
@@ -19,6 +25,7 @@ import { StatusEnum } from '@modules/statuses/statuses.enum';
 import { User } from '@usersModule/entities/user.entity';
 import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
 import {
+  autoAttachApproval,
   isForbiddenPageBuilderTool,
   isValidDataSourcePath,
   resolveClientFacing,
@@ -75,7 +82,12 @@ describe('RunsService.compute (личная и Space авторизация)', (
     opts?: {
       spec?: Record<string, unknown>;
       deniedTools?: string[];
-      autoAttach?: typeof defaultAutoAttach;
+      autoAttach?: {
+        ref: string;
+        riskClass: 'read' | 'write' | 'external' | 'irreversible';
+        queue: string;
+        managedByPlatform: boolean;
+      }[];
     },
   ) {
     const activeSpec = opts?.spec ?? sampleSpec;
@@ -1153,6 +1165,207 @@ describe('RunsService.compute (личная и Space авторизация)', (
       expect(issuedTokens.get(renewedDept.token)!.dept_ancestors).toEqual([
         1, 4, 12,
       ]);
+    });
+
+    it('Этап 3: context.save@1 и context.share@1 получают approval=always без ослабления из AgentSpec и изолированы от headless и page-builder', async () => {
+      expect(autoAttachApproval(CONTEXT_SEARCH_TOOL_KEY, 'read')).toBe('never');
+      expect(autoAttachApproval(CONTEXT_SAVE_TOOL_KEY, 'write')).toBe('always');
+      expect(autoAttachApproval(CONTEXT_SHARE_TOOL_KEY, 'write')).toBe(
+        'always',
+      );
+      // Even if risk were hypothetically read, context.share@1 is ALWAYS 'always'
+      expect(autoAttachApproval(CONTEXT_SHARE_TOOL_KEY, 'read')).toBe('always');
+      expect(isForbiddenPageBuilderTool(CONTEXT_SAVE_TOOL_KEY, 'space')).toBe(
+        true,
+      );
+      expect(isForbiddenPageBuilderTool(CONTEXT_SHARE_TOOL_KEY, 'space')).toBe(
+        true,
+      );
+
+      const weakenedSpec = {
+        ...sampleSpec,
+        tools: [
+          ...sampleSpec.tools,
+          // AgentSpec attempts to weaken context.share@1 and context.save@1 to approval: 'never'
+          { ref: `registry:${CONTEXT_SHARE_TOOL_KEY}`, approval: 'never' },
+          { ref: `registry:${CONTEXT_SAVE_TOOL_KEY}`, approval: 'never' },
+        ],
+      };
+      const contextAutoAttach = [
+        {
+          ref: CONTEXT_SEARCH_TOOL_KEY,
+          riskClass: 'read' as const,
+          queue: 'space' as const,
+          managedByPlatform: true,
+        },
+        {
+          ref: CONTEXT_READ_TOOL_KEY,
+          riskClass: 'read' as const,
+          queue: 'space' as const,
+          managedByPlatform: true,
+        },
+        {
+          ref: CONTEXT_LIST_TOOL_KEY,
+          riskClass: 'read' as const,
+          queue: 'space' as const,
+          managedByPlatform: true,
+        },
+        {
+          ref: CONTEXT_QUERY_TOOL_KEY,
+          riskClass: 'read' as const,
+          queue: 'docs' as const,
+          managedByPlatform: true,
+        },
+        {
+          ref: CONTEXT_SAVE_TOOL_KEY,
+          riskClass: 'write' as const,
+          queue: 'space' as const,
+          managedByPlatform: true,
+        },
+        {
+          ref: CONTEXT_SHARE_TOOL_KEY,
+          riskClass: 'write' as const,
+          queue: 'space' as const,
+          managedByPlatform: true,
+        },
+      ];
+      const { svc, m } = makeService([], {
+        spec: weakenedSpec,
+        autoAttach: contextAutoAttach,
+      });
+
+      const granted = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: true,
+        spaceId: 'spc_1',
+      });
+      expect(granted.tools).toContainEqual({
+        key: CONTEXT_SEARCH_TOOL_KEY,
+        approval: 'never',
+        risk: 'read',
+      });
+      expect(granted.tools).toContainEqual({
+        key: CONTEXT_QUERY_TOOL_KEY,
+        approval: 'never',
+        risk: 'read',
+      });
+      expect(isForbiddenPageBuilderTool(CONTEXT_QUERY_TOOL_KEY, 'docs')).toBe(
+        true,
+      );
+      expect(granted.tools).toContainEqual({
+        key: CONTEXT_SAVE_TOOL_KEY,
+        approval: 'always',
+        risk: 'write',
+      });
+      expect(granted.tools).toContainEqual({
+        key: CONTEXT_SHARE_TOOL_KEY,
+        approval: 'always',
+        risk: 'write',
+      });
+
+      // Headless run must NOT receive context.save@1 or context.share@1
+      const headless = await svc.compute(m, {
+        userId: 1,
+        agentId: 'agent-1',
+        version: 1,
+        clientFacing: false,
+      });
+      expect(
+        headless.tools.some(
+          (t) =>
+            t.key === CONTEXT_SAVE_TOOL_KEY || t.key === CONTEXT_SHARE_TOOL_KEY,
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe('Stage 5: context_policy & has_external_tools (including tools_hash)', () => {
+    it('embeds context_policy and has_external_tools=true even when tools overflow into tools_hash', async () => {
+      const issued: CapabilityTokenClaims[] = [];
+      const customPolicy = {
+        blockConfidentialWithExternalTools: true,
+        defaultSensitivity: 'internal' as const,
+        allowDepartmentPublishByUnitHead: true,
+        defaultExpirationDays: null,
+        allowExternalShare: false,
+      };
+      const fakeManager: any = {
+        getRepository: (entity: unknown) => {
+          if (entity === TenantPolicy) {
+            return {
+              findOneBy: () =>
+                Promise.resolve({
+                  id: 1,
+                  deniedTools: [],
+                  maxSteps: null,
+                  maxTokens: null,
+                  maxRunSeconds: null,
+                  contextPolicy: customPolicy,
+                }),
+              create: (x: unknown) => x,
+            };
+          }
+          return { findOneBy: () => Promise.resolve(null) };
+        },
+        createQueryBuilder: () => ({
+          insert: () => ({
+            into: () => ({
+              values: () => ({
+                orIgnore: () => ({ execute: () => Promise.resolve() }),
+              }),
+            }),
+          }),
+        }),
+        query: () => Promise.resolve([]),
+      };
+      const keys: any = {
+        sign: (_purpose: string, claims: CapabilityTokenClaims) => {
+          issued.push(claims);
+          return Promise.resolve('jwt-cap-token');
+        },
+      };
+      const policy: any = { current: () => Promise.resolve(5) };
+      const config: any = {
+        getOrThrow: () => ({
+          issuer: 'megabrain-cortex',
+          tenant: 'acme',
+          capabilityTokenTtlSec: 300,
+          // Force tools_hash mode even for 2 tools!
+          toolsHashThresholdBytes: 1,
+        }),
+      };
+
+      const svc = new RunsService(
+        { manager: fakeManager } as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        keys,
+        policy,
+        config,
+      );
+
+      await (svc as any).issue(
+        fakeManager,
+        { runId: 'run-ext-hash', userId: 7, agentId: 'harness', version: 1 },
+        {
+          tools: [
+            { key: 'context.search@1', approval: 'never', risk: 'read' },
+            { key: 'mcp:mail/send', approval: 'always', risk: 'external' },
+          ],
+          dropped: [],
+          limits: { maxSteps: 10, maxTokens: 10000, timeout: '60s' },
+          model: { provider: 'deepseek', id: 'deepseek-chat' },
+        },
+      );
+
+      expect(issued).toHaveLength(1);
+      expect(issued[0]?.tools).toBeUndefined();
+      expect(issued[0]?.tools_hash).toBeTruthy();
+      expect(issued[0]?.has_external_tools).toBe(true);
+      expect(issued[0]?.context_policy).toEqual(customPolicy);
     });
   });
 });

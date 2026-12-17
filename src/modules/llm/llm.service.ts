@@ -14,7 +14,10 @@ import {
   EmbeddingPresetId,
   HarnessEngines,
   LlmProviderKind,
+  RerankerModelMode,
+  RerankerPresetId,
   type InternalEmbeddingConfig,
+  type InternalRerankerConfig,
   type LlmConnectionInfo,
 } from '@megabrain/contracts/cortex';
 import { AuditService } from '@modules/audit/audit.service';
@@ -27,14 +30,27 @@ import {
   EMBEDDING_PRESETS,
   type EmbeddingPresetSpec,
 } from './embedding-presets';
+import {
+  RERANKER_PRESET_MAP,
+  RERANKER_PRESETS,
+  type RerankerPresetSpec,
+} from './reranker-presets';
 import { LlmConnection, type LlmModel } from './llm-connection.entity';
 import { languageModelOf } from './llm-client';
 import { SystemSetting } from './system-setting.entity';
 
-export { EMBEDDING_PRESET_MAP, EMBEDDING_PRESETS };
+export {
+  EMBEDDING_PRESET_MAP,
+  EMBEDDING_PRESETS,
+  RERANKER_PRESET_MAP,
+  RERANKER_PRESETS,
+};
 export const EMBEDDING_KEY = 'llm.embedding_model';
 export const EMBEDDING_SECRET_PATH = 'megabrain/llm/embedding';
 export const EMBEDDING_SECRET_REF = `${EMBEDDING_SECRET_PATH}#apiKey`;
+export const RERANKER_KEY = 'llm.reranker_model';
+export const RERANKER_SECRET_PATH = 'megabrain/llm/reranker';
+export const RERANKER_SECRET_REF = `${RERANKER_SECRET_PATH}#apiKey`;
 const MAX_EMBEDDING_PROBE_BYTES = 512 * 1024;
 
 /** Provider API key in vault; cortex stores only the `path#apiKey` reference. */
@@ -154,6 +170,64 @@ export interface EmbeddingProbeResult {
   latencyMs: number;
   error?: string;
 }
+
+export interface StoredRerankerSetting {
+  enabled: boolean;
+  mode: RerankerModelMode;
+  preset?: RerankerPresetId;
+  baseUrl?: string;
+  connectionId?: string;
+  model?: string;
+  topN: number;
+  secretRef?: string | null;
+}
+
+export interface RerankerAdminView {
+  enabled: boolean;
+  mode: RerankerModelMode;
+  preset?: RerankerPresetId;
+  baseUrl?: string;
+  connectionId?: string;
+  model?: string;
+  topN: number;
+  hasKey: boolean;
+  connectionClosed?: boolean;
+  presets: readonly RerankerPresetSpec[];
+}
+
+export interface RerankerProbeResult {
+  ok: boolean;
+  resultsCount?: number;
+  latencyMs: number;
+  error?: string;
+}
+
+const DEFAULT_RERANKER_SETTING: StoredRerankerSetting = {
+  enabled: false,
+  mode: 'preset',
+  topN: 25,
+  secretRef: null,
+};
+
+const RerankerUpdate = z.object({
+  enabled: z.boolean(),
+  mode: RerankerModelMode.default('preset'),
+  preset: RerankerPresetId.optional(),
+  baseUrl: z.url().max(1000).optional(),
+  connectionId: z.string().regex(LLM_ID).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+  topN: z.number().int().min(1).max(100).default(25),
+  apiKey: z.string().max(4000).optional(),
+});
+
+const RerankerProbe = z.object({
+  mode: RerankerModelMode.default('preset'),
+  preset: RerankerPresetId.optional(),
+  baseUrl: z.url().max(1000).optional(),
+  connectionId: z.string().regex(LLM_ID).optional(),
+  model: z.string().trim().min(1).max(200),
+  apiKey: z.string().max(4000).optional(),
+});
 
 const EmbeddingUpdate = z.object({
   enabled: z.boolean(),
@@ -415,6 +489,7 @@ export class LlmService {
       });
       if (before.status !== 'closed' && c.status === 'closed') {
         await this.notifyIfLinkedEmbeddingAffected(m, id);
+        await this.notifyIfLinkedRerankerAffected(m, id);
       }
       return c;
     });
@@ -432,6 +507,7 @@ export class LlmService {
         details: { kind: c.kind, baseUrl: c.baseUrl },
       });
       await this.notifyIfLinkedEmbeddingAffected(m, id);
+      await this.notifyIfLinkedRerankerAffected(m, id);
     });
     if (c.secretRef)
       await this.vault.remove(llmSecretPath(id)).catch(() => undefined);
@@ -1099,5 +1175,436 @@ export class LlmService {
     }
 
     return { ok: true, dimensions: vec.length, latencyMs };
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Reranker model settings (`reranker-model-settings`, Stage 5)
+  // -------------------------------------------------------------------------------------------
+
+  private async readRerankerSetting(
+    m: EntityManager = this.ds.manager,
+  ): Promise<StoredRerankerSetting> {
+    const row = await m
+      .getRepository(SystemSetting)
+      .findOneBy({ key: RERANKER_KEY });
+    if (!row || typeof row.value !== 'object' || row.value === null) {
+      return { ...DEFAULT_RERANKER_SETTING };
+    }
+    const v = row.value as Partial<StoredRerankerSetting>;
+    return {
+      enabled: Boolean(v.enabled),
+      mode: v.mode ?? 'preset',
+      ...(v.preset ? { preset: v.preset } : {}),
+      ...(v.baseUrl ? { baseUrl: v.baseUrl } : {}),
+      ...(v.connectionId ? { connectionId: v.connectionId } : {}),
+      ...(v.model ? { model: v.model } : {}),
+      topN:
+        typeof v.topN === 'number' && v.topN >= 1 && v.topN <= 100
+          ? v.topN
+          : 25,
+      secretRef: v.secretRef ?? null,
+    };
+  }
+
+  private async notifyIfLinkedRerankerAffected(
+    m: EntityManager,
+    connectionId: string,
+  ): Promise<void> {
+    if (!this.outbox) return;
+    const rr = await this.readRerankerSetting(m);
+    if (
+      rr.enabled &&
+      rr.mode === 'connection' &&
+      rr.connectionId === connectionId
+    ) {
+      const pv = this.policy ? await this.policy.current(m) : 0;
+      await this.outbox.enqueue(m, {
+        type: 'llm.reranker_model_changed',
+        pv,
+        enabled: false,
+      });
+    }
+  }
+
+  /** Admin view of `llm.reranker_model`: exposes `hasKey`, never the API key value. */
+  async getRerankerModel(): Promise<RerankerAdminView> {
+    const cur = await this.readRerankerSetting();
+    let hasKey = Boolean(cur.secretRef);
+    let connectionClosed: boolean | undefined;
+    let resolvedBaseUrl = cur.baseUrl;
+
+    if (cur.mode === 'preset' && cur.preset) {
+      resolvedBaseUrl = RERANKER_PRESET_MAP[cur.preset]?.baseUrl ?? cur.baseUrl;
+    } else if (cur.mode === 'connection' && cur.connectionId) {
+      const conn = await this.repo.findOneBy({ id: cur.connectionId });
+      if (!conn || conn.status !== 'open') {
+        connectionClosed = true;
+        hasKey = false;
+      } else {
+        hasKey = Boolean(conn.secretRef);
+        resolvedBaseUrl = conn.baseUrl;
+      }
+    }
+
+    return {
+      enabled: cur.enabled,
+      mode: cur.mode,
+      ...(cur.preset ? { preset: cur.preset } : {}),
+      ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+      ...(cur.connectionId ? { connectionId: cur.connectionId } : {}),
+      ...(cur.model ? { model: cur.model } : {}),
+      topN: cur.topN,
+      hasKey,
+      ...(connectionClosed ? { connectionClosed } : {}),
+      presets: RERANKER_PRESETS,
+    };
+  }
+
+  /** Runtime internal view (`GET /internal/v1/llm-connections/reranker`): `secretRef` only, no secret value. */
+  async getInternalRerankerConfig(): Promise<InternalRerankerConfig> {
+    const cur = await this.readRerankerSetting();
+    if (!cur.enabled || !cur.model) {
+      return { enabled: false, topN: cur.topN };
+    }
+    if (cur.mode === 'connection') {
+      if (!cur.connectionId) return { enabled: false, topN: cur.topN };
+      const conn = await this.repo.findOneBy({ id: cur.connectionId });
+      if (!conn || conn.status !== 'open') {
+        return { enabled: false, topN: cur.topN };
+      }
+      return {
+        enabled: true,
+        baseUrl: conn.baseUrl,
+        secretRef: conn.secretRef,
+        model: cur.model,
+        topN: cur.topN,
+      };
+    }
+
+    const baseUrl =
+      cur.mode === 'preset' && cur.preset
+        ? RERANKER_PRESET_MAP[cur.preset]?.baseUrl
+        : cur.baseUrl;
+    if (!baseUrl) return { enabled: false, topN: cur.topN };
+    return {
+      enabled: true,
+      baseUrl,
+      secretRef: cur.secretRef ?? null,
+      model: cur.model,
+      topN: cur.topN,
+    };
+  }
+
+  /** Updates `llm.reranker_model`, stores key only in Vault, audits, and emits `llm.reranker_model_changed` (NO reindex). */
+  async setRerankerModel(
+    raw: unknown,
+    actor: string,
+  ): Promise<RerankerAdminView> {
+    const parsed = RerankerUpdate.safeParse(raw);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_reranker_settings',
+        message: 'invalid reranker model settings',
+        errors: parsed.error.issues.map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+    }
+    const input = parsed.data;
+    const prev = await this.readRerankerSetting();
+
+    let resolvedBaseUrl: string | undefined;
+    let linkedConn: LlmConnection | null = null;
+
+    if (input.mode === 'preset') {
+      if (!input.preset) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_reranker_settings',
+          message: 'preset is required when mode is preset',
+          errors: [{ path: 'preset', message: 'required' }],
+        });
+      }
+      resolvedBaseUrl = RERANKER_PRESET_MAP[input.preset].baseUrl;
+    } else if (input.mode === 'local') {
+      resolvedBaseUrl = input.baseUrl?.replace(/\/+$/, '');
+      if (input.enabled && !resolvedBaseUrl) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_reranker_settings',
+          message: 'baseUrl is required for local reranker server',
+          errors: [{ path: 'baseUrl', message: 'required' }],
+        });
+      }
+    } else if (input.mode === 'connection') {
+      if (!input.connectionId) {
+        throw new UnprocessableEntityException({
+          code: 'invalid_reranker_settings',
+          message: 'connectionId is required when mode is connection',
+          errors: [{ path: 'connectionId', message: 'required' }],
+        });
+      }
+      linkedConn = await this.repo.findOneBy({ id: input.connectionId });
+      if (!linkedConn || linkedConn.status !== 'open') {
+        throw new UnprocessableEntityException({
+          code: 'invalid_reranker_settings',
+          message: 'referenced LLM connection does not exist or is closed',
+          errors: [{ path: 'connectionId', message: 'not open' }],
+        });
+      }
+      resolvedBaseUrl = linkedConn.baseUrl;
+    }
+
+    if (input.enabled && !input.model) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_reranker_settings',
+        message: 'model is required when reranker is enabled',
+        errors: [{ path: 'model', message: 'required' }],
+      });
+    }
+
+    let nextSecretRef: string | null =
+      input.mode === 'connection' ? null : (prev.secretRef ?? null);
+    let keyChange: 'set' | 'removed' | null = null;
+    if (input.mode !== 'connection' && input.apiKey !== undefined) {
+      const cleaned = cleanKey(input.apiKey);
+      if (cleaned) {
+        this.requireVault();
+        await this.vault.put(RERANKER_SECRET_PATH, { apiKey: cleaned });
+        nextSecretRef = RERANKER_SECRET_REF;
+        keyChange = 'set';
+      } else {
+        if (this.vault.configured) {
+          await this.vault.remove(RERANKER_SECRET_PATH).catch(() => undefined);
+        }
+        nextSecretRef = null;
+        keyChange = 'removed';
+      }
+    }
+
+    if (
+      input.enabled &&
+      input.mode === 'preset' &&
+      input.preset &&
+      RERANKER_PRESET_MAP[input.preset].requiresKey &&
+      !nextSecretRef
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_reranker_settings',
+        message: 'apiKey is required for external reranker preset',
+        errors: [{ path: 'apiKey', message: 'required' }],
+      });
+    }
+
+    const next: StoredRerankerSetting = {
+      enabled: input.enabled,
+      mode: input.mode,
+      ...(input.mode === 'preset' && input.preset
+        ? { preset: input.preset }
+        : {}),
+      ...(resolvedBaseUrl && input.mode !== 'connection'
+        ? { baseUrl: resolvedBaseUrl }
+        : {}),
+      ...(input.mode === 'connection' && input.connectionId
+        ? { connectionId: input.connectionId }
+        : {}),
+      ...(input.model ? { model: input.model } : {}),
+      topN: input.topN,
+      secretRef: nextSecretRef,
+    };
+
+    await this.ds.transaction(async (m) => {
+      await m.getRepository(SystemSetting).save({
+        key: RERANKER_KEY,
+        value: next as unknown as Record<string, unknown>,
+        updatedBy: actor,
+      });
+      await this.audit.record(m, {
+        actor,
+        action: 'llm.reranker_model_set',
+        subjectType: 'system_setting',
+        subjectId: RERANKER_KEY,
+        details: {
+          before: {
+            enabled: prev.enabled,
+            mode: prev.mode,
+            model: prev.model ?? null,
+            topN: prev.topN,
+          },
+          after: {
+            enabled: next.enabled,
+            mode: next.mode,
+            preset: next.preset ?? null,
+            connectionId: next.connectionId ?? null,
+            model: next.model ?? null,
+            topN: next.topN,
+            hasKey: Boolean(nextSecretRef || linkedConn?.secretRef),
+            keyChange,
+          },
+        },
+      });
+      if (this.outbox) {
+        const pv = this.policy ? await this.policy.current(m) : 0;
+        await this.outbox.enqueue(m, {
+          type: 'llm.reranker_model_changed',
+          pv,
+          enabled: next.enabled,
+          ...(next.enabled && next.model ? { model: next.model } : {}),
+        });
+      }
+    });
+
+    return this.getRerankerModel();
+  }
+
+  /**
+   * Probes a reranker endpoint (`POST {baseUrl}/rerank`) with 10s timeout & `redirect: 'manual'`,
+   * supporting Cohere/Jina/vLLM (`results`), Voyage (`data`), and TEI (array) responses.
+   */
+  async probeReranker(raw: unknown): Promise<RerankerProbeResult> {
+    const parsed = RerankerProbe.safeParse(raw);
+    if (!parsed.success) {
+      throw new UnprocessableEntityException({
+        code: 'invalid_reranker_settings',
+        message: 'invalid reranker probe parameters',
+        errors: parsed.error.issues.map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+    }
+    const input = parsed.data;
+    let baseUrl: string | undefined;
+    let key = cleanKey(input.apiKey);
+
+    if (input.mode === 'preset') {
+      if (!input.preset) {
+        return { ok: false, latencyMs: 0, error: 'missing_preset' };
+      }
+      baseUrl = RERANKER_PRESET_MAP[input.preset].baseUrl;
+      if (!key) {
+        const cur = await this.readRerankerSetting();
+        if (cur.secretRef && this.vault.configured) {
+          key = (await this.vault.get(RERANKER_SECRET_PATH))?.apiKey;
+        }
+      }
+    } else if (input.mode === 'local') {
+      baseUrl = input.baseUrl?.replace(/\/+$/, '');
+      if (!key) {
+        const cur = await this.readRerankerSetting();
+        if (cur.secretRef && this.vault.configured) {
+          key = (await this.vault.get(RERANKER_SECRET_PATH))?.apiKey;
+        }
+      }
+    } else if (input.mode === 'connection') {
+      if (!input.connectionId) {
+        return { ok: false, latencyMs: 0, error: 'missing_connection' };
+      }
+      const conn = await this.repo.findOneBy({ id: input.connectionId });
+      if (!conn || conn.status !== 'open') {
+        return { ok: false, latencyMs: 0, error: 'connection_closed' };
+      }
+      baseUrl = conn.baseUrl.replace(/\/+$/, '');
+      if (!key && conn.secretRef) {
+        this.requireVault();
+        key = (await this.vault.get(llmSecretPath(conn.id)))?.apiKey;
+      }
+    }
+
+    if (!baseUrl) {
+      return { ok: false, latencyMs: 0, error: 'missing_base_url' };
+    }
+
+    const url = /\/rerank$/i.test(baseUrl) ? baseUrl : `${baseUrl}/rerank`;
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+    };
+    const started = Date.now();
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: input.model,
+          query: 'megabrain probe',
+          documents: ['megabrain document alpha', 'megabrain document beta'],
+          top_n: 2,
+        }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (e) {
+      const latencyMs = Date.now() - started;
+      const name = e instanceof Error ? e.name : 'Error';
+      return {
+        ok: false,
+        latencyMs,
+        error: name === 'TimeoutError' ? 'timeout' : 'unreachable',
+      };
+    }
+
+    const latencyMs = Date.now() - started;
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, latencyMs, error: `http_${res.status}` };
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return {
+        ok: false,
+        latencyMs,
+        error:
+          res.status === 401 || res.status === 403
+            ? 'unauthorized'
+            : `http_${res.status}`,
+      };
+    }
+
+    const rawBytes = new Uint8Array(await res.arrayBuffer());
+    if (rawBytes.byteLength > MAX_EMBEDDING_PROBE_BYTES) {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(Buffer.from(rawBytes).toString('utf8'));
+    } catch {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+
+    const items = Array.isArray(body)
+      ? body
+      : body && typeof body === 'object'
+        ? Array.isArray((body as { results?: unknown }).results)
+          ? ((body as { results: unknown[] }).results ?? [])
+          : Array.isArray((body as { data?: unknown }).data)
+            ? ((body as { data: unknown[] }).data ?? [])
+            : null
+        : null;
+
+    if (!items || items.length === 0) {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+    const valid = items.some((it) => {
+      if (!it || typeof it !== 'object') return false;
+      const rec = it as {
+        index?: unknown;
+        relevance_score?: unknown;
+        score?: unknown;
+      };
+      const score =
+        typeof rec.relevance_score === 'number'
+          ? rec.relevance_score
+          : rec.score;
+      return (
+        typeof rec.index === 'number' &&
+        typeof score === 'number' &&
+        Number.isFinite(score)
+      );
+    });
+    if (!valid) {
+      return { ok: false, latencyMs, error: 'invalid_response' };
+    }
+    return { ok: true, resultsCount: items.length, latencyMs };
   }
 }

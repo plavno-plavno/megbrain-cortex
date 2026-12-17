@@ -4,11 +4,21 @@ import {
   PAGE_SYSTEM_TOOL_KEYS,
 } from '@megabrain/contracts/cortex';
 import { InternalError } from '@modules/technical-accounts/internal-error';
+import { QueryRunner } from 'typeorm';
+import { SpaceContextSearchModalities1797600000000 } from '../../database/migrations/1797600000000-SpaceContextSearchModalities';
+import { SpaceContextStage3Tools1797700000000 } from '../../database/migrations/1797700000000-SpaceContextStage3Tools';
+import { SpaceContextStage4Tools1797800000000 } from '../../database/migrations/1797800000000-SpaceContextStage4Tools';
 import { BuiltinTool } from './builtin-tool.entity';
 import {
   CONTEXT_LIST_TOOL_KEY,
+  CONTEXT_QUERY_INPUT_SCHEMA,
+  CONTEXT_QUERY_OUTPUT_SCHEMA,
+  CONTEXT_QUERY_TOOL_KEY,
   CONTEXT_READ_TOOL_KEY,
+  CONTEXT_SAVE_TOOL_KEY,
+  CONTEXT_SEARCH_INPUT_SCHEMA,
   CONTEXT_SEARCH_TOOL_KEY,
+  CONTEXT_SHARE_TOOL_KEY,
   DOC_CREATE_TOOL_KEY,
   DOC_EDIT_TOOL_KEY,
   DOC_READ_TOOL_KEY,
@@ -274,8 +284,8 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
   it('PLATFORM_DOC_TOOLS содержит 3 платформенных инструмента DOCX с очередью docs и JSON-схемами', () => {
     expect(PLATFORM_DOC_RELEASE).toBe('platform:docx-editor@1');
     expect(PLATFORM_DOC_TOOLS).toHaveLength(3);
-    expect(PLATFORM_CONTEXT_TOOLS).toHaveLength(3);
-    expect(PLATFORM_TOOLS).toHaveLength(14);
+    expect(PLATFORM_CONTEXT_TOOLS).toHaveLength(6);
+    expect(PLATFORM_TOOLS).toHaveLength(17);
     expect(PLATFORM_DOC_TOOL_KEYS).toEqual([
       DOC_CREATE_TOOL_KEY,
       DOC_READ_TOOL_KEY,
@@ -289,6 +299,9 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
       CONTEXT_SEARCH_TOOL_KEY,
       CONTEXT_READ_TOOL_KEY,
       CONTEXT_LIST_TOOL_KEY,
+      CONTEXT_QUERY_TOOL_KEY,
+      CONTEXT_SAVE_TOOL_KEY,
+      CONTEXT_SHARE_TOOL_KEY,
     ]);
 
     const byKey = new Map(
@@ -434,14 +447,32 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
         managedByPlatform: true,
       },
       {
+        ref: CONTEXT_QUERY_TOOL_KEY,
+        riskClass: 'read',
+        queue: 'docs',
+        managedByPlatform: true,
+      },
+      {
         ref: CONTEXT_READ_TOOL_KEY,
         riskClass: 'read',
         queue: 'space',
         managedByPlatform: true,
       },
       {
+        ref: CONTEXT_SAVE_TOOL_KEY,
+        riskClass: 'write',
+        queue: 'space',
+        managedByPlatform: true,
+      },
+      {
         ref: CONTEXT_SEARCH_TOOL_KEY,
         riskClass: 'read',
+        queue: 'space',
+        managedByPlatform: true,
+      },
+      {
+        ref: CONTEXT_SHARE_TOOL_KEY,
+        riskClass: 'write',
         queue: 'space',
         managedByPlatform: true,
       },
@@ -551,15 +582,38 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
             queue: 'space',
             description: 'l',
           },
+          {
+            name: 'context.query',
+            version: 1,
+            queue: 'docs',
+            description: 'q',
+          },
+          {
+            name: 'context.save',
+            version: 1,
+            queue: 'space',
+            description: 'sv',
+          },
+          {
+            name: 'context.share',
+            version: 1,
+            queue: 'space',
+            description: 'sh',
+          },
         ],
       },
       'technical:workers',
     );
-    expect(rereg).toEqual({ registered: 0, unchanged: 3 });
+    expect(rereg).toEqual({ registered: 0, unchanged: 6 });
     for (const key of PLATFORM_CONTEXT_TOOL_KEYS) {
+      const expectedRisk =
+        key === CONTEXT_SAVE_TOOL_KEY || key === CONTEXT_SHARE_TOOL_KEY
+          ? 'write'
+          : 'read';
+      const expectedQueue = key === CONTEXT_QUERY_TOOL_KEY ? 'docs' : 'space';
       expect(store.get(key)).toMatchObject({
-        queue: 'space',
-        riskClass: 'read',
+        queue: expectedQueue,
+        riskClass: expectedRisk,
         systemOnly: false,
         autoAttach: 'client-facing',
         managedByPlatform: true,
@@ -576,13 +630,186 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
       ),
     ).rejects.toMatchObject({ response: { code: 'tool_conflict' } });
 
-    for (const name of ['context.search', 'context.read', 'context.list']) {
+    await expect(
+      svc.register(
+        {
+          release: 'workers-bad-ctx-query-queue',
+          tools: [{ name: 'context.query', version: 1, queue: 'space' }],
+        },
+        'technical:workers',
+      ),
+    ).rejects.toMatchObject({ response: { code: 'tool_conflict' } });
+
+    for (const name of [
+      'context.search',
+      'context.read',
+      'context.list',
+      'context.query',
+      'context.save',
+      'context.share',
+    ]) {
       await expect(
-        svc.setRiskClass(name, 1, 'write', 'user:1'),
+        svc.setRiskClass(name, 1, 'external', 'user:1'),
       ).rejects.toMatchObject({
         response: { code: 'platform_tool_immutable' },
       });
     }
     expect(policy.bump).not.toHaveBeenCalled();
+  });
+
+  it('Этап 3: context.save@1, context.share@1, contextIds в context.search@1 и обратимая миграция SpaceContextStage3Tools', async () => {
+    const props = CONTEXT_SEARCH_INPUT_SCHEMA.properties as {
+      contextIds?: { maxItems: number; items: { type: string } };
+    };
+    expect(props.contextIds).toMatchObject({
+      type: 'array',
+      maxItems: 20,
+      items: { type: 'string' },
+    });
+
+    const saveTool = PLATFORM_CONTEXT_TOOLS.find(
+      (t) => t.name === 'context.save',
+    );
+    const shareTool = PLATFORM_CONTEXT_TOOLS.find(
+      (t) => t.name === 'context.share',
+    );
+    expect(saveTool).toMatchObject({
+      queue: 'space',
+      riskClass: 'write',
+      autoAttach: 'client-facing',
+      managedByPlatform: true,
+    });
+    expect(shareTool).toMatchObject({
+      queue: 'space',
+      riskClass: 'write',
+      autoAttach: 'client-facing',
+      managedByPlatform: true,
+    });
+
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const qr = {
+      query: jest.fn((sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return Promise.resolve();
+      }),
+    } as unknown as QueryRunner;
+
+    const migration = new SpaceContextStage3Tools1797700000000();
+    await migration.up(qr);
+    expect(calls).toHaveLength(3);
+    expect(calls[0].params?.[0]).toBe('context.save');
+    expect(calls[0].params?.[4]).toBe('write');
+    expect(calls[1].params?.[0]).toBe('context.share');
+    expect(calls[1].params?.[4]).toBe('write');
+    expect(calls[2].sql).toContain(`"name" = 'context.search'`);
+
+    await migration.down(qr);
+    expect(calls).toHaveLength(5);
+    expect(calls[3].sql).toContain(`DELETE FROM "builtin_tool"`);
+    expect(calls[3].sql).toContain('context.save');
+    expect(calls[3].sql).toContain('context.share');
+    const reverted = JSON.parse(calls[4].params?.[0] as string) as {
+      properties: Record<string, unknown>;
+    };
+    expect(reverted.properties.contextIds).toBeUndefined();
+  });
+
+  it('Схема context.search@1 содержит модальности этапа 2 и миграция SpaceContextSearchModalities обратима', async () => {
+    const props = CONTEXT_SEARCH_INPUT_SCHEMA.properties as {
+      modalities: { maxItems: number; items: { enum: string[] } };
+    };
+    expect(props.modalities.maxItems).toBe(7);
+    expect(props.modalities.items.enum).toEqual([
+      'text',
+      'ocr',
+      'vision',
+      'summary',
+      'table_schema',
+      'db_catalog',
+      'transcript',
+    ]);
+
+    const searchTool = PLATFORM_CONTEXT_TOOLS.find(
+      (t) => t.name === 'context.search',
+    );
+    expect(searchTool?.inputSchema).toEqual(CONTEXT_SEARCH_INPUT_SCHEMA);
+
+    const calls: Array<{ sql: string; params: unknown[] }> = [];
+    const qr = {
+      query: jest.fn((sql: string, params: unknown[]) => {
+        calls.push({ sql, params });
+        return Promise.resolve();
+      }),
+    } as unknown as QueryRunner;
+
+    const migration = new SpaceContextSearchModalities1797600000000();
+    await migration.up(qr);
+    await migration.up(qr); // idempotent repeat
+    expect(calls).toHaveLength(2);
+    expect(calls[0].sql).toContain(`"name" = 'context.search'`);
+    expect(calls[0].sql).toContain(`"version" = 1`);
+    expect(JSON.parse(calls[0].params[0] as string)).toEqual(
+      CONTEXT_SEARCH_INPUT_SCHEMA,
+    );
+
+    await migration.down(qr);
+    expect(calls).toHaveLength(3);
+    const reverted = JSON.parse(calls[2].params[0] as string) as {
+      properties: { modalities: { items: { enum: string[] } } };
+    };
+    expect(reverted.properties.modalities.items.enum).toEqual([
+      'text',
+      'image',
+      'table',
+      'db',
+      'thread',
+      'audio',
+    ]);
+  });
+
+  it('Этап 4: context.query@1 на очереди docs с JSON-схемами и обратимая миграция SpaceContextStage4Tools', async () => {
+    const queryTool = PLATFORM_CONTEXT_TOOLS.find(
+      (t) => t.name === 'context.query',
+    );
+    expect(queryTool).toMatchObject({
+      name: 'context.query',
+      version: 1,
+      queue: 'docs',
+      riskClass: 'read',
+      systemOnly: false,
+      autoAttach: 'client-facing',
+      managedByPlatform: true,
+      inputSchema: CONTEXT_QUERY_INPUT_SCHEMA,
+      outputSchema: CONTEXT_QUERY_OUTPUT_SCHEMA,
+    });
+
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const qr = {
+      query: jest.fn((sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return Promise.resolve();
+      }),
+    } as unknown as QueryRunner;
+
+    const migration = new SpaceContextStage4Tools1797800000000();
+    await migration.up(qr);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].params?.[0]).toBe('context.query');
+    expect(calls[0].params?.[2]).toBe('docs');
+    expect(calls[0].params?.[4]).toBe('read');
+    expect(calls[1].sql).toContain(`"name" = 'context.save'`);
+
+    await migration.down(qr);
+    expect(calls).toHaveLength(4);
+    expect(calls[2].sql).toContain(`DELETE FROM "builtin_tool"`);
+    expect(calls[2].sql).toContain('context.query');
+    const revertedSave = JSON.parse(calls[3].params?.[0] as string) as {
+      properties: {
+        members: { items: { properties: { refType: { enum: string[] } } } };
+      };
+    };
+    expect(
+      revertedSave.properties.members.items.properties.refType.enum,
+    ).toEqual(['file', 'prefix', 'thread', 'context']);
   });
 });

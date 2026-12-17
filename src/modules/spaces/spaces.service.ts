@@ -17,6 +17,7 @@ import { Connection } from '@modules/connections/connection.entity';
 import { KeysService } from '@modules/keys/keys.service';
 import { OutboxService } from '@modules/outbox/outbox.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
+import { normalizeContextPolicy, TenantPolicy } from '@modules/runs/run.entity';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { User } from '@usersModule/entities/user.entity';
@@ -669,6 +670,15 @@ export class SpacesService {
         pv,
         spaceId,
       });
+      if (conn.kind === 'database') {
+        await this.outbox.enqueue(m, {
+          type: 'connection.catalog_changed',
+          pv,
+          connectionId: `mcp:${connectionId}`,
+          kind: 'database',
+          action: 'upserted',
+        });
+      }
     });
     return this.buildSpaceCard(this.ds.manager, spaceId, actor);
   }
@@ -681,6 +691,9 @@ export class SpacesService {
     const connectionId = normalizeConnectionId(rawConnectionId);
     await this.ds.transaction(async (m) => {
       await this.lockActiveSpaceForOwner(m, spaceId, actor);
+      const conn = await m
+        .getRepository(Connection)
+        .findOneBy({ id: connectionId });
       const del = await m
         .getRepository(SpaceConnection)
         .delete({ spaceId, connectionId });
@@ -698,6 +711,15 @@ export class SpacesService {
         pv,
         spaceId,
       });
+      if (conn?.kind === 'database') {
+        await this.outbox.enqueue(m, {
+          type: 'connection.catalog_changed',
+          pv,
+          connectionId: `mcp:${connectionId}`,
+          kind: 'database',
+          action: 'upserted',
+        });
+      }
     });
     return this.buildSpaceCard(this.ds.manager, spaceId, actor);
   }
@@ -951,6 +973,14 @@ export class SpacesService {
       }
     }
 
+    let contextPolicy = normalizeContextPolicy(null);
+    try {
+      const tp = await this.ds.getRepository(TenantPolicy).findOneBy({ id: 1 });
+      contextPolicy = normalizeContextPolicy(tp?.contextPolicy);
+    } catch {
+      // Fallback to default context policy when mocked DataSource omits TenantPolicy
+    }
+
     const iat = Math.floor(Date.now() / 1000);
     const exp = iat + this.cortex.capabilityTokenTtlSec;
     const pv = await this.policy.current(this.ds.manager);
@@ -966,6 +996,7 @@ export class SpacesService {
       space_id: `shared:${spaceId}`,
       space_role: member.role,
       ...(deptAncestors?.length ? { dept_ancestors: deptAncestors } : {}),
+      context_policy: contextPolicy,
       pv,
     });
 

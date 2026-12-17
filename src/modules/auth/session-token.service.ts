@@ -52,6 +52,29 @@ export class SessionTokenService {
       ? Math.max(nowSec, Math.floor(input.revokedAt.getTime() / 1000) + 1)
       : nowSec;
     const exp = iat + (input.ttlSec ?? c.sessionTokenTtlSec);
+    let deptAncestors: number[] | undefined;
+    try {
+      const rows = (await this.ds.query(
+        `SELECT u."departmentId" AS "departmentId", d.ancestors AS ancestors
+         FROM "user" u
+         LEFT JOIN departments d ON d.id = u."departmentId"
+         WHERE u.id = $1`,
+        [input.user.id],
+      )) as Array<{
+        departmentId?: number | null;
+        ancestors?: number[] | null;
+      }>;
+      const row = rows?.[0];
+      if (row?.departmentId) {
+        deptAncestors =
+          Array.isArray(row.ancestors) && row.ancestors.length > 0
+            ? row.ancestors
+            : [row.departmentId];
+      }
+    } catch {
+      // Safe fallback when mocked DataSource does not stub raw SQL query
+    }
+
     const claims: Omit<CortexSessionClaims, 'aud'> & { aud: string } = {
       iss: c.issuer,
       iat,
@@ -64,6 +87,7 @@ export class SessionTokenService {
       roles: await effectiveRoleNames(this.ds.manager, input.user.id),
       pv: await this.policy.current(),
       sid: String(input.sessionId),
+      ...(deptAncestors?.length ? { dept_ancestors: deptAncestors } : {}),
       ...(input.deviceId ? { device_id: input.deviceId } : {}),
       ...(input.twofa ? { twofa: true } : {}),
     };

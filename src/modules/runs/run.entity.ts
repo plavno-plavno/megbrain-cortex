@@ -7,7 +7,34 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import type { GrantedTool } from '@megabrain/contracts/cortex';
+import {
+  DEFAULT_TENANT_CONTEXT_POLICY,
+  type GrantedTool,
+  type TenantContextPolicy,
+} from '@megabrain/contracts/cortex';
+
+export function normalizeContextPolicy(
+  raw?: Partial<TenantContextPolicy> | null,
+): TenantContextPolicy {
+  return {
+    blockConfidentialWithExternalTools:
+      raw?.blockConfidentialWithExternalTools ??
+      DEFAULT_TENANT_CONTEXT_POLICY.blockConfidentialWithExternalTools,
+    defaultSensitivity:
+      raw?.defaultSensitivity ??
+      DEFAULT_TENANT_CONTEXT_POLICY.defaultSensitivity,
+    allowDepartmentPublishByUnitHead:
+      raw?.allowDepartmentPublishByUnitHead ??
+      DEFAULT_TENANT_CONTEXT_POLICY.allowDepartmentPublishByUnitHead,
+    defaultExpirationDays:
+      raw?.defaultExpirationDays !== undefined
+        ? raw.defaultExpirationDays
+        : DEFAULT_TENANT_CONTEXT_POLICY.defaultExpirationDays,
+    allowExternalShare:
+      raw?.allowExternalShare ??
+      DEFAULT_TENANT_CONTEXT_POLICY.allowExternalShare,
+  };
+}
 
 /**
  * Stage 1 tenant policy (design, decision 9): denied tools and limit ceilings. Single row per
@@ -30,6 +57,13 @@ export class TenantPolicy {
 
   @Column({ type: 'int', nullable: true })
   maxRunSeconds: number | null;
+
+  @Column({
+    name: 'context_policy',
+    type: 'jsonb',
+    default: () => "'{}'::jsonb",
+  })
+  contextPolicy?: Partial<TenantContextPolicy>;
 
   @UpdateDateColumn({ type: 'timestamptz' })
   updatedAt: Date;

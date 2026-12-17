@@ -10,7 +10,11 @@ import { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { RiskClass, type ConnectionInfo } from '@megabrain/contracts/cortex';
+import {
+  RiskClass,
+  type ConnectionInfo,
+  type InternalDatabasesResponse,
+} from '@megabrain/contracts/cortex';
 import { AuditService } from '@modules/audit/audit.service';
 import { hasGrant } from '@modules/authz/permission';
 import { OutboxService } from '@modules/outbox/outbox.service';
@@ -117,6 +121,15 @@ export class ConnectionsService {
         pv,
         connectionId: `mcp:${id}`,
       });
+      if (c.kind === 'database') {
+        await this.outbox.enqueue(m, {
+          type: 'connection.catalog_changed',
+          pv,
+          connectionId: `mcp:${id}`,
+          kind: 'database',
+          action: 'deleted',
+        });
+      }
       await this.audit.record(m, {
         actor,
         action: 'connection.deleted',
@@ -180,6 +193,16 @@ export class ConnectionsService {
           engine: c.engine ?? null,
         },
       });
+      if (saved.kind === 'database') {
+        const pv = await this.policy.current(m);
+        await this.outbox.enqueue(m, {
+          type: 'connection.catalog_changed',
+          pv,
+          connectionId: `mcp:${saved.id}`,
+          kind: 'database',
+          action: 'upserted',
+        });
+      }
       return saved;
     });
   }
@@ -217,6 +240,90 @@ export class ConnectionsService {
           : { mode: c.authMode },
       status: c.status,
     };
+  }
+
+  /**
+   * Lists open database connections (`kind = 'database'`, `status = 'open'`) for runtime
+   * DB semantic catalog introspection (`GET /internal/v1/connections/databases`).
+   * Strictly omits secrets, passwords, `secretRef`, and internal URLs.
+   */
+  async listOpenDatabases(): Promise<InternalDatabasesResponse> {
+    const conns = await this.ds.getRepository(Connection).find({
+      where: { kind: 'database', status: 'open' },
+      order: { id: 'ASC' },
+    });
+    if (!conns.length) return { databases: [] };
+
+    const ids = conns.map((c) => c.id);
+    const toolsByConn = new Map<string, string[]>();
+    const allTools = await this.ds
+      .createQueryBuilder(ConnectionTool, 't')
+      .select(['t.name', 't.connectionId'])
+      .where('t."connectionId" IN (:...ids) AND t.missing = false', { ids })
+      .orderBy('t.name', 'ASC')
+      .getRawMany<{ t_name: string; connectionId: string }>()
+      .catch(() => []);
+    for (const row of allTools) {
+      const cid = row.connectionId;
+      const list = toolsByConn.get(cid) ?? [];
+      list.push(row.t_name);
+      toolsByConn.set(cid, list);
+    }
+
+    const spacesByConn = new Map<string, Set<string>>();
+    const spaceLinks: { space_id: string; connection_id: string }[] =
+      await this.ds
+        .query(
+          `SELECT space_id, connection_id FROM space_connection WHERE connection_id = ANY($1::text[])`,
+          [[...ids, ...ids.map((id) => `mcp:${id}`)]],
+        )
+        .catch(() => []);
+    for (const link of spaceLinks) {
+      const bareId = link.connection_id.startsWith('mcp:')
+        ? link.connection_id.slice(4)
+        : link.connection_id;
+      const set = spacesByConn.get(bareId) ?? new Set<string>();
+      set.add(link.space_id);
+      spacesByConn.set(bareId, set);
+    }
+
+    return {
+      databases: conns.map((c) => {
+        const toolNames = toolsByConn.get(c.id) ?? [];
+        const tablesTool = toolNames.find((n) => n.endsWith('_tables'));
+        const sqlTool =
+          toolNames.find((n) => n.endsWith('_sql')) ??
+          toolNames.find((n) => n.toLowerCase().includes('sql'));
+        const spaceIds = Array.from(spacesByConn.get(c.id) ?? []).sort();
+        return {
+          id: c.id,
+          connectionId: `mcp:${c.id}`,
+          title: c.title,
+          engine: c.engine ?? 'other',
+          status: 'open' as const,
+          ...(tablesTool ? { tablesTool } : {}),
+          ...(sqlTool ? { sqlTool } : {}),
+          spaceIds,
+        };
+      }),
+    };
+  }
+
+  /** Enqueues `connection.catalog_changed` for a database connection (used by wizard updates when refreshTools skips). */
+  async notifyDatabaseCatalogChanged(
+    id: string,
+    action: 'upserted' | 'deleted' = 'upserted',
+  ): Promise<void> {
+    await this.ds.transaction(async (m) => {
+      const pv = await this.policy.current(m);
+      await this.outbox.enqueue(m, {
+        type: 'connection.catalog_changed',
+        pv,
+        connectionId: `mcp:${id}`,
+        kind: 'database',
+        action,
+      });
+    });
   }
 
   /**
@@ -303,7 +410,21 @@ export class ConnectionsService {
         .getRepository(Connection)
         .update({ id }, { toolsRefreshedAt: new Date(), lastError: null });
       // The set of available tools changed — launch permissions are recalculated.
-      if (missing.length || restored.length) await this.policy.bump(m);
+      const pv =
+        missing.length || restored.length
+          ? await this.policy.bump(m)
+          : c.kind === 'database'
+            ? await this.policy.current(m)
+            : 0;
+      if (c.kind === 'database') {
+        await this.outbox.enqueue(m, {
+          type: 'connection.catalog_changed',
+          pv,
+          connectionId: `mcp:${id}`,
+          kind: 'database',
+          action: 'upserted',
+        });
+      }
       await this.audit.record(m, {
         actor,
         action: 'connection.tools_refreshed',

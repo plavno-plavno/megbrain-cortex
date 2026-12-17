@@ -154,6 +154,11 @@ const ERRORS: Record<string, string> = {
   directory_search_failed: "Поиск в каталоге не удался: проверьте корень поиска и фильтр",
   directory_sync_running: "Синхронизация уже идёт",
   vault_not_configured: "Хранилище секретов не настроено",
+  space_unavailable: "Сервис пространств сейчас недоступен",
+  space_error: "Сервис пространств вернул ошибку",
+  out_of_scope: "Действие ограничено вашим подразделением",
+  invalid_embedding_settings: "Настройка модели заполнена неверно",
+  invalid_reranker_settings: "Настройка модели переранжирования заполнена неверно",
 };
 /** Codes where appending technical details from the server to the message is useful. */
 const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permission", "connection_in_use", "agent_in_use", "invalid_connection", "invalid_database", "invalid_llm_connection", "invalid_spec", "400", "422"]);

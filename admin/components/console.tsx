@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -19,6 +19,7 @@ import { DatabasesSection } from "./sections/databases";
 import { DepartmentsSection } from "./sections/departments";
 import { AuditSection } from "./sections/audit";
 import { SpacesSection } from "./sections/spaces";
+import { ContextsSection } from "./sections/contexts";
 
 // Agent builder and its libraries are lazy-loaded only on its screen (design agent-builder, decision 7).
 const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });
@@ -68,6 +69,7 @@ const SECTIONS = [
   },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
   { key: "spaces", label: "Пространства", icon: Layers, need: ["admin:spaces:read"] },
+  { key: "contexts", label: "Контексты", icon: BookMarked, need: ["admin:contexts:read"] },
   {
     key: "databases",
     label: "Базы данных",
@@ -313,6 +315,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
         {current.key === "spaces" && <SpacesSection can={can} />}
+        {current.key === "contexts" && <ContextsSection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}

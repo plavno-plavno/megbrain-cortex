@@ -209,6 +209,9 @@ export class DepartmentsAdminService {
         },
       });
       await this.notifyChanged(m, before);
+      if (moving && affected.length > 0) {
+        await this.notifyDepartmentChanged(m, affected, id);
+      }
     });
   }
 
@@ -344,6 +347,7 @@ export class DepartmentsAdminService {
         details: { from: u.departmentId, to: target },
       });
       await this.notifyChanged(m, before);
+      await this.notifyDepartmentChanged(m, [userId], target);
     });
   }
 
@@ -446,6 +450,26 @@ export class DepartmentsAdminService {
         pv,
         userId: userRef(id),
       });
+  }
+
+  /**
+   * Unconditionally bumps `pv` and enqueues `user.department_changed` even when effective roles
+   * did not change, so runtime refreshes `dept_ancestors` for org context access (`space-context-stage-5`).
+   */
+  async notifyDepartmentChanged(
+    m: EntityManager,
+    userIds: readonly number[],
+    departmentId?: number | null,
+  ): Promise<void> {
+    const unique = [...new Set(userIds)];
+    if (!unique.length) return;
+    const pv = await this.policy.bump(m);
+    await this.outbox.enqueue(m, {
+      type: 'user.department_changed',
+      pv,
+      userIds: unique.map(userRef),
+      ...(departmentId !== undefined ? { departmentId } : {}),
+    });
   }
 
   /**

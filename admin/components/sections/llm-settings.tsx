@@ -97,6 +97,7 @@ export function LlmSettingsSection({ can }: { can: Can }) {
       {list.data && editing === null ? <EngineSettings edit={edit} onSaved={setMsg} /> : null}
       {list.data && editing === null ? <HarnessModel items={items} edit={edit} onSaved={(text) => setMsg(text)} /> : null}
       {list.data && editing === null ? <EmbeddingSettings items={items} edit={edit} onSaved={setMsg} /> : null}
+      {list.data && editing === null ? <RerankerSettings items={items} edit={edit} onSaved={setMsg} /> : null}
       {editing !== null && list.data ? (
         <LlmForm key={editing === "new" ? "new" : editing.id} initial={editing === "new" ? null : editing} defaults={list.data.defaults} taken={items.map((i) => i.id)} onDone={done} onCancel={() => setEditing(null)} />
       ) : null}
@@ -1068,6 +1069,431 @@ export function EmbeddingSettings({ items, edit, onSaved }: { items: LlmView[]; 
           }}
           onClose={() => setConfirmReindex(false)}
         />
+      ) : null}
+    </Card>
+  );
+}
+
+export type RerankerMode = "preset" | "local" | "connection";
+export type RerankerPresetId = "cohere" | "jina" | "voyage";
+
+export interface RerankerPresetView {
+  id: RerankerPresetId;
+  label: string;
+  baseUrl: string;
+  requiresKey: boolean;
+  models: { id: string; label: string }[];
+}
+
+export interface RerankerAdminView {
+  enabled: boolean;
+  mode: RerankerMode;
+  preset?: RerankerPresetId;
+  baseUrl?: string;
+  connectionId?: string;
+  model?: string;
+  topN: number;
+  hasKey: boolean;
+  connectionClosed?: boolean;
+  presets: RerankerPresetView[];
+}
+
+export interface RerankerDraft {
+  enabled: boolean;
+  mode: RerankerMode;
+  preset: RerankerPresetId;
+  baseUrl: string;
+  connectionId: string;
+  model: string;
+  topN: string;
+  apiKey: string;
+  clearKey: boolean;
+}
+
+interface RerankerProbeView {
+  ok: boolean;
+  resultsCount?: number;
+  latencyMs: number;
+  error?: string;
+}
+
+export function toRerankerDraft(view: RerankerAdminView): RerankerDraft {
+  const preset: RerankerPresetId = view.preset ?? view.presets[0]?.id ?? "cohere";
+  const presetSpec = view.presets.find((p) => p.id === preset) ?? view.presets[0];
+  const defaultModel = presetSpec?.models[0]?.id ?? "";
+  return {
+    enabled: view.enabled,
+    mode: view.mode ?? "preset",
+    preset,
+    baseUrl: view.baseUrl ?? (view.mode === "preset" ? (presetSpec?.baseUrl ?? "") : ""),
+    connectionId: view.connectionId ?? "",
+    model: view.model ?? (view.mode === "preset" ? defaultModel : ""),
+    topN: String(view.topN ?? 25),
+    apiKey: "",
+    clearKey: false,
+  };
+}
+
+export function validateRerankerDraft(
+  draft: RerankerDraft,
+  saved: RerankerAdminView,
+  connections: LlmView[],
+): { ok: true; payload: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const topN = Number(draft.topN.trim());
+  if (!Number.isInteger(topN) || topN < 1 || topN > 100) {
+    errors.topN = "Количество кандидатов должно быть целым числом от 1 до 100";
+  }
+
+  const presetSpec = saved.presets.find((p) => p.id === draft.preset);
+  const model = draft.model.trim();
+
+  if (draft.enabled) {
+    if (!model) errors.model = "Укажите имя модели переранжирования";
+    if (draft.mode === "local" && !draft.baseUrl.trim()) {
+      errors.baseUrl = "Нужен адрес API";
+    }
+    if (draft.mode === "connection") {
+      const conn = connections.find((c) => c.id === draft.connectionId && c.status === "open");
+      if (!conn) errors.connectionId = "Выберите открытое подключение LLM";
+    }
+    if (draft.mode === "preset" && presetSpec?.requiresKey) {
+      const hasEffectiveKey = Boolean(draft.apiKey.trim()) || (saved.hasKey && !draft.clearKey && saved.mode !== "connection");
+      if (!hasEffectiveKey) {
+        errors.apiKey = "Введите API-ключ провайдера";
+      }
+    }
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+
+  const payload: Record<string, unknown> = {
+    enabled: draft.enabled,
+    mode: draft.mode,
+    topN,
+    ...(draft.mode === "preset" ? { preset: draft.preset } : {}),
+    ...(draft.mode === "local" && draft.baseUrl.trim() ? { baseUrl: draft.baseUrl.trim() } : {}),
+    ...(draft.mode === "connection" && draft.connectionId ? { connectionId: draft.connectionId } : {}),
+    ...(model ? { model } : {}),
+  };
+  if (draft.mode !== "connection") {
+    if (draft.clearKey) payload.apiKey = "";
+    else if (draft.apiKey.trim()) payload.apiKey = draft.apiKey.trim();
+  }
+  return { ok: true, payload };
+}
+
+const RERANKER_PROBE_ERRORS: Record<string, string> = {
+  unauthorized: "Провайдер отклонил ключ.",
+  unreachable: "Адрес недоступен.",
+  timeout: "Провайдер не ответил за 10 секунд.",
+  invalid_response: "Сервер вернул некорректный ответ переранжирования.",
+  connection_closed: "Выбранное подключение LLM закрыто.",
+};
+
+export function rerankerProbeError(t: T, e?: string): string {
+  if (!e) return t("Проверка не прошла.");
+  if (RERANKER_PROBE_ERRORS[e]) return t(RERANKER_PROBE_ERRORS[e]);
+  return t("Провайдер ответил ошибкой ({code}).", { code: e.replace("http_", "HTTP ") });
+}
+
+export function RerankerSettings({ items, edit, onSaved }: { items: LlmView[]; edit: boolean; onSaved: (message: string) => void }) {
+  const t = useT();
+  const path = "/admin/settings/llm/reranker";
+  const current = useOne<RerankerAdminView>(path);
+  const [draft, setDraft] = useState<RerankerDraft | null>(null);
+  const [probe, setProbe] = useState<RerankerProbeView | "busy" | null>(null);
+  const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (current.error) return <Notice tone="bad">{current.error}</Notice>;
+  if (!current.data) return null;
+
+  const saved = current.data;
+  const form = draft ?? toRerankerDraft(saved);
+  const openConnections = items.filter((c) => c.status === "open");
+  const presetSpec = saved.presets.find((p) => p.id === form.preset) ?? saved.presets[0];
+
+  const update = (patch: Partial<RerankerDraft>) => {
+    setDraft({ ...form, ...patch });
+    setFieldErr({});
+    setError(null);
+  };
+
+  const pickMode = (mode: RerankerMode) => {
+    if (mode === "preset") {
+      const p = presetSpec ?? saved.presets[0];
+      update({
+        mode,
+        preset: p?.id ?? "cohere",
+        baseUrl: p?.baseUrl ?? "",
+        model: p?.models[0]?.id ?? "",
+        clearKey: false,
+      });
+    } else if (mode === "local") {
+      update({
+        mode,
+        baseUrl: saved.mode === "local" && saved.baseUrl ? saved.baseUrl : "",
+        model: saved.mode === "local" && saved.model ? saved.model : "",
+        clearKey: false,
+      });
+    } else {
+      const firstOpen = openConnections[0];
+      update({
+        mode,
+        connectionId: form.connectionId || firstOpen?.id || "",
+        model: saved.mode === "connection" && saved.model ? saved.model : (firstOpen?.defaultModel ?? firstOpen?.models[0]?.id ?? ""),
+        clearKey: false,
+      });
+    }
+    setProbe(null);
+  };
+
+  const pickPreset = (preset: RerankerPresetId) => {
+    const spec = saved.presets.find((p) => p.id === preset);
+    update({
+      preset,
+      baseUrl: spec?.baseUrl ?? "",
+      model: spec?.models[0]?.id ?? "",
+    });
+    setProbe(null);
+  };
+
+  const runProbe = async () => {
+    setError(null);
+    if (!form.model.trim()) {
+      setFieldErr({ model: t("Укажите имя модели переранжирования") });
+      return;
+    }
+    setProbe("busy");
+    try {
+      const body: Record<string, unknown> = {
+        mode: form.mode,
+        model: form.model.trim(),
+        ...(form.mode === "preset" ? { preset: form.preset } : {}),
+        ...(form.mode === "local" && form.baseUrl.trim() ? { baseUrl: form.baseUrl.trim() } : {}),
+        ...(form.mode === "connection" && form.connectionId ? { connectionId: form.connectionId } : {}),
+        ...(form.mode !== "connection" && form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+      };
+      const res = await api<RerankerProbeView>(`${path}/probe`, { method: "POST", body });
+      setProbe(res);
+    } catch (e) {
+      setProbe({
+        ok: false,
+        latencyMs: 0,
+        error: e instanceof ApiError ? e.message : undefined,
+      });
+    }
+  };
+
+  const save = async () => {
+    const check = validateRerankerDraft(form, saved, items);
+    if (!check.ok) {
+      setFieldErr(Object.fromEntries(Object.entries(check.errors).map(([k, v]) => [k, t(v)])));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<RerankerAdminView>(path, { method: "PUT", body: check.payload });
+      current.setData(updated);
+      setDraft(null);
+      setProbe(null);
+      onSaved(t("Настройка модели переранжирования сохранена."));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("Не удалось сохранить"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card testId="llm-reranker">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-medium">{t("Модель переранжирования (уточнение поиска)")}</h3>
+            {saved.enabled ? (
+              <Badge tone="ok" testId="reranker-status">
+                {t("включена")}
+              </Badge>
+            ) : (
+              <Badge testId="reranker-status">{t("выключена")}</Badge>
+            )}
+            {saved.hasKey ? (
+              <Badge tone="ok" testId="reranker-has-key">
+                <KeyRound className="me-1 inline h-3 w-3" />
+                {t("ключ сохранён")}
+              </Badge>
+            ) : null}
+            {saved.connectionClosed ? <Badge tone="bad">{t("подключение закрыто")}</Badge> : null}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("Уточняет порядок найденных документов перед ответом помощника без переиндексации. Ключ API хранится только в vault.")}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">{form.enabled ? t("Переранжирование включено") : t("Стандартный порядок")}</span>
+          <Toggle checked={form.enabled} disabled={!edit || busy} testId="reranker-enabled" onChange={(enabled) => update({ enabled })} />
+        </div>
+      </div>
+
+      {saved.connectionClosed ? (
+        <Notice tone="bad">{t("Привязанное подключение LLM закрыто или удалено — переранжирование приостановлено.")}</Notice>
+      ) : null}
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <label className="grid gap-1.5 text-xs">
+          {t("Источник модели")}
+          <Choice<RerankerMode>
+            value={form.mode}
+            disabled={!edit || busy}
+            testId="reranker-mode"
+            className="w-full justify-between"
+            options={[
+              { value: "preset", label: t("Внешний провайдер (пресет)") },
+              { value: "local", label: t("Локальный сервер") },
+              { value: "connection", label: t("Существующее подключение LLM") },
+            ]}
+            onChange={pickMode}
+          />
+        </label>
+
+        {form.mode === "preset" ? (
+          <label className="grid gap-1.5 text-xs">
+            {t("Провайдер")}
+            <Choice<RerankerPresetId>
+              value={form.preset}
+              disabled={!edit || busy}
+              testId="reranker-preset"
+              className="w-full justify-between"
+              options={saved.presets.map((p) => ({ value: p.id, label: p.label, hint: p.baseUrl.replace(/^https?:\/\//, "") }))}
+              onChange={pickPreset}
+            />
+          </label>
+        ) : form.mode === "connection" ? (
+          <label className="grid gap-1.5 text-xs">
+            {t("Подключение LLM")}
+            <Choice<string>
+              value={form.connectionId}
+              disabled={!edit || busy || openConnections.length === 0}
+              testId="reranker-connection"
+              className="w-full justify-between"
+              options={openConnections.map((c) => ({ value: c.id, label: c.title, hint: c.baseUrl }))}
+              onChange={(connectionId) => update({ connectionId })}
+            />
+            {fieldErr.connectionId ? <span className="text-xs text-destructive">{fieldErr.connectionId}</span> : null}
+          </label>
+        ) : (
+          <Field
+            label={t("Адрес сервера переранжирования (baseUrl)")}
+            value={form.baseUrl}
+            onChange={(baseUrl) => update({ baseUrl })}
+            testId="reranker-base-url"
+            invalid={fieldErr.baseUrl}
+            hint={t("Например: http://reranker.internal:8081")}
+          />
+        )}
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        {form.mode === "preset" && presetSpec ? (
+          <label className="grid gap-1.5 text-xs">
+            {t("Модель")}
+            <Choice<string>
+              value={form.model}
+              disabled={!edit || busy}
+              testId="reranker-model-select"
+              className="w-full justify-between"
+              options={presetSpec.models.map((m) => ({ value: m.id, label: m.label }))}
+              onChange={(model) => update({ model })}
+            />
+            {fieldErr.model ? <span className="text-xs text-destructive">{fieldErr.model}</span> : null}
+          </label>
+        ) : (
+          <Field
+            label={t("Имя модели")}
+            value={form.model}
+            onChange={(model) => update({ model })}
+            testId="reranker-model"
+            invalid={fieldErr.model}
+            hint={t("Например: BAAI/bge-reranker-v2-m3")}
+          />
+        )}
+
+        <Field
+          label={t("Кандидатов для уточнения (1–100)")}
+          value={form.topN}
+          onChange={(topN) => update({ topN })}
+          testId="reranker-top-n"
+          invalid={fieldErr.topN}
+        />
+      </div>
+
+      {form.mode !== "connection" && edit ? (
+        <div className="mt-4 grid gap-2 md:grid-cols-2 md:items-end">
+          <Field
+            label={form.mode === "local" ? t("API-ключ (необязательно для локального сервера)") : t("API-ключ провайдера")}
+            type="password"
+            value={form.apiKey}
+            onChange={(apiKey) => update({ apiKey, clearKey: false })}
+            testId="reranker-api-key"
+            invalid={fieldErr.apiKey}
+            hint={saved.hasKey && !form.clearKey ? t("Оставьте пустым, чтобы сохранить текущий ключ в vault.") : undefined}
+          />
+          {form.mode === "local" && saved.hasKey && !form.clearKey ? (
+            <Button variant="ghost" onClick={() => update({ apiKey: "", clearKey: true })} data-testid="reranker-clear-key">
+              {t("Удалить сохранённый ключ")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {probe && probe !== "busy" ? (
+        <div className="mt-3">
+          {probe.ok ? (
+            <Notice tone="ok" testId="reranker-probe-ok">
+              {t("Подключение работает: {ms} мс.", { ms: probe.latencyMs })}
+            </Notice>
+          ) : (
+            <Notice tone="bad" testId="reranker-probe-error">
+              {rerankerProbeError(t, probe.error)}
+            </Notice>
+          )}
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-destructive" data-testid="reranker-error">
+          {error}
+        </p>
+      ) : null}
+
+      {edit ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" disabled={busy || probe === "busy"} onClick={() => void runProbe()} data-testid="reranker-probe">
+            {probe === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {t("Проверить")}
+          </Button>
+          <Button disabled={busy} onClick={() => void save()} data-testid="reranker-save">
+            {t("Сохранить")}
+          </Button>
+          {draft ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setDraft(null);
+                setProbe(null);
+                setFieldErr({});
+                setError(null);
+              }}
+            >
+              {t("Отмена")}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </Card>
   );

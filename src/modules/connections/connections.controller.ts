@@ -304,11 +304,18 @@ export class ConnectionsAdminController {
   }
 }
 
-/** Connection data for runtime (`ConnectionInfo`; task 5.5). */
+/** Connection data for runtime (`ConnectionInfo`; task 5.5 + stage 4 DB catalog registry). */
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1/connections', version: VERSION_NEUTRAL })
 export class InternalConnectionsController {
   constructor(private readonly connections: ConnectionsService) {}
+
+  /** Open database connections metadata for runtime semantic catalog introspection (MUST precede `:connectionId`). */
+  @Get('databases')
+  @Internal('internal:runtime')
+  listOpenDatabases() {
+    return this.connections.listOpenDatabases();
+  }
 
   @Get(':connectionId')
   @Internal('internal:runtime')

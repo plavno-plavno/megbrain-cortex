@@ -368,12 +368,20 @@ export class DirectorySyncService {
       });
     const organization = await installationOrganization(this.ds.manager);
 
-    // Effective roles of all users before changes: afterwards, notify runtime of those whose roles changed.
-    const everyone = (
-      (await this.ds.query(
-        'SELECT id FROM "user" WHERE "deletedAt" IS NULL',
-      )) as { id: number }[]
-    ).map((r) => r.id);
+    // Effective roles & department ancestry of all users before changes: afterwards, notify runtime.
+    const beforeUsers = (await this.ds.query(
+      `SELECT u.id, COALESCE(d.ancestors, '{}'::int[]) AS ancestors
+       FROM "user" u
+       LEFT JOIN departments d ON d.id = u."departmentId"
+       WHERE u."deletedAt" IS NULL`,
+    )) as Array<{ id: number; ancestors: number[] | null }>;
+    const everyone = beforeUsers.map((r) => r.id);
+    const beforeAncestors = new Map<number, string>(
+      beforeUsers.map((r) => [
+        r.id,
+        Array.isArray(r.ancestors) ? r.ancestors.join(',') : '',
+      ]),
+    );
     const before = await this.departments.snapshot(this.ds.manager, everyone);
 
     // Departments: restore, create, and update top-down.
@@ -529,7 +537,28 @@ export class DirectorySyncService {
           (e) => fail(`department:${d.name}`, e),
         );
 
-    await this.ds.transaction((m) => this.departments.notifyChanged(m, before));
+    const afterUsers = (await this.ds.query(
+      `SELECT u.id, COALESCE(d.ancestors, '{}'::int[]) AS ancestors
+       FROM "user" u
+       LEFT JOIN departments d ON d.id = u."departmentId"
+       WHERE u."deletedAt" IS NULL AND u.id = ANY($1::int[])`,
+      [everyone],
+    )) as Array<{ id: number; ancestors: number[] | null }>;
+    const deptChangedUserIds = afterUsers
+      .filter((r) => {
+        const afterKey = Array.isArray(r.ancestors)
+          ? r.ancestors.join(',')
+          : '';
+        return beforeAncestors.get(r.id) !== afterKey;
+      })
+      .map((r) => r.id);
+
+    await this.ds.transaction(async (m) => {
+      await this.departments.notifyChanged(m, before);
+      if (deptChangedUserIds.length > 0) {
+        await this.departments.notifyDepartmentChanged(m, deptChangedUserIds);
+      }
+    });
     // Core provisions the environment for new employees, just like on first sign-in (user-provisioning).
     for (const id of created) this.provisioning.startInBackground(id);
   }

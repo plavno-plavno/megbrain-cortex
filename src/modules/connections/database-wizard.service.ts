@@ -400,7 +400,11 @@ export class DatabaseWizardService {
         details: { file: f.file, changed },
       }),
     );
-    await this.connections.refreshTools(id, actor).catch(() => undefined);
+    await this.connections
+      .refreshTools(id, actor)
+      .catch(() =>
+        this.connections.notifyDatabaseCatalogChanged(id, 'upserted'),
+      );
     return { id, changed };
   }
 }

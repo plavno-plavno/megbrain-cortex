@@ -138,4 +138,171 @@ describe('SpacesService business rules', () => {
       svc.addAgent('spc_1', owner, 'ag-stop'),
     ).rejects.toBeInstanceOf(ConflictException);
   });
+
+  it('emits connection.catalog_changed when attaching or detaching a database connection on a Space (Stage 4)', async () => {
+    const space = { id: 'spc_1', tenant: 'acme', status: 'active', ownerId: 1 };
+    const ownerMember = {
+      id: 11,
+      spaceId: 'spc_1',
+      subjectType: 'user',
+      subjectId: 1,
+      role: 'owner',
+    };
+    const dbConn = { id: 'pg_sales', kind: 'database', status: 'open' };
+    const enqueued: unknown[] = [];
+    const m = {
+      getRepository: jest.fn((entity: { name?: string }) => {
+        if (entity.name === 'Space') {
+          return {
+            findOne: jest.fn().mockResolvedValue(space),
+            findOneBy: jest.fn().mockResolvedValue(space),
+          };
+        }
+        if (entity.name === 'Connection') {
+          return { findOneBy: jest.fn().mockResolvedValue(dbConn) };
+        }
+        if (entity.name === 'SpaceConnection') {
+          return {
+            delete: jest.fn().mockResolvedValue({ affected: 1 }),
+            find: jest.fn().mockResolvedValue([]),
+          };
+        }
+        if (entity.name === 'SpaceMember') {
+          return {
+            findOneBy: jest.fn().mockResolvedValue(ownerMember),
+            find: jest.fn().mockResolvedValue([ownerMember]),
+          };
+        }
+        return { find: jest.fn().mockResolvedValue([]) };
+      }),
+      query: jest.fn().mockResolvedValue([]),
+    };
+    const ds = {
+      manager: m,
+      transaction: jest.fn(async (fn: (mgr: unknown) => Promise<unknown>) =>
+        fn(m),
+      ),
+    };
+    const svc = new SpacesService(
+      ds as never,
+      { bump: jest.fn().mockResolvedValue(42) } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      {
+        enqueue: jest.fn((_mgr: unknown, body: unknown) => {
+          enqueued.push(body);
+          return Promise.resolve(body);
+        }),
+      } as never,
+      {} as never,
+      {
+        getOrThrow: () => ({ tenant: 'acme' }),
+      } as unknown as ConfigService<never>,
+    );
+    jest
+      .spyOn(svc as never, 'buildSpaceCard')
+      .mockResolvedValue({ id: 'spc_1' } as never);
+
+    const owner = { id: 1, roles: [] } as never;
+    await svc.upsertConnection('spc_1', owner, 'mcp:pg_sales', [
+      'pg_sales_sql',
+    ]);
+    await svc.removeConnection('spc_1', owner, 'mcp:pg_sales');
+
+    expect(enqueued).toEqual([
+      { type: 'space.roster_changed', pv: 42, spaceId: 'spc_1' },
+      {
+        type: 'connection.catalog_changed',
+        pv: 42,
+        connectionId: 'mcp:pg_sales',
+        kind: 'database',
+        action: 'upserted',
+      },
+      { type: 'space.roster_changed', pv: 42, spaceId: 'spc_1' },
+      {
+        type: 'connection.catalog_changed',
+        pv: 42,
+        connectionId: 'mcp:pg_sales',
+        kind: 'database',
+        action: 'upserted',
+      },
+    ]);
+  });
+
+  it('Stage 5: internalGetMember embeds context_policy and dept_ancestors in SpaceTokenClaims', async () => {
+    let signedClaims: Record<string, unknown> = {};
+    const customContextPolicy = {
+      blockConfidentialWithExternalTools: true,
+      defaultSensitivity: 'internal' as const,
+      allowDepartmentPublishByUnitHead: true,
+      defaultExpirationDays: 180,
+      allowExternalShare: false,
+    };
+    const ds = {
+      getRepository: (entity: { name?: string }) => {
+        if (entity.name === 'Space') {
+          return {
+            findOneBy: jest.fn().mockResolvedValue({
+              id: 'spc_1',
+              tenant: 'acme',
+              status: 'active',
+            }),
+          };
+        }
+        if (entity.name === 'User') {
+          return {
+            findOne: jest.fn().mockResolvedValue({
+              id: 5,
+              status: { id: 1 },
+              department: { id: 20 },
+            }),
+          };
+        }
+        if (entity.name === 'SpaceMember') {
+          return {
+            findOneBy: jest.fn().mockResolvedValue({
+              spaceId: 'spc_1',
+              subjectType: 'user',
+              subjectId: 5,
+              role: 'editor',
+            }),
+          };
+        }
+        if (entity.name === 'TenantPolicy') {
+          return {
+            findOneBy: jest.fn().mockResolvedValue({
+              id: 1,
+              contextPolicy: customContextPolicy,
+            }),
+          };
+        }
+        return { findOneBy: jest.fn().mockResolvedValue(null) };
+      },
+      query: jest.fn().mockResolvedValue([{ ancestors: [10, 20] }]),
+      manager: {},
+    };
+    const svc = new SpacesService(
+      ds as never,
+      { current: jest.fn().mockResolvedValue(9) } as never,
+      {} as never,
+      {} as never,
+      {
+        sign: jest.fn((_use, claims) => {
+          signedClaims = claims;
+          return Promise.resolve('jwt-space-token');
+        }),
+      } as never,
+      {
+        getOrThrow: () => ({
+          tenant: 'acme',
+          issuer: 'cortex',
+          capabilityTokenTtlSec: 300,
+        }),
+      } as unknown as ConfigService<never>,
+    );
+
+    const res = await svc.internalGetMember('spc_1', 'user:5');
+    expect(res.spaceToken).toBe('jwt-space-token');
+    expect(signedClaims.dept_ancestors).toEqual([10, 20]);
+    expect(signedClaims.context_policy).toEqual(customContextPolicy);
+  });
 });

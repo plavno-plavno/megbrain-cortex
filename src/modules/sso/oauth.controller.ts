@@ -59,8 +59,26 @@ export function page(
     .send(loginPageHtml(body, lang));
 }
 
-function loginForm(id: string, lang: string, error?: string, byLogin = false) {
+function demoCredentials(): { email?: string; password?: string } | undefined {
+  if (process.env.NODE_ENV === 'production') return undefined;
+  const email = process.env.CORTEX_OAUTH_DEFAULT_EMAIL?.trim();
+  const password = process.env.CORTEX_OAUTH_DEFAULT_PASSWORD;
+  if (!email && !password) return undefined;
+  return { email, password };
+}
+
+function loginForm(
+  id: string,
+  lang: string,
+  error?: string,
+  byLogin = false,
+  defaults?: { email?: string; password?: string },
+) {
   const t = pageT(lang);
+  const emailVal = defaults?.email ? ` value="${esc(defaults.email)}"` : '';
+  const passwordVal = defaults?.password
+    ? ` value="${esc(defaults.password)}"`
+    : '';
   return (
     `<p class="r" style="--d:1.2s">${t('Вход в организацию')}</p>` +
     (error ? `<p class="e">${esc(t(error))}</p>` : '') +
@@ -68,8 +86,8 @@ function loginForm(id: string, lang: string, error?: string, byLogin = false) {
     `<input type="hidden" name="request" value="${esc(id)}">` +
     `<input type="hidden" name="lang" value="${esc(lang)}">` +
     // With AD password login, the field also accepts a domain username (`ivanov`, `ivanov@corp.local`).
-    `<div class="f"><input id="email" name="email" type="${byLogin ? 'text' : 'email'}" placeholder=" " autocomplete="username" required><label for="email">${byLogin ? t('E-mail или логин') : 'E-mail'}</label></div>` +
-    `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password" required><label for="password">${t('Пароль')}</label></div>` +
+    `<div class="f"><input id="email" name="email" type="${byLogin ? 'text' : 'email'}" placeholder=" " autocomplete="username"${emailVal} required><label for="email">${byLogin ? t('E-mail или логин') : 'E-mail'}</label></div>` +
+    `<div class="f"><input id="password" name="password" type="password" placeholder=" " autocomplete="current-password"${passwordVal} required><label for="password">${t('Пароль')}</label></div>` +
     `<button type="submit">${t('Войти')}</button></form>`
   );
 }
@@ -190,6 +208,7 @@ export class OAuthController {
           lang,
           undefined,
           await this.sso.directoryLoginEnabled(),
+          demoCredentials(),
         ),
         this.sso.formActionSources(pending),
         lang,
@@ -257,6 +276,7 @@ export class OAuthController {
           lang,
           'Неверный e-mail или пароль',
           await this.sso.directoryLoginEnabled(),
+          b.email ? { email: b.email } : undefined,
         ),
         this.sso.formActionSources(pending ?? undefined),
         lang,
@@ -273,6 +293,7 @@ export class OAuthController {
             lang,
             e.message,
             await this.sso.directoryLoginEnabled(),
+            b.email ? { email: b.email } : undefined,
           ),
           this.sso.formActionSources(pending ?? undefined),
           lang,

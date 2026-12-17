@@ -20,6 +20,7 @@ import {
   DelegatedDataSourcePath,
   RenewRunRequest,
   ReportUsageRequest,
+  TenantContextPolicy,
   UpgradeRunRequest,
 } from '@megabrain/contracts/cortex';
 
@@ -33,12 +34,13 @@ import { Permission } from '@utils/decorators/permission.decorator';
 import { userRef } from '@utils/ids/external-id';
 import { User } from '@usersModule/entities/user.entity';
 import { AuditService } from '@modules/audit/audit.service';
+import { OutboxService } from '@modules/outbox/outbox.service';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
 import { QuotasService } from '@modules/quotas/quotas.service';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { InternalError } from '@modules/technical-accounts/internal-error';
 import { BuiltinTool, toolKey } from '@modules/tools/builtin-tool.entity';
-import { TenantPolicy } from './run.entity';
+import { normalizeContextPolicy, TenantPolicy } from './run.entity';
 import { RunsService } from './runs.service';
 
 const parse = <T>(schema: z.ZodType<T>, raw: unknown): T => {
@@ -101,10 +103,25 @@ const PolicyBody = z
     maxSteps: z.number().int().positive().nullable(),
     maxTokens: z.number().int().positive().nullable(),
     maxRunSeconds: z.number().int().positive().nullable(),
+    contextPolicy: TenantContextPolicy.optional(),
   })
   .strict();
 
-/** Minimal tenant policy (task 7.2). */
+/** Internal context policy endpoint for megabrain-core runtime (`space-context-stage-5`). */
+@ApiTags('Internal')
+@Controller({ path: 'internal/v1/policy', version: VERSION_NEUTRAL })
+export class InternalPolicyController {
+  constructor(private readonly runs: RunsService) {}
+
+  @Get('context')
+  @Internal('internal:runtime')
+  async contextPolicy() {
+    const p = await this.runs.tenantPolicy();
+    return { contextPolicy: normalizeContextPolicy(p.contextPolicy) };
+  }
+}
+
+/** Minimal tenant policy (task 7.2 + Stage 5 context_policy). */
 @ApiBearerAuth()
 @ApiTags('Policy')
 @Controller({ path: 'policy', version: '1' })
@@ -113,6 +130,7 @@ export class PolicyAdminController {
     private readonly runs: RunsService,
     private readonly policy: PolicyVersionService,
     private readonly audit: AuditService,
+    private readonly outbox: OutboxService,
     @InjectDataSource() private readonly ds: DataSource,
   ) {}
 
@@ -124,7 +142,11 @@ export class PolicyAdminController {
   })
   async get() {
     const p = await this.runs.tenantPolicy();
-    return { ...p, pv: await this.policy.current() };
+    return {
+      ...p,
+      contextPolicy: normalizeContextPolicy(p.contextPolicy),
+      pv: await this.policy.current(),
+    };
   }
 
   @Put()
@@ -167,8 +189,27 @@ export class PolicyAdminController {
       }
       const repo = m.getRepository(TenantPolicy);
       const before = await this.runs.tenantPolicy(m);
-      const saved = await repo.save({ id: 1, ...r.data });
+      const beforeCtx = normalizeContextPolicy(before.contextPolicy);
+      const nextCtx = r.data.contextPolicy
+        ? normalizeContextPolicy(r.data.contextPolicy)
+        : beforeCtx;
+      const contextPolicyChanged =
+        JSON.stringify(beforeCtx) !== JSON.stringify(nextCtx);
+      const saved = await repo.save({
+        id: 1,
+        deniedTools: r.data.deniedTools,
+        maxSteps: r.data.maxSteps,
+        maxTokens: r.data.maxTokens,
+        maxRunSeconds: r.data.maxRunSeconds,
+        contextPolicy: nextCtx,
+      });
       const pv = await this.policy.bump(m);
+      if (contextPolicyChanged) {
+        await this.outbox.enqueue(m, {
+          type: 'policy.context_updated',
+          pv,
+        });
+      }
       await this.audit.record(m, {
         actor: userRef(req.user.id),
         action: 'policy.updated',
@@ -180,11 +221,15 @@ export class PolicyAdminController {
             maxSteps: before.maxSteps,
             maxTokens: before.maxTokens,
             maxRunSeconds: before.maxRunSeconds,
+            contextPolicy: beforeCtx,
           },
-          after: r.data,
+          after: {
+            ...r.data,
+            contextPolicy: nextCtx,
+          },
         },
       });
-      return { ...saved, pv };
+      return { ...saved, contextPolicy: nextCtx, pv };
     });
   }
 }

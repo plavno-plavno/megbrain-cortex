@@ -9,6 +9,7 @@ import { ToolsModule } from '@modules/tools/tools.module';
 import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
 import { RunsService } from './runs.service';
 import {
+  InternalPolicyController,
   InternalRunsController,
   PolicyAdminController,
 } from './runs.controller';
@@ -23,7 +24,11 @@ import {
     QuotasModule,
     ToolsModule,
   ],
-  controllers: [InternalRunsController, PolicyAdminController],
+  controllers: [
+    InternalRunsController,
+    InternalPolicyController,
+    PolicyAdminController,
+  ],
   providers: [RunsService],
   exports: [RunsService],
 })

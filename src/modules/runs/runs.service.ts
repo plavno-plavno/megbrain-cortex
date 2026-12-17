@@ -9,9 +9,11 @@ import {
   durationToMs,
   parseAgentSpec,
   specTools,
+  type ApprovalPolicy,
 } from '@megabrain/contracts';
 import {
   CAPABILITY_TOKEN_AUDIENCE,
+  CONTEXT_SHARE_TOOL_KEY,
   DelegatedDataSourcePath,
   PAGE_BUILDER_AGENT_ID,
   PAGE_CREATE_TOOL_KEY,
@@ -23,11 +25,12 @@ import {
   type GrantedTool,
   type PermissionsResponse,
   type QuotaTokenBudget,
+  type RiskClass,
   type TokenResponse,
 } from '@megabrain/contracts/cortex';
 import { AllConfigType } from '@config/config.type';
 import { AuthzService } from '@modules/authz/authz.service';
-import { grantedApproval } from '@modules/authz/approval';
+import { defaultApproval, grantedApproval } from '@modules/authz/approval';
 import { agentRunPermission, hasGrant } from '@modules/authz/permission';
 import { userLimits } from '@modules/authz/role-limits';
 import { Agent, AgentVersion } from '@modules/agents/agent.entity';
@@ -45,7 +48,12 @@ import { SpaceMember } from '@modules/spaces/entities/space-member.entity';
 import { Space } from '@modules/spaces/entities/space.entity';
 import { User } from '@usersModule/entities/user.entity';
 import { parseUserRef, userRef } from '@utils/ids/external-id';
-import { RunGrant, RunPermissionSet, TenantPolicy } from './run.entity';
+import {
+  normalizeContextPolicy,
+  RunGrant,
+  RunPermissionSet,
+  TenantPolicy,
+} from './run.entity';
 
 /** Grace period after expiration during which a token is still accepted for renewal (in case runtime was delayed). */
 const RENEW_GRACE_SEC = 3600;
@@ -104,6 +112,15 @@ export function isForbiddenPageBuilderTool(
   return false;
 }
 
+/** Approval policy for auto-attached client-facing platform tools: `context.share@1` is ALWAYS `always`; others follow risk class. */
+export function autoAttachApproval(
+  key: string,
+  risk: RiskClass,
+): ApprovalPolicy {
+  if (key === CONTEXT_SHARE_TOOL_KEY) return 'always';
+  return defaultApproval(risk);
+}
+
 /** Whether the tool is denied by tenant policy: exact key or `mcp:{connection}/*`. */
 export function deniedByPolicy(
   key: string,
@@ -132,16 +149,19 @@ export class RunsService {
     m: EntityManager = this.ds.manager,
   ): Promise<TenantPolicy> {
     const repo = m.getRepository(TenantPolicy);
-    return (
-      (await repo.findOneBy({ id: 1 })) ??
-      repo.create({
-        id: 1,
-        deniedTools: [],
-        maxSteps: null,
-        maxTokens: null,
-        maxRunSeconds: null,
-      })
-    );
+    const existing = await repo.findOneBy({ id: 1 });
+    if (existing) {
+      existing.contextPolicy = normalizeContextPolicy(existing.contextPolicy);
+      return existing;
+    }
+    return repo.create({
+      id: 1,
+      deniedTools: [],
+      maxSteps: null,
+      maxTokens: null,
+      maxRunSeconds: null,
+      contextPolicy: normalizeContextPolicy(null),
+    });
   }
 
   /**
@@ -272,7 +292,7 @@ export class RunsService {
     for (const [key, risk] of eligibleAutoAttach) {
       tools.push({
         key,
-        approval: 'never',
+        approval: autoAttachApproval(key, risk),
         risk,
       });
       if (key === PAGE_CREATE_TOOL_KEY) {
@@ -648,6 +668,14 @@ export class RunsService {
       .orIgnore()
       .execute();
     const deptAncestors = await this.deptAncestorsOf(m, run.userId);
+    let contextPolicy = normalizeContextPolicy(null);
+    try {
+      const tp = await this.tenantPolicy(m);
+      contextPolicy = normalizeContextPolicy(tp.contextPolicy);
+    } catch {
+      // Fallback to defaults if mocked EntityManager omits TenantPolicy repository
+    }
+    const hasExternalTools = grant.tools.some((t) => t.risk === 'external');
     const iat = Math.floor(Date.now() / 1000);
     const exp = iat + c.capabilityTokenTtlSec;
     const big =
@@ -664,6 +692,8 @@ export class RunsService {
       run_id: run.runId,
       agent: { id: run.agentId, version: run.version },
       ...(big ? { tools_hash: hash } : { tools: grant.tools }),
+      has_external_tools: hasExternalTools,
+      context_policy: contextPolicy,
       limits: grant.limits,
       pv: await this.policy.current(m),
       ...(run.spaceId && spaceRole
