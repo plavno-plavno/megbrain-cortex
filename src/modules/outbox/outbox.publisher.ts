@@ -8,6 +8,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { Kafka, logLevel, Producer } from 'kafkajs';
 import { DataSource } from 'typeorm';
 import { OutboxEvent } from './outbox-event.entity';
+import { OutboxPruneOptions, prunePublishedOutbox } from './outbox.service';
+
+const OUTBOX_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** Sends messages to the bus; mocked in tests. */
 export interface EventSink {
@@ -72,7 +75,9 @@ export class KafkaSink implements EventSink {
 export class OutboxPublisher implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Outbox');
   private timer: NodeJS.Timeout | undefined;
+  private pruneTimer: NodeJS.Timeout | undefined;
   private running = false;
+  private pruning = false;
   private failures = 0;
 
   constructor(
@@ -81,14 +86,50 @@ export class OutboxPublisher implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (!this.sink || process.env.CORTEX_OUTBOX_AUTOSTART === 'false') return;
-    this.schedule(500);
+    if (this.sink && process.env.CORTEX_OUTBOX_AUTOSTART !== 'false') {
+      this.schedule(500);
+    }
+    if (
+      process.env.NODE_ENV !== 'test' &&
+      process.env.CORTEX_OUTBOX_AUTOSTART !== 'false' &&
+      process.env.CORTEX_OUTBOX_PRUNE_ENABLED !== 'false'
+    ) {
+      this.schedulePrune(OUTBOX_PRUNE_INTERVAL_MS);
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.pruneTimer) clearTimeout(this.pruneTimer);
+    this.pruneTimer = undefined;
     await this.sink?.close().catch(() => undefined);
+  }
+
+  private schedulePrune(ms: number) {
+    this.pruneTimer = setTimeout(() => {
+      void this.prunePublished()
+        .catch((e) =>
+          this.log.warn(
+            `outbox retention prune failed: ${(e as Error).message}`,
+          ),
+        )
+        .finally(() => {
+          if (this.pruneTimer) this.schedulePrune(OUTBOX_PRUNE_INTERVAL_MS);
+        });
+    }, ms);
+    this.pruneTimer.unref?.();
+  }
+
+  /** Prune a bounded batch of published outbox rows older than retention window. */
+  async prunePublished(opts: OutboxPruneOptions = {}): Promise<number> {
+    if (this.pruning) return 0;
+    this.pruning = true;
+    try {
+      return await prunePublishedOutbox(this.ds.manager, opts);
+    } finally {
+      this.pruning = false;
+    }
   }
 
   private schedule(ms: number) {

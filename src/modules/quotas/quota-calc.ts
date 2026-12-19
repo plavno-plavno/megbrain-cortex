@@ -57,11 +57,45 @@ export function computeWeightedUnits(
   return computeWeightedTokenUnits(usage, weights);
 }
 
-/** Validates an IANA timezone string via `Intl.DateTimeFormat`. */
+export const MAX_TZ_CACHE = 128;
+const tzFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getTimezoneFormatter(timezone: string): Intl.DateTimeFormat {
+  const cached = tzFormatterCache.get(timezone);
+  if (cached) return cached;
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  });
+  if (tzFormatterCache.size >= MAX_TZ_CACHE) {
+    const oldest = tzFormatterCache.keys().next().value;
+    if (oldest !== undefined) tzFormatterCache.delete(oldest);
+  }
+  tzFormatterCache.set(timezone, fmt);
+  return fmt;
+}
+
+/** Test-only helpers to inspect/reset the timezone formatter cache. */
+export function clearTimezoneFormatterCache(): void {
+  tzFormatterCache.clear();
+}
+
+export function getTimezoneFormatterCacheSize(): number {
+  return tzFormatterCache.size;
+}
+
+/** Validates an IANA timezone string via cached `Intl.DateTimeFormat`. */
 export function isValidIanaTimezone(tz: string): boolean {
   if (!tz || tz.length > 64) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    getTimezoneFormatter(tz);
     return true;
   } catch {
     return false;
@@ -101,17 +135,7 @@ interface LocalParts {
 }
 
 function getLocalParts(date: Date, timezone: string): LocalParts {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-    weekday: 'short',
-  });
+  const fmt = getTimezoneFormatter(timezone);
   const parts = fmt.formatToParts(date);
   const get = (type: string): string =>
     parts.find((p) => p.type === type)?.value ?? '0';

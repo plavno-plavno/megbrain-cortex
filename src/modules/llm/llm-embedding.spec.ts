@@ -192,7 +192,7 @@ describe('LlmService embedding-model-settings (Tasks 2.1–2.4)', () => {
     expect(EMBEDDING_PRESETS).toHaveLength(6);
 
     const internal = await f.internal.embedding();
-    expect(internal).toEqual({ enabled: false, generation: 0, batchSize: 32 });
+    expect(internal).toEqual({ enabled: false, generation: 0, batchSize: 64 });
   });
 
   it('supports full lifecycle: preset token-only -> batchSize update (same gen) -> model/dims change (gen bump) -> internal API without secret leak', async () => {
@@ -285,9 +285,52 @@ describe('LlmService embedding-model-settings (Tasks 2.1–2.4)', () => {
       secretRef: EMBEDDING_SECRET_REF,
       model: 'text-embedding-3-large',
       dimensions: 3072,
-      batchSize: 32,
+      batchSize: 64,
       generation: 2,
     });
+  });
+
+  it('aligns batchSize contract bounds (1..512, default 64)', async () => {
+    const f = createFixture();
+    const with512 = await f.service.setEmbeddingModel(
+      {
+        enabled: true,
+        mode: 'local',
+        baseUrl: stubBaseUrl,
+        model: 'BAAI/bge-m3',
+        dimensions: 1024,
+        batchSize: 512,
+      },
+      'user:1',
+    );
+    expect(with512.batchSize).toBe(512);
+    expect((await f.internal.embedding()).batchSize).toBe(512);
+
+    const withDefault = await f.service.setEmbeddingModel(
+      {
+        enabled: true,
+        mode: 'local',
+        baseUrl: stubBaseUrl,
+        model: 'BAAI/bge-m3',
+        dimensions: 1024,
+      },
+      'user:1',
+    );
+    expect(withDefault.batchSize).toBe(64);
+
+    await expect(
+      f.service.setEmbeddingModel(
+        {
+          enabled: true,
+          mode: 'local',
+          baseUrl: stubBaseUrl,
+          model: 'BAAI/bge-m3',
+          dimensions: 1024,
+          batchSize: 513,
+        },
+        'user:1',
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
   it('supports local server without key, explicit key removal, and connection reuse + close disable', async () => {

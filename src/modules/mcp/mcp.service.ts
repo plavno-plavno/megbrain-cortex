@@ -18,6 +18,7 @@ import { AllConfigType } from '@config/config.type';
 import { auditChannel } from '@modules/audit/audit-channel';
 import { SessionTokenService } from '@modules/auth/session-token.service';
 import { userFromSessionToken } from '@modules/auth/strategies/session-token';
+import type { RequestWithSession } from '@modules/auth/strategies/types/request-with-session.type';
 import { KeysService } from '@modules/keys/keys.service';
 import { SessionService } from '@modules/session/session.service';
 import { DynamicClientsService } from '@modules/sso/dynamic-clients.service';
@@ -86,23 +87,22 @@ export class McpService {
     const raw = /^Bearer\s+(.+)$/i.exec(header ?? '')?.[1];
     if (!raw) throw unauthorized('bearer token required');
     const kid = jwt.decode(raw, { complete: true })?.header?.kid;
-    const key = kid ? await this.keys.publicKeyFor('session', kid) : null;
-    if (!key) throw unauthorized('unknown signing key');
+    const pem = kid ? await this.keys.publicPemFor('session', kid) : null;
+    if (!pem) throw unauthorized('unknown signing key');
     let payload: jwt.JwtPayload;
     try {
-      payload = jwt.verify(
-        raw,
-        key.export({ format: 'pem', type: 'spki' }) as string,
-        { algorithms: [TOKEN_ALG], audience: mcpResource(this.config) },
-      ) as jwt.JwtPayload;
+      payload = jwt.verify(raw, pem, {
+        algorithms: [TOKEN_ALG],
+        audience: mcpResource(this.config),
+      }) as jwt.JwtPayload;
     } catch {
       throw unauthorized('invalid token');
     }
     let user: User;
-    const req: { sessionId?: number } = {};
+    const req: RequestWithSession = {};
     try {
       user = await userFromSessionToken(
-        req as never,
+        req,
         payload as never,
         this.users,
         this.sessions,
@@ -111,9 +111,7 @@ export class McpService {
     } catch {
       throw unauthorized('session is no longer valid');
     }
-    const session = await this.sessions.findOne({
-      where: { id: req.sessionId },
-    });
+    const session = req.sessionMeta;
     if (!session || session.channel !== MCP_CHANNEL || !session.clientId)
       throw unauthorized('not an MCP session');
     const client = await this.clients.find(session.clientId);

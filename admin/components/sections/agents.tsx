@@ -6,6 +6,7 @@ import { navigate } from "@/lib/nav";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useList, useOne } from "@/lib/use-list";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { Page } from "@/components/page";
 import { Pager } from "@/components/pager";
 import { Confirm } from "@/components/confirm";
@@ -112,7 +113,8 @@ export function AgentsSection({ can, openId }: { can: Can; openId?: string }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"" | "active" | "stopped">("");
   const [p, setP] = useState(1);
-  const list = useList<AgentRow>("/admin/agents", { q, status, page: p, limit: 25 });
+  const debouncedQ = useDebouncedValue(q, 250);
+  const list = useList<AgentRow>("/admin/agents", { q: debouncedQ, status, page: p, limit: 25 });
   // The agent might not be on the first page of the list: fetch the linked card with a separate request.
   const direct = useOne<PageOf<AgentRow>>(open ? `/admin/agents?q=${encodeURIComponent(open)}&limit=25` : null);
   if (creating) return <CreateView onBack={() => setCreating(false)} />;

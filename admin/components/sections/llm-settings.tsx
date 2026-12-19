@@ -632,7 +632,7 @@ export function toEmbeddingDraft(view: EmbeddingAdminView): EmbeddingDraft {
     connectionId: view.connectionId ?? "",
     model: view.model ?? (view.mode === "preset" ? defaultModel : ""),
     dimensions: view.dimensions !== undefined ? String(view.dimensions) : defaultDims !== undefined && view.mode === "preset" ? String(defaultDims) : "",
-    batchSize: String(view.batchSize ?? 32),
+    batchSize: String(view.batchSize ?? 64),
     apiKey: "",
     clearKey: false,
   };
@@ -663,8 +663,8 @@ export function validateEmbeddingDraft(
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const batchSize = Number(draft.batchSize.trim());
-  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 256) {
-    errors.batchSize = "Размер пакета должен быть целым числом от 1 до 256";
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 512) {
+    errors.batchSize = "Размер пакета должен быть целым числом от 1 до 512";
   }
 
   const presetSpec = saved.presets.find((p) => p.id === draft.preset);
@@ -1141,8 +1141,8 @@ export function validateRerankerDraft(
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const topN = Number(draft.topN.trim());
-  if (!Number.isInteger(topN) || topN < 1 || topN > 100) {
-    errors.topN = "Количество кандидатов должно быть целым числом от 1 до 100";
+  if (!Number.isInteger(topN) || topN < 1 || topN > 50) {
+    errors.topN = "Количество кандидатов должно быть целым числом от 1 до 50";
   }
 
   const presetSpec = saved.presets.find((p) => p.id === draft.preset);

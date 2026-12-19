@@ -9,22 +9,48 @@ import {
   normalizePermission,
 } from './permission';
 
+const MAX_AUTHZ_CACHE = 2_000;
+const AUTHZ_CACHE_TTL_MS = 60_000;
+
 /**
  * `resource:action[:qualifier]` permissions assigned to roles (task 2.4). A user's permission set is
  * the union of all their roles' permissions; there are no permissions outside roles (identity-access, "Permissions are assigned via roles").
  */
 @Injectable()
 export class AuthzService {
+  private readonly userPermCache = new Map<
+    string,
+    { permissions: string[]; at: number }
+  >();
+
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly policy: PolicyVersionService,
   ) {}
+
+  clearCache(): void {
+    this.userPermCache.clear();
+  }
 
   /** User permissions: union of their effective roles' permissions (direct and from departments), without duplicates. */
   async permissionsOfUser(
     userId: number,
     m: EntityManager = this.ds.manager,
   ): Promise<string[]> {
+    const pv = await this.readPolicyVersion(m);
+    const cacheKey = pv !== null ? `${userId}:${pv}` : null;
+    const now = Date.now();
+    if (cacheKey !== null) {
+      const hit = this.userPermCache.get(cacheKey);
+      if (hit && now - hit.at < AUTHZ_CACHE_TTL_MS) {
+        // Refresh LRU position
+        this.userPermCache.delete(cacheKey);
+        this.userPermCache.set(cacheKey, hit);
+        return [...hit.permissions];
+      }
+      if (hit) this.userPermCache.delete(cacheKey);
+    }
+
     const rows: { permission: string }[] = await m.query(
       `SELECT DISTINCT g.permission
          FROM authz_grant g
@@ -33,7 +59,26 @@ export class AuthzService {
         ORDER BY g.permission`,
       [userId],
     );
-    return rows.map((r) => r.permission);
+    const permissions = rows.map((r) => r.permission);
+
+    if (cacheKey !== null) {
+      if (this.userPermCache.size >= MAX_AUTHZ_CACHE) {
+        const oldest = this.userPermCache.keys().next().value;
+        if (oldest !== undefined) this.userPermCache.delete(oldest);
+      }
+      this.userPermCache.set(cacheKey, { permissions, at: now });
+    }
+    return [...permissions];
+  }
+
+  private async readPolicyVersion(m: EntityManager): Promise<number | null> {
+    if (!this.policy || typeof this.policy.current !== 'function') return null;
+    try {
+      const pv = await this.policy.current(m);
+      return Number.isFinite(pv) ? pv : null;
+    } catch {
+      return null;
+    }
   }
 
   async userHas(userId: number, required: string): Promise<boolean> {
@@ -46,6 +91,29 @@ export class AuthzService {
       order: { permission: 'ASC' },
     });
     return rows.map((r) => r.permission);
+  }
+
+  /** Batch-load execution permissions for multiple roles in a single SQL query. */
+  async permissionsByRoles(
+    roleIds: readonly number[],
+  ): Promise<Map<number, string[]>> {
+    const ids = [...new Set(roleIds)];
+    const out = new Map<number, string[]>(ids.map((id) => [id, []]));
+    if (ids.length === 0) return out;
+    const rows: { roleId: number; permission: string }[] = await this.ds.query(
+      `SELECT "roleId", permission
+         FROM authz_grant
+        WHERE "roleId" = ANY($1::int[])
+        ORDER BY "roleId" ASC, permission ASC`,
+      [ids],
+    );
+    for (const r of rows) {
+      const id = Number(r.roleId);
+      const list = out.get(id);
+      if (list) list.push(r.permission);
+      else out.set(id, [r.permission]);
+    }
+    return out;
   }
 
   /** Replace role permissions; the policy version increments in the same transaction if the set changed. */

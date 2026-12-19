@@ -2,7 +2,10 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -131,12 +134,64 @@ export interface AdminUserQuotasResponse {
   departments: DepartmentQuotaSummary[];
 }
 
+interface QuotaUsageWindowRow {
+  scope_type: QuotaScope;
+  scope_id: string | number;
+  window_kind: QuotaWindowKind;
+  window_start: Date | string;
+  window_end: Date | string;
+  used_units: string | number;
+  bonus_units: string | number;
+}
+
+interface PreloadedQuotaContext {
+  policy?: QuotaPolicyDto;
+  departments?: DepartmentChainEntry[];
+  modelMultiplier?: number;
+  windows?: Map<string, ActiveWindowSnapshot>;
+}
+
+function rowsToWindowMap(
+  rows: readonly QuotaUsageWindowRow[],
+): Map<string, ActiveWindowSnapshot> {
+  const map = new Map<string, ActiveWindowSnapshot>();
+  for (const r of rows) {
+    map.set(`${r.scope_type}:${Number(r.scope_id)}:${r.window_kind}`, {
+      windowStart:
+        r.window_start instanceof Date
+          ? r.window_start
+          : new Date(r.window_start),
+      windowEnd:
+        r.window_end instanceof Date ? r.window_end : new Date(r.window_end),
+      usedUnits: Number(r.used_units),
+      bonusUnits: Number(r.bonus_units),
+    });
+  }
+  return map;
+}
+
 const CACHE_GEN_KEY = 'mb:quota:gen';
+const CACHE_DEPT_GEN_PREFIX = 'mb:quota:gen:dept:';
+const CACHE_USER_KEY_PREFIX = 'mb:quota:me:';
 const CACHE_TTL_SEC = 15;
 
+interface CachedUserSnapshotEnvelope {
+  tenantGen: string;
+  deptGens: Record<string, string>;
+  snapshot: UserQuotaSnapshot;
+}
+export const DEFAULT_QUOTA_ENTRY_RETENTION_DAYS = 30;
+export const MIN_QUOTA_ENTRY_RETENTION_DAYS = 7;
+export const DEFAULT_QUOTA_PRUNE_BATCH = 1000;
+export const MAX_QUOTA_PRUNE_BATCH = 10_000;
+const QUOTA_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+
 @Injectable()
-export class QuotasService {
+export class QuotasService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger(QuotasService.name);
   private clock: () => Date = () => new Date();
+  private pruneTimer: NodeJS.Timeout | undefined;
+  private pruning = false;
 
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
@@ -144,6 +199,90 @@ export class QuotasService {
     private readonly policyVersion: PolicyVersionService,
     @Optional() @Inject('RedisClient') private readonly redis?: Redis,
   ) {}
+
+  onModuleInit(): void {
+    if (
+      process.env.NODE_ENV === 'test' ||
+      process.env.CORTEX_QUOTA_PRUNE_ENABLED === 'false'
+    ) {
+      return;
+    }
+    this.schedulePrune(QUOTA_PRUNE_INTERVAL_MS);
+  }
+
+  onModuleDestroy(): void {
+    if (this.pruneTimer) clearTimeout(this.pruneTimer);
+    this.pruneTimer = undefined;
+  }
+
+  private schedulePrune(ms: number): void {
+    this.pruneTimer = setTimeout(() => {
+      void this.pruneOldUsageEntries()
+        .catch((e) =>
+          this.log.warn(
+            `quota_usage_entry retention prune failed: ${(e as Error).message}`,
+          ),
+        )
+        .finally(() => {
+          if (this.pruneTimer) this.schedulePrune(QUOTA_PRUNE_INTERVAL_MS);
+        });
+    }, ms);
+    this.pruneTimer.unref?.();
+  }
+
+  /**
+   * Deletes a bounded batch of expired `quota_usage_entry` idempotency records older than
+   * `retentionDays` (default 30 days, enforced minimum 7 days so weekly windows and Temporal
+   * step retries are never affected).
+   */
+  async pruneOldUsageEntries(
+    opts: {
+      retentionDays?: number;
+      batchSize?: number;
+      now?: Date;
+      manager?: EntityManager;
+    } = {},
+  ): Promise<number> {
+    if (this.pruning) return 0;
+    this.pruning = true;
+    try {
+      const envDays = process.env.CORTEX_QUOTA_ENTRY_RETENTION_DAYS
+        ? Number.parseInt(process.env.CORTEX_QUOTA_ENTRY_RETENTION_DAYS, 10)
+        : DEFAULT_QUOTA_ENTRY_RETENTION_DAYS;
+      const rawDays =
+        opts.retentionDays ??
+        (Number.isFinite(envDays) && envDays > 0
+          ? envDays
+          : DEFAULT_QUOTA_ENTRY_RETENTION_DAYS);
+      const retentionDays = Math.max(
+        MIN_QUOTA_ENTRY_RETENTION_DAYS,
+        Math.floor(rawDays),
+      );
+      const rawBatch = opts.batchSize ?? DEFAULT_QUOTA_PRUNE_BATCH;
+      const batchSize = Math.max(
+        1,
+        Math.min(MAX_QUOTA_PRUNE_BATCH, Math.floor(rawBatch)),
+      );
+      const now = opts.now ?? this.now();
+      const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
+      const m = opts.manager ?? this.ds.manager;
+      const deleted: unknown = await m.query(
+        `DELETE FROM "quota_usage_entry"
+          WHERE ctid IN (
+            SELECT ctid
+            FROM "quota_usage_entry"
+            WHERE "created_at" < $1
+            ORDER BY "created_at" ASC
+            LIMIT $2
+          )
+          RETURNING "run_id"`,
+        [cutoff, batchSize],
+      );
+      return Array.isArray(deleted) ? deleted.length : 0;
+    } finally {
+      this.pruning = false;
+    }
+  }
 
   /** Test hook for deterministic clock progression in unit and e2e tests. */
   setClock(fn: () => Date): void {
@@ -158,22 +297,78 @@ export class QuotasService {
     return this.clock();
   }
 
-  private async getCacheGen(): Promise<string> {
-    if (!this.redis) return '0';
-    try {
-      return (await this.redis.get(CACHE_GEN_KEY)) ?? '0';
-    } catch {
-      return '0';
+  private async readRedisKeys(keys: readonly string[]): Promise<string[]> {
+    if (!this.redis || keys.length === 0) return [];
+    if (typeof this.redis.mget === 'function') {
+      const vals = await this.redis.mget(...keys);
+      return vals.map((v) => v ?? '0');
     }
+    const vals = await Promise.all(keys.map((k) => this.redis!.get(k)));
+    return vals.map((v) => v ?? '0');
   }
 
   private async invalidateUserCache(userId: number): Promise<void> {
     if (!this.redis) return;
     try {
-      const gen = await this.getCacheGen();
-      await this.redis.del(`mb:quota:me:${gen}:${userId}`);
+      await this.redis.del(`${CACHE_USER_KEY_PREFIX}${userId}`);
     } catch {
       // Redis cache is strictly advisory; Postgres is the source of truth.
+    }
+  }
+
+  private async invalidateDepartmentCache(
+    deptIds: readonly number[],
+  ): Promise<void> {
+    if (!this.redis) return;
+    const unique = [...new Set(deptIds)];
+    if (unique.length === 0) return;
+    try {
+      if (typeof this.redis.pipeline === 'function') {
+        const pipe = this.redis.pipeline();
+        for (const id of unique) pipe.incr(`${CACHE_DEPT_GEN_PREFIX}${id}`);
+        await pipe.exec();
+      } else {
+        await Promise.all(
+          unique.map((id) => this.redis!.incr(`${CACHE_DEPT_GEN_PREFIX}${id}`)),
+        );
+      }
+    } catch {
+      // Best-effort cache invalidation.
+    }
+  }
+
+  private async invalidateUsageCache(
+    userId: number,
+    deptIds: readonly number[],
+    hasTenantLimit: boolean,
+  ): Promise<void> {
+    if (!this.redis) return;
+    const uniqueDepts = [...new Set(deptIds)];
+    try {
+      if (typeof this.redis.pipeline === 'function') {
+        const pipe = this.redis.pipeline();
+        pipe.del(`${CACHE_USER_KEY_PREFIX}${userId}`);
+        for (const id of uniqueDepts) {
+          pipe.incr(`${CACHE_DEPT_GEN_PREFIX}${id}`);
+        }
+        if (hasTenantLimit) {
+          pipe.incr(CACHE_GEN_KEY);
+        }
+        await pipe.exec();
+      } else {
+        const ops: Promise<unknown>[] = [
+          this.redis.del(`${CACHE_USER_KEY_PREFIX}${userId}`),
+          ...uniqueDepts.map((id) =>
+            this.redis!.incr(`${CACHE_DEPT_GEN_PREFIX}${id}`),
+          ),
+        ];
+        if (hasTenantLimit) {
+          ops.push(this.redis.incr(CACHE_GEN_KEY));
+        }
+        await Promise.all(ops);
+      }
+    } catch {
+      // Best-effort cache invalidation.
     }
   }
 
@@ -290,47 +485,27 @@ export class QuotasService {
     m: EntityManager,
     pairs: readonly { scopeType: QuotaScope; scopeId: number }[],
   ): Promise<Map<string, ActiveWindowSnapshot>> {
-    const map = new Map<string, ActiveWindowSnapshot>();
-    if (pairs.length === 0) return map;
+    if (pairs.length === 0) return new Map();
     const scopeTypes = pairs.map((p) => p.scopeType);
     const scopeIds = pairs.map((p) => String(p.scopeId));
-    const rows: {
-      scope_type: QuotaScope;
-      scope_id: string;
-      window_kind: QuotaWindowKind;
-      window_start: Date | string;
-      window_end: Date | string;
-      used_units: string;
-      bonus_units: string;
-    }[] = await m.query(
+    const rows: QuotaUsageWindowRow[] = await m.query(
       `SELECT w.scope_type, w.scope_id, w.window_kind, w.window_start, w.window_end, w.used_units, w.bonus_units
          FROM quota_usage_window w
          JOIN unnest($1::varchar[], $2::bigint[]) AS k(st, sid)
            ON w.scope_type = k.st AND w.scope_id = k.sid`,
       [scopeTypes, scopeIds],
     );
-    for (const r of rows) {
-      map.set(`${r.scope_type}:${Number(r.scope_id)}:${r.window_kind}`, {
-        windowStart:
-          r.window_start instanceof Date
-            ? r.window_start
-            : new Date(r.window_start),
-        windowEnd:
-          r.window_end instanceof Date ? r.window_end : new Date(r.window_end),
-        usedUnits: Number(r.used_units),
-        bonusUnits: Number(r.bonus_units),
-      });
-    }
-    return map;
+    return rowsToWindowMap(rows);
   }
 
   async resolveEffectiveLimits(
     m: EntityManager,
     userId: number,
     now: Date = this.now(),
+    preloaded?: Pick<PreloadedQuotaContext, 'policy' | 'departments'>,
   ): Promise<EffectiveLimitsResult> {
-    const policyRow = await this.getPolicyEntity(m);
-    const policy = this.formatPolicy(policyRow);
+    const policy =
+      preloaded?.policy ?? this.formatPolicy(await this.getPolicyEntity(m));
 
     const roleRows: {
       sessionMax: string | null;
@@ -361,7 +536,8 @@ export class QuotasService {
       ? parseBigIntNullable(overrideRow!.weeklyQuotaUnits)
       : null;
 
-    const departments = await this.loadDepartmentChain(m, userId);
+    const departments =
+      preloaded?.departments ?? (await this.loadDepartmentChain(m, userId));
 
     return {
       policy,
@@ -412,6 +588,7 @@ export class QuotasService {
     userId: number,
     model?: { provider: string; id: string },
     now: Date = this.now(),
+    preloaded?: PreloadedQuotaContext,
   ): Promise<{
     effective: EffectiveLimitsResult;
     verdict: QuotaCheckVerdict;
@@ -422,7 +599,10 @@ export class QuotasService {
     tenantWeekly: QuotaWindowState;
     weights: QuotaWeights;
   }> {
-    const effective = await this.resolveEffectiveLimits(m, userId, now);
+    const effective = await this.resolveEffectiveLimits(m, userId, now, {
+      policy: preloaded?.policy,
+      departments: preloaded?.departments,
+    });
     const { policy } = effective;
     const week = resolveWeeklyWindow(
       now,
@@ -434,7 +614,9 @@ export class QuotasService {
       now,
       policy.sessionWindowHours,
     ).windowEnd.toISOString();
-    const modelMultiplier = await this.resolveModelMultiplier(m, model);
+    const modelMultiplier =
+      preloaded?.modelMultiplier ??
+      (await this.resolveModelMultiplier(m, model));
     const weights: QuotaWeights = {
       input: policy.inputWeight,
       cachedInput: policy.cachedInputWeight,
@@ -450,7 +632,8 @@ export class QuotasService {
         scopeId: d.id,
       })),
     ];
-    const windows = await this.loadActiveWindows(m, pairs);
+    const windows =
+      preloaded?.windows ?? (await this.loadActiveWindows(m, pairs));
     const getWin = (
       scope: QuotaScope,
       scopeId: number,
@@ -557,8 +740,15 @@ export class QuotasService {
     userId: number,
     model?: { provider: string; id: string },
     now: Date = this.now(),
+    preloaded?: PreloadedQuotaContext,
   ): Promise<QuotaCheckVerdict> {
-    const res = await this.evaluateUserInternal(m, userId, model, now);
+    const res = await this.evaluateUserInternal(
+      m,
+      userId,
+      model,
+      now,
+      preloaded,
+    );
     return res.verdict;
   }
 
@@ -617,10 +807,17 @@ export class QuotasService {
           [runId, req.stepId],
         );
         const prevUnits = Number(existing[0]?.weighted_units ?? units);
-        const verdict = await this.checkForRun(m, userId, req.model, now);
+        const verdict = await this.checkForRun(m, userId, req.model, now, {
+          policy,
+          departments,
+          modelMultiplier,
+        });
         return {
           userId,
           changed: false,
+          hasTenantLimit:
+            policy.tenantSessionQuotaUnits !== null ||
+            policy.tenantWeeklyQuotaUnits !== null,
           response: {
             unitsCharged: prevUnits,
             exhausted: verdict.exhausted,
@@ -630,6 +827,7 @@ export class QuotasService {
         };
       }
 
+      let preloadedWindows: Map<string, ActiveWindowSnapshot> | undefined;
       if (units > 0) {
         const sessionBounds = resolveSessionWindowBounds(
           now,
@@ -654,49 +852,79 @@ export class QuotasService {
         ];
         const sortedKeys = sortWindowLockKeys(rawKeys);
 
-        for (const k of sortedKeys) {
-          const bounds =
-            k.windowKind === 'session' ? sessionBounds : weeklyBounds;
-          await m.query(
-            `INSERT INTO "quota_usage_window"
-               ("scope_type", "scope_id", "window_kind", "window_start", "window_end", "used_units", "bonus_units", "updated_at")
-             VALUES ($1, $2, $3, $4, $5, $6, 0, $7)
-             ON CONFLICT ("scope_type", "scope_id", "window_kind") DO UPDATE SET
-               "window_start" = CASE
-                 WHEN $7 >= "quota_usage_window"."window_end" THEN EXCLUDED."window_start"
-                 ELSE "quota_usage_window"."window_start"
-               END,
-               "window_end" = CASE
-                 WHEN $7 >= "quota_usage_window"."window_end" THEN EXCLUDED."window_end"
-                 ELSE "quota_usage_window"."window_end"
-               END,
-               "used_units" = CASE
-                 WHEN $7 >= "quota_usage_window"."window_end" THEN EXCLUDED."used_units"
-                 ELSE "quota_usage_window"."used_units" + EXCLUDED."used_units"
-               END,
-               "bonus_units" = CASE
-                 WHEN $7 >= "quota_usage_window"."window_end" THEN 0
-                 ELSE "quota_usage_window"."bonus_units"
-               END,
-               "updated_at" = $7`,
-            [
-              k.scopeType,
-              String(k.scopeId),
-              k.windowKind,
-              bounds.windowStart,
-              bounds.windowEnd,
-              String(units),
-              now,
-            ],
-          );
-        }
+        const scopeTypes = sortedKeys.map((k) => k.scopeType);
+        const scopeIds = sortedKeys.map((k) => String(k.scopeId));
+        const windowKinds = sortedKeys.map((k) => k.windowKind);
+        const windowStarts = sortedKeys.map((k) =>
+          k.windowKind === 'session'
+            ? sessionBounds.windowStart
+            : weeklyBounds.windowStart,
+        );
+        const windowEnds = sortedKeys.map((k) =>
+          k.windowKind === 'session'
+            ? sessionBounds.windowEnd
+            : weeklyBounds.windowEnd,
+        );
+        const unitsArr = sortedKeys.map(() => String(units));
+
+        const updatedRows: QuotaUsageWindowRow[] = await m.query(
+          `INSERT INTO "quota_usage_window"
+             ("scope_type", "scope_id", "window_kind", "window_start", "window_end", "used_units", "bonus_units", "updated_at")
+           SELECT v.scope_type, v.scope_id, v.window_kind, v.window_start, v.window_end, v.used_units, 0, $7
+             FROM unnest(
+               $1::varchar[],
+               $2::bigint[],
+               $3::varchar[],
+               $4::timestamptz[],
+               $5::timestamptz[],
+               $6::bigint[]
+             ) WITH ORDINALITY AS v(scope_type, scope_id, window_kind, window_start, window_end, used_units, ord)
+           ORDER BY v.ord ASC
+           ON CONFLICT ("scope_type", "scope_id", "window_kind") DO UPDATE SET
+             "window_start" = CASE
+               WHEN $7 >= "quota_usage_window"."window_end" THEN EXCLUDED."window_start"
+               ELSE "quota_usage_window"."window_start"
+             END,
+             "window_end" = CASE
+               WHEN $7 >= "quota_usage_window"."window_end" THEN EXCLUDED."window_end"
+               ELSE "quota_usage_window"."window_end"
+             END,
+             "used_units" = CASE
+               WHEN $7 >= "quota_usage_window"."window_end" THEN EXCLUDED."used_units"
+               ELSE "quota_usage_window"."used_units" + EXCLUDED."used_units"
+             END,
+             "bonus_units" = CASE
+               WHEN $7 >= "quota_usage_window"."window_end" THEN 0
+               ELSE "quota_usage_window"."bonus_units"
+             END,
+             "updated_at" = $7
+           RETURNING "scope_type", "scope_id", "window_kind", "window_start", "window_end", "used_units", "bonus_units"`,
+          [
+            scopeTypes,
+            scopeIds,
+            windowKinds,
+            windowStarts,
+            windowEnds,
+            unitsArr,
+            now,
+          ],
+        );
+        preloadedWindows = rowsToWindowMap(updatedRows);
       }
 
-      const verdict = await this.checkForRun(m, userId, req.model, now);
+      const verdict = await this.checkForRun(m, userId, req.model, now, {
+        policy,
+        departments,
+        modelMultiplier,
+        windows: preloadedWindows,
+      });
       return {
         userId,
         changed: true,
         deptIds,
+        hasTenantLimit:
+          policy.tenantSessionQuotaUnits !== null ||
+          policy.tenantWeeklyQuotaUnits !== null,
         response: {
           unitsCharged: units,
           exhausted: verdict.exhausted,
@@ -707,11 +935,11 @@ export class QuotasService {
     });
 
     if (out.changed) {
-      if (out.deptIds && out.deptIds.length > 0) {
-        await this.invalidateAllCache();
-      } else {
-        await this.invalidateUserCache(out.userId);
-      }
+      await this.invalidateUsageCache(
+        out.userId,
+        out.deptIds ?? [],
+        out.hasTenantLimit,
+      );
     }
     return out.response;
   }
@@ -722,12 +950,32 @@ export class QuotasService {
     customNow?: Date,
   ): Promise<UserQuotaSnapshot> {
     const useCache = !customNow && Boolean(this.redis);
-    const cacheGen = useCache ? await this.getCacheGen() : '0';
-    const cacheKey = `mb:quota:me:${cacheGen}:${userId}`;
+    const cacheKey = `${CACHE_USER_KEY_PREFIX}${userId}`;
     if (useCache && this.redis) {
       try {
         const cached = await this.redis.get(cacheKey);
-        if (cached) return JSON.parse(cached) as UserQuotaSnapshot;
+        if (cached) {
+          const parsed = JSON.parse(cached) as CachedUserSnapshotEnvelope;
+          if (
+            parsed &&
+            parsed.snapshot &&
+            typeof parsed.tenantGen === 'string'
+          ) {
+            const deptIds = Object.keys(parsed.deptGens ?? {});
+            const genKeys = [
+              CACHE_GEN_KEY,
+              ...deptIds.map((id) => `${CACHE_DEPT_GEN_PREFIX}${id}`),
+            ];
+            const currentGens = await this.readRedisKeys(genKeys);
+            const tenantMatches = currentGens[0] === parsed.tenantGen;
+            const deptsMatch = deptIds.every(
+              (id, idx) => currentGens[idx + 1] === parsed.deptGens[id],
+            );
+            if (tenantMatches && deptsMatch) {
+              return parsed.snapshot;
+            }
+          }
+        }
       } catch {
         // Fall through to Postgres
       }
@@ -744,9 +992,24 @@ export class QuotasService {
 
     if (useCache && this.redis) {
       try {
+        const deptIds = evalRes.effective.departments.map((d) => String(d.id));
+        const genKeys = [
+          CACHE_GEN_KEY,
+          ...deptIds.map((id) => `${CACHE_DEPT_GEN_PREFIX}${id}`),
+        ];
+        const currentGens = await this.readRedisKeys(genKeys);
+        const deptGens: Record<string, string> = {};
+        for (let i = 0; i < deptIds.length; i += 1) {
+          deptGens[deptIds[i]!] = currentGens[i + 1] ?? '0';
+        }
+        const envelope: CachedUserSnapshotEnvelope = {
+          tenantGen: currentGens[0] ?? '0',
+          deptGens,
+          snapshot,
+        };
         await this.redis.set(
           cacheKey,
-          JSON.stringify(snapshot),
+          JSON.stringify(envelope),
           'EX',
           CACHE_TTL_SEC,
         );
@@ -1201,7 +1464,7 @@ export class QuotasService {
       });
     });
 
-    await this.invalidateAllCache();
+    await this.invalidateDepartmentCache([departmentId]);
     return this.getDepartmentQuotas(departmentId);
   }
 
@@ -1407,7 +1670,8 @@ export class QuotasService {
       });
     });
 
-    if (scopeType === 'department') await this.invalidateAllCache();
+    if (scopeType === 'department')
+      await this.invalidateDepartmentCache([scopeId]);
     else await this.invalidateUserCache(scopeId);
   }
 
@@ -1505,7 +1769,8 @@ export class QuotasService {
       });
     });
 
-    if (scopeType === 'department') await this.invalidateAllCache();
+    if (scopeType === 'department')
+      await this.invalidateDepartmentCache([scopeId]);
     else await this.invalidateUserCache(scopeId);
   }
 }

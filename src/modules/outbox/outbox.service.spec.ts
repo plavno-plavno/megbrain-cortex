@@ -1,6 +1,13 @@
 import { ConfigService } from '@nestjs/config';
+import type { DataSource } from 'typeorm';
 import { CORTEX_EVENTS_TOPIC } from '@megabrain/contracts/cortex';
-import { CortexOutboxEvent, OutboxService } from './outbox.service';
+import { OutboxPublisher } from './outbox.publisher';
+import {
+  CortexOutboxEvent,
+  DEFAULT_OUTBOX_PRUNE_BATCH,
+  DEFAULT_OUTBOX_RETENTION_DAYS,
+  OutboxService,
+} from './outbox.service';
 
 describe('OutboxService & CortexOutboxEvent space.* schemas', () => {
   const svc = new OutboxService({
@@ -73,5 +80,52 @@ describe('OutboxService & CortexOutboxEvent space.* schemas', () => {
         }),
       }),
     );
+  });
+
+  it('prunePublished deletes only published rows older than retention window with bounded batch', async () => {
+    const now = new Date('2026-12-20T00:00:00.000Z');
+    const query = jest.fn().mockResolvedValue([{ id: 'e1' }, { id: 'e2' }]);
+    const deleted = await svc.prunePublished({ query } as never, {
+      now,
+      batchSize: 250,
+    });
+
+    expect(deleted).toBe(2);
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0] as [string, [Date, number]];
+    expect(sql).toContain('DELETE FROM "outbox_event"');
+    expect(sql).toContain('"publishedAt" IS NOT NULL');
+    expect(sql).toContain('"publishedAt" < $1');
+    expect(sql).toContain('LIMIT $2');
+    expect(params[0]).toEqual(
+      new Date(now.getTime() - DEFAULT_OUTBOX_RETENTION_DAYS * 86_400_000),
+    );
+    expect(params[1]).toBe(250);
+  });
+
+  it('prunePublished enforces default batch size and clamps retention >= 1 day', async () => {
+    const now = new Date('2026-12-20T00:00:00.000Z');
+    const query = jest.fn().mockResolvedValue([]);
+    await svc.prunePublished({ query } as never, {
+      now,
+      retentionDays: 0,
+    });
+
+    const [, params] = query.mock.calls[0] as [string, [Date, number]];
+    expect(params[0]).toEqual(new Date(now.getTime() - 86_400_000));
+    expect(params[1]).toBe(DEFAULT_OUTBOX_PRUNE_BATCH);
+  });
+
+  it('OutboxPublisher.prunePublished delegates with batch limit and disables timer in test env', async () => {
+    const query = jest.fn().mockResolvedValue([{ id: 'e1' }]);
+    const ds = { manager: { query } } as unknown as DataSource;
+    const pub = new OutboxPublisher(ds, null);
+    pub.onModuleInit();
+    expect(await pub.prunePublished({ batchSize: 100 })).toBe(1);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('"publishedAt" IS NOT NULL'),
+      [expect.any(Date), 100],
+    );
+    await pub.onModuleDestroy();
   });
 });

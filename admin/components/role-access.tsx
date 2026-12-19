@@ -1,16 +1,18 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { Bot, Braces, Cable, ChevronDown, LayoutGrid, Search, Wrench } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { DbIcon } from "@/components/db-icon";
-import { JsonEditor } from "@/components/json-editor";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge, Notice } from "@/components/ui/fields";
 import { grantError } from "@/components/sections/roles";
 import { useT, type T } from "@/lib/i18n";
+
+const JsonEditor = dynamic(() => import("@/components/json-editor").then((m) => m.JsonEditor), { ssr: false });
 
 interface Item {
   value: string;

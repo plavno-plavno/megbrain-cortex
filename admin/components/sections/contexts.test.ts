@@ -1,12 +1,21 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import en from "@/lib/i18n/en.json";
+import { translate } from "@/lib/i18n";
+import { Badge } from "@/components/ui/fields";
 import {
   filterContextsByTab,
+  indexStatusLabel,
+  indexStatusTone,
   isContextExpired,
   isExpiringWithinDays,
   sensitivityLabel,
   sensitivityTone,
   validateCreateOrgContext,
+  type AdminContextSourceSummary,
   type AdminContextSummary,
+  type IndexStatus,
 } from "./contexts";
 
 const NOW = Date.parse("2026-12-17T12:00:00.000Z");
@@ -122,5 +131,72 @@ describe("ContextsSection pure helpers (Stage 5, Task 5.1)", () => {
         expiresAt: "2027-12-31T23:59:59.000Z",
       },
     });
+  });
+
+  it("maps canonical IndexStatus values (indexing, failed, queued, ready, deleted) to localized metadata-only badges", () => {
+    const statuses: IndexStatus[] = ["queued", "indexing", "ready", "failed", "deleted"];
+    expect(statuses.map(indexStatusTone)).toEqual(["warn", "warn", "ok", "bad", "muted"]);
+    expect(statuses.map(indexStatusLabel)).toEqual([
+      "В очереди",
+      "Индексация",
+      "Готово",
+      "Ошибка индексации",
+      "Удалено",
+    ]);
+
+    const sources: AdminContextSourceSummary[] = [
+      {
+        scope: "company:acme",
+        sourceKind: "file",
+        sourceId: "docs/policy.pdf",
+        versionId: "v1",
+        status: "indexing",
+        chunkCount: 0,
+        verified: true,
+        sensitivity: "internal",
+        expired: false,
+        updatedAt: "2026-12-17T10:00:00.000Z",
+      },
+      {
+        scope: "dept:10",
+        sourceKind: "file",
+        sourceId: "docs/corrupt.pdf",
+        versionId: "v2",
+        status: "failed",
+        chunkCount: 0,
+        verified: false,
+        sensitivity: "confidential",
+        expired: false,
+        updatedAt: "2026-12-17T11:00:00.000Z",
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        "div",
+        null,
+        sources.map((s) =>
+          React.createElement(
+            Badge,
+            {
+              key: s.sourceId,
+              tone: indexStatusTone(s.status),
+              testId: `context-source-status-${s.status}`,
+              children: translate(en, indexStatusLabel(s.status)),
+            },
+          ),
+        ),
+      ),
+    );
+    expect(html).toContain('data-testid="context-source-status-indexing"');
+    expect(html).toContain(">Indexing<");
+    expect(html).toContain('data-testid="context-source-status-failed"');
+    expect(html).toContain(">Indexing failed<");
+    // Two-contour privacy invariant: metadata-only summary has no text/chunks/vectors fields
+    for (const s of sources) {
+      expect(Object.keys(s)).not.toEqual(
+        expect.arrayContaining(["text", "content", "chunks", "excerpt", "embedding", "vector"]),
+      );
+    }
   });
 });

@@ -551,6 +551,7 @@ export class ConnectionsService {
     refs: readonly string[],
     m: EntityManager = this.ds.manager,
   ): Promise<ToolRefCheck[]> {
+    if (refs.length === 0) return [];
     const tools = await m
       .getRepository(ConnectionTool)
       .find({ relations: { connection: true } });

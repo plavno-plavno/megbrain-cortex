@@ -125,9 +125,12 @@ export class DatabasesController {
     const roles = await this.ds
       .getRepository(RoleEntity)
       .find({ order: { id: 'ASC' } });
-    const grants = new Map<number, Set<string>>();
-    for (const r of roles)
-      grants.set(r.id, new Set(await this.authz.permissionsOfRole(r.id)));
+    const grantsByRole = await this.authz.permissionsByRoles(
+      roles.map((r) => r.id),
+    );
+    const grants = new Map<number, Set<string>>(
+      roles.map((r) => [r.id, new Set(grantsByRole.get(r.id) ?? [])]),
+    );
     return {
       databases: dbs.map(({ db, tools, sets }) => ({
         id: db.id,
@@ -187,8 +190,11 @@ export class DatabasesController {
         message: 'unknown role id',
       });
     const prefixes = dbs.map((d) => `connection:use:${d.db.id}:`);
+    const beforeByRole = await this.authz.permissionsByRoles(
+      roles.map((role) => role.id),
+    );
     for (const role of roles) {
-      const before = await this.authz.permissionsOfRole(role.id);
+      const before = beforeByRole.get(role.id) ?? [];
       const kept = before.filter((g) => !prefixes.some((p) => g.startsWith(p)));
       const added = dbs.flatMap((d) => grantsFor(d.db.id, d.sets, mode));
       await this.authz.setRolePermissions(role.id, [...kept, ...added]);

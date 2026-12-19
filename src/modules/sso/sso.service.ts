@@ -318,12 +318,15 @@ export class SsoService {
     }
     if (fromDirectory !== undefined) {
       if (fromDirectory === null) return null;
-      const user = await this.users.findOne({ id: fromDirectory });
+      const user = await this.users.findOne({ id: fromDirectory }, ['status']);
       return user?.status?.id === StatusEnum.active ? user.id : null;
     }
-    const user = await this.users.findOne({
-      email: login.trim().toLowerCase(),
-    });
+    const user = await this.users.findOne(
+      {
+        email: login.trim().toLowerCase(),
+      },
+      ['status', 'roles'],
+    );
     const ok =
       !!user?.password &&
       (await bcrypt.compare(password, user.password)) &&
@@ -370,6 +373,7 @@ export class SsoService {
       throw bad();
 
     const user = await this.users.findOne({ id: issued.userId }, [
+      'status',
       'roles',
       'roles.permission',
     ]);

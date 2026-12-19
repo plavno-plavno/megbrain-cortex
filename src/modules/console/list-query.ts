@@ -10,11 +10,63 @@ export interface Page<T> {
 
 export interface ListQuery {
   q?: string;
+  search?: string;
   page?: string;
   limit?: string;
   /** Sort field; `-field` sorts descending. */
   sort?: string;
   [filter: string]: string | undefined;
+}
+
+export interface SqlPaginationParams {
+  page: number;
+  limit: number;
+  offset: number;
+  search: string | null;
+  sortKey: string;
+  sortColumn: string;
+  sortDir: 'ASC' | 'DESC';
+}
+
+/** Escapes `%`, `_`, and `\` for safe parameterized PostgreSQL `ILIKE ... ESCAPE '\'`. */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+/**
+ * Parses `page`, `limit`, `q`/`search`, and whitelisted `sort` (`field` / `-field`)
+ * for server-side SQL pagination. Rejects unknown sort fields with HTTP 400 `invalid_sort`.
+ */
+export function parseSqlPagination(
+  query: ListQuery,
+  opts: {
+    sortable: Record<string, string>;
+    defaultSort: string;
+  },
+): SqlPaginationParams {
+  const page = Math.max(1, Number(query.page ?? 1) || 1);
+  const limit = Math.min(200, Math.max(1, Number(query.limit ?? 50) || 50));
+  const offset = (page - 1) * limit;
+  const search = (query.q ?? query.search)?.trim() || null;
+  const rawSort = query.sort || opts.defaultSort;
+  const desc = rawSort.startsWith('-');
+  const sortKey = desc ? rawSort.slice(1) : rawSort;
+  const sortColumn = opts.sortable[sortKey];
+  if (!sortColumn) {
+    throw new BadRequestException({
+      code: 'invalid_sort',
+      message: `sort by one of: ${Object.keys(opts.sortable).join(', ')}`,
+    });
+  }
+  return {
+    page,
+    limit,
+    offset,
+    search,
+    sortKey,
+    sortColumn,
+    sortDir: desc ? 'DESC' : 'ASC',
+  };
 }
 
 /**

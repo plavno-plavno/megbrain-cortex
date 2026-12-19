@@ -16,9 +16,7 @@ export class Session extends EntityHelper {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @ManyToOne(() => User, {
-    eager: true,
-  })
+  @ManyToOne(() => User)
   @Index()
   user: UserType;
 
@@ -28,7 +26,7 @@ export class Session extends EntityHelper {
   isTwoFAAuthenticated: boolean;
 
   /** Session device (design, decision 9b): revoking a device revokes its sessions. */
-  @ManyToOne(() => Device, { nullable: true, eager: true, onDelete: 'CASCADE' })
+  @ManyToOne(() => Device, { nullable: true, onDelete: 'CASCADE' })
   @Index()
   device?: Device | null;
 

@@ -53,10 +53,15 @@ export class UserProvisioning {
       let user =
         (await m.findOne(User, {
           where: { ssoSubject: id.sub },
+          relations: { status: true, roles: true },
           withDeleted: true,
         })) ??
         (email
-          ? await m.findOne(User, { where: { email }, withDeleted: true })
+          ? await m.findOne(User, {
+              where: { email },
+              relations: { status: true, roles: true },
+              withDeleted: true,
+            })
           : null);
       const created = !user;
       if (user && (user.deletedAt || user.status?.id !== StatusEnum.active)) {

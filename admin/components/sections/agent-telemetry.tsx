@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight, RotateCcw } from "lucide-react";
 import { api, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useT } from "@/lib/i18n";
 import {
   buildAgentTelemetryQuery,
@@ -48,22 +49,27 @@ export function AgentTelemetryTab({
   const [page, setPage] = useState(1);
   const [stopping, setStopping] = useState<AgentRunView | null>(null);
 
+  const debouncedFrom = useDebouncedValue(from, 250);
+  const debouncedTo = useDebouncedValue(to, 250);
+  const debouncedUser = useDebouncedValue(user, 250);
+  const debouncedSpaceId = useDebouncedValue(spaceId, 250);
+
   const sharedParams = useMemo(
     () =>
       buildAgentTelemetryQuery(
         {
           period,
-          from,
-          to,
-          user,
+          from: debouncedFrom,
+          to: debouncedTo,
+          user: debouncedUser,
           status,
           kind,
-          spaceId,
+          spaceId: debouncedSpaceId,
           version,
         },
         anchor,
       ),
-    [period, from, to, user, status, kind, spaceId, version, anchor],
+    [period, debouncedFrom, debouncedTo, debouncedUser, status, kind, debouncedSpaceId, version, anchor],
   );
 
   const usageQuery = useMemo(() => {

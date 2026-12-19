@@ -58,7 +58,10 @@ export class AuthService {
    * @throws HttpException if validation fails.
    */
   async validateLogin(loginDto: AuthEmailLoginDto): Promise<LoginResponseType> {
-    const user = await this.usersService.findOne({ email: loginDto.email });
+    const user = await this.usersService.findOne({ email: loginDto.email }, [
+      'status',
+      'roles',
+    ]);
 
     if (!user) {
       throw new HttpException(
@@ -185,7 +188,7 @@ export class AuthService {
    * @param email - The user's email address.
    */
   async requestOtp(email: string): Promise<void> {
-    const user = await this.usersService.findOne({ email });
+    const user = await this.usersService.findOne({ email }, ['roles']);
 
     // No account enumeration: always return 200, only send when the user exists.
     if (!user || !this.localLoginAllowed(user)) {
@@ -230,7 +233,10 @@ export class AuthService {
       );
     }
 
-    const user = await this.usersService.findOne({ email: dto.email });
+    const user = await this.usersService.findOne({ email: dto.email }, [
+      'status',
+      'roles',
+    ]);
 
     if (!user) {
       throw new HttpException(
@@ -286,7 +292,12 @@ export class AuthService {
    * @returns The user object.
    */
   async me(user: User): Promise<NullableType<User>> {
-    return this.usersService.findOne({ id: user.id });
+    return this.usersService.findOne({ id: user.id }, [
+      'status',
+      'department',
+      'organization',
+      'roles',
+    ]);
   }
 
   /**
@@ -364,7 +375,12 @@ export class AuthService {
     }
 
     await this.usersService.update(user.id, userDto);
-    return this.usersService.findOne({ id: user.id });
+    return this.usersService.findOne({ id: user.id }, [
+      'status',
+      'department',
+      'organization',
+      'roles',
+    ]);
   }
 
   /**
@@ -423,6 +439,7 @@ export class AuthService {
   }> {
     const session = await this.sessionService.findOne({
       where: { id: sessionId },
+      relations: { user: true, device: true },
     });
     if (!session) {
       throw new UnauthorizedException({
@@ -430,7 +447,9 @@ export class AuthService {
         message: 'session is no longer valid',
       });
     }
-    const user = await this.usersService.findOne({ id: session.user.id });
+    const user = await this.usersService.findOne({ id: session.user.id }, [
+      'status',
+    ]);
     if (!user || user.status?.id !== StatusEnum.active) {
       throw new UnauthorizedException({
         code: 'user_disabled',

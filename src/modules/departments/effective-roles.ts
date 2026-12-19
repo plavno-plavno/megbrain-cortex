@@ -8,6 +8,42 @@ import type { User } from '@usersModule/entities/user.entity';
  * all permission checks read it instead of `user_role`.
  */
 export const EFFECTIVE_USER_ROLE = 'effective_user_role';
+export const MAX_EFFECTIVE_ROLES_CACHE = 2_000;
+export const EFFECTIVE_ROLES_CACHE_TTL_MS = 60_000;
+
+const effectiveRolesCache = new Map<
+  string,
+  { roles: RoleEntity[]; at: number }
+>();
+
+/** Clears the in-memory effective roles cache (used in tests). */
+export function clearEffectiveRolesCache(): void {
+  effectiveRolesCache.clear();
+}
+
+export function getEffectiveRolesCacheSize(): number {
+  return effectiveRolesCache.size;
+}
+
+async function readPolicyVersion(
+  m: EntityManager,
+  explicitPv?: number,
+): Promise<number | null> {
+  if (typeof explicitPv === 'number' && Number.isFinite(explicitPv)) {
+    return explicitPv;
+  }
+  try {
+    const rows = (await m.query(
+      'SELECT value FROM policy_version WHERE id = 1',
+    )) as Array<{ value?: string | number }>;
+    const raw = rows?.[0]?.value;
+    if (raw === undefined || raw === null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface RoleOrigin {
   source: 'direct' | 'department';
@@ -31,22 +67,58 @@ export async function departmentRolesOf(
 }
 
 /**
- * Populates `user.effectiveRoles`: direct roles (as loaded) plus department roles. `hasPermission` and
- * the operator flag read from these. Skips the extra query for users without a department.
+ * Loads all effective roles (direct + inherited from departments) with nova permissions,
+ * cached by `(userId, policyVersion)` with bounded LRU eviction and 60s TTL.
+ */
+export async function effectiveRolesOf(
+  m: EntityManager,
+  userId: number,
+  policyVersion?: number,
+): Promise<RoleEntity[]> {
+  const pv = await readPolicyVersion(m, policyVersion);
+  const cacheKey = pv !== null ? `${userId}:${pv}` : null;
+  const now = Date.now();
+  if (cacheKey !== null) {
+    const hit = effectiveRolesCache.get(cacheKey);
+    if (hit && now - hit.at < EFFECTIVE_ROLES_CACHE_TTL_MS) {
+      effectiveRolesCache.delete(cacheKey);
+      effectiveRolesCache.set(cacheKey, hit);
+      return [...hit.roles];
+    }
+    if (hit) effectiveRolesCache.delete(cacheKey);
+  }
+
+  const rows: { roleId: number }[] = await m.query(
+    `SELECT DISTINCT "roleId" FROM ${EFFECTIVE_USER_ROLE} WHERE "userId" = $1`,
+    [userId],
+  );
+  const roles = rows.length
+    ? await m.getRepository(RoleEntity).find({
+        where: { id: In(rows.map((r) => r.roleId)) },
+        relations: { permission: true },
+      })
+    : [];
+
+  if (cacheKey !== null) {
+    if (effectiveRolesCache.size >= MAX_EFFECTIVE_ROLES_CACHE) {
+      const oldest = effectiveRolesCache.keys().next().value;
+      if (oldest !== undefined) effectiveRolesCache.delete(oldest);
+    }
+    effectiveRolesCache.set(cacheKey, { roles, at: now });
+  }
+  return [...roles];
+}
+
+/**
+ * Populates `user.effectiveRoles` (direct + inherited from departments) using the `(userId, pv)` cache.
+ * Does not require `user.roles` or `user.department` to be eagerly loaded on `User`.
  */
 export async function attachEffectiveRoles(
   m: EntityManager,
   user: User,
+  policyVersion?: number,
 ): Promise<User> {
-  const direct = user.roles ?? [];
-  const fromDepartments = user.department
-    ? await departmentRolesOf(m, user.id)
-    : [];
-  const seen = new Set(direct.map((r) => r.id));
-  user.effectiveRoles = [
-    ...direct,
-    ...fromDepartments.filter((r) => !seen.has(r.id)),
-  ];
+  user.effectiveRoles = await effectiveRolesOf(m, user.id, policyVersion);
   return user;
 }
 

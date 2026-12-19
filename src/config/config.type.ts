@@ -70,6 +70,8 @@ export type DatabaseConfig = {
   username?: string;
   synchronize?: boolean;
   maxConnections: number;
+  idleTimeoutMillis: number;
+  connectionTimeoutMillis: number;
   sslEnabled?: boolean;
   rejectUnauthorized?: boolean;
   ca?: string;

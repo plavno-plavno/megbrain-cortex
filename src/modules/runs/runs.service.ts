@@ -69,6 +69,8 @@ export interface ComputedGrant {
   spaceAccess?: { read: string[]; writePrefix: string };
   /** Agent model reference from the resolved version spec (used for model costMultiplier in quotas). */
   model?: { provider: string; id: string };
+  /** Loaded tenant policy reused by `issue()` to avoid a duplicate DB read inside the transaction. */
+  tenantPolicy?: TenantPolicy;
 }
 
 const PAGE_SYSTEM_TOOL_SET: ReadonlySet<string> = new Set<string>(
@@ -181,11 +183,16 @@ export class RunsService {
       spaceId?: string;
       clientFacing?: boolean;
       pageBuilderActive?: boolean;
+      agentVersion?: AgentVersion;
+      granted?: readonly string[];
+      tenantPolicy?: TenantPolicy;
     },
   ): Promise<ComputedGrant> {
-    const row = await m
-      .getRepository(AgentVersion)
-      .findOneBy({ agent: { id: input.agentId }, version: input.version });
+    const row =
+      input.agentVersion ??
+      (await m
+        .getRepository(AgentVersion)
+        .findOneBy({ agent: { id: input.agentId }, version: input.version }));
     if (!row)
       throw new InternalError(404, 'version_not_found', 'version not found');
     const parsed = parseAgentSpec(JSON.parse(row.spec));
@@ -195,8 +202,9 @@ export class RunsService {
       );
     const spec = parsed.spec;
     const wanted = specTools(spec);
-    const granted = await this.authz.permissionsOfUser(input.userId, m);
-    const policy = await this.tenantPolicy(m);
+    const granted =
+      input.granted ?? (await this.authz.permissionsOfUser(input.userId, m));
+    const policy = input.tenantPolicy ?? (await this.tenantPolicy(m));
 
     const available = new Map<string, GrantedTool['risk']>();
     for (const t of await this.tools.availableWithQueueTo(
@@ -315,6 +323,7 @@ export class RunsService {
       dropped,
       limits,
       model: { provider: spec.model.provider, id: spec.model.id },
+      tenantPolicy: policy,
       ...(canRunAgents ? { canRunAgents } : {}),
     };
   }
@@ -332,11 +341,15 @@ export class RunsService {
       version: number;
       runId: string;
       dataSources: readonly string[];
+      agentVersion?: AgentVersion;
+      tenantPolicy?: TenantPolicy;
     },
   ): Promise<ComputedGrant> {
-    const row = await m
-      .getRepository(AgentVersion)
-      .findOneBy({ agent: { id: input.agentId }, version: input.version });
+    const row =
+      input.agentVersion ??
+      (await m
+        .getRepository(AgentVersion)
+        .findOneBy({ agent: { id: input.agentId }, version: input.version }));
     if (!row)
       throw new InternalError(404, 'version_not_found', 'version not found');
     const parsed = parseAgentSpec(JSON.parse(row.spec));
@@ -374,7 +387,7 @@ export class RunsService {
     }
     tools.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
-    const policy = await this.tenantPolicy(m);
+    const policy = input.tenantPolicy ?? (await this.tenantPolicy(m));
     // Platform system agents (`page-builder`) use their platform manifest limits
     // capped by tenant policy, rather than user role authoring defaults (e.g. role.maxTokens = 5M).
     const limits = await this.resolveLimits(
@@ -389,6 +402,7 @@ export class RunsService {
       dropped,
       limits,
       model: { provider: spec.model.provider, id: spec.model.id },
+      tenantPolicy: policy,
       spaceAccess: {
         read: [...input.dataSources],
         writePrefix: `artifacts/${PAGE_BUILDER_AGENT_ID}/${input.runId}/`,
@@ -514,7 +528,7 @@ export class RunsService {
     m: EntityManager,
     userId: number,
     agentId: string,
-  ): Promise<Agent> {
+  ): Promise<{ agent: Agent; granted?: string[]; user: User }> {
     const user = await m
       .getRepository(User)
       .findOne({ where: { id: userId }, relations: { status: true } });
@@ -525,18 +539,21 @@ export class RunsService {
     if (!agent) throw new InternalError(404, 'not_found', 'agent not found');
     if (agent.status === 'stopped')
       throw new InternalError(403, 'agent_stopped', 'agent is stopped');
-    if (
-      !isSystemAgent(agent) &&
-      !hasGrant(
-        await this.authz.permissionsOfUser(userId, m),
-        agentRunPermission(agentId),
-      )
-    )
-      throw new InternalError(403, 'forbidden', 'no agent:run permission');
-    return agent;
+    let granted: string[] | undefined;
+    if (!isSystemAgent(agent)) {
+      granted = await this.authz.permissionsOfUser(userId, m);
+      if (!hasGrant(granted, agentRunPermission(agentId))) {
+        throw new InternalError(403, 'forbidden', 'no agent:run permission');
+      }
+    }
+    return { agent, granted, user };
   }
 
-  private async published(m: EntityManager, agent: Agent, version: number) {
+  private async published(
+    m: EntityManager,
+    agent: Agent,
+    version: number,
+  ): Promise<AgentVersion> {
     const exists = await m
       .getRepository(AgentVersion)
       .findOneBy({ agent: { id: agent.id }, version });
@@ -548,6 +565,7 @@ export class RunsService {
         'version_not_published',
         'version is not published',
       );
+    return exists;
   }
 
   /** Checks membership, active Space status, and agent presence in the Space roster. */
@@ -620,32 +638,37 @@ export class RunsService {
   private async deptAncestorsOf(
     m: EntityManager,
     userId: number,
+    preloadedUser?: User,
   ): Promise<number[] | undefined> {
-    const userRepo = m.getRepository?.(User);
-    if (!userRepo) return undefined;
-    const user =
-      typeof userRepo.findOneBy === 'function'
-        ? await userRepo.findOneBy({ id: userId })
-        : typeof userRepo.findOne === 'function'
-          ? await userRepo.findOne({ where: { id: userId } })
-          : null;
-    const dept = user?.department;
-    if (!dept) return undefined;
-    if (Array.isArray(dept.ancestors) && dept.ancestors.length > 0) {
-      return dept.ancestors;
-    }
-    if (typeof dept.id === 'number' && typeof m.query === 'function') {
+    if (typeof m.query === 'function') {
       try {
         const rows = (await m.query(
-          'SELECT ancestors FROM departments WHERE id = $1',
-          [dept.id],
-        )) as Array<{ ancestors?: number[] | null }>;
-        const anc = rows?.[0]?.ancestors;
-        if (Array.isArray(anc) && anc.length > 0) return anc;
+          'SELECT d."ancestors", d."id" AS "departmentId" FROM "user" u JOIN "departments" d ON d."id" = u."departmentId" WHERE u."id" = $1',
+          [userId],
+        )) as Array<{
+          ancestors?: number[] | null;
+          departmentId?: number | null;
+        }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const anc = rows[0]?.ancestors;
+          if (Array.isArray(anc) && anc.length > 0) return anc;
+          if (typeof rows[0]?.departmentId === 'number') {
+            return [rows[0].departmentId];
+          }
+          return undefined;
+        }
       } catch {
         // Fallback when mocked EntityManager does not stub raw SQL query
       }
-      return [dept.id];
+    }
+    const dept = preloadedUser?.department;
+    if (dept) {
+      if (Array.isArray(dept.ancestors) && dept.ancestors.length > 0) {
+        return dept.ancestors;
+      }
+      if (typeof dept.id === 'number') {
+        return [dept.id];
+      }
     }
     return undefined;
   }
@@ -657,6 +680,7 @@ export class RunsService {
     grant: ComputedGrant,
     spaceRole?: CapabilitySpaceRole,
     quota?: QuotaTokenBudget,
+    opts?: { tenantPolicy?: TenantPolicy; preloadedUser?: User },
   ): Promise<TokenResponse> {
     const c = this.config.getOrThrow('cortex', { infer: true });
     const hash = toolsHash(grant.tools);
@@ -667,10 +691,17 @@ export class RunsService {
       .values({ runId: run.runId, hash, tools: grant.tools })
       .orIgnore()
       .execute();
-    const deptAncestors = await this.deptAncestorsOf(m, run.userId);
+    const deptAncestors = await this.deptAncestorsOf(
+      m,
+      run.userId,
+      opts?.preloadedUser,
+    );
     let contextPolicy = normalizeContextPolicy(null);
     try {
-      const tp = await this.tenantPolicy(m);
+      const tp =
+        opts?.tenantPolicy ??
+        grant.tenantPolicy ??
+        (await this.tenantPolicy(m));
       contextPolicy = normalizeContextPolicy(tp.contextPolicy);
     } catch {
       // Fallback to defaults if mocked EntityManager omits TenantPolicy repository
@@ -727,8 +758,8 @@ export class RunsService {
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `run:${req.runId}`,
       ]);
-      const agent = await this.admit(m, userId, req.agentId);
-      await this.published(m, agent, req.version);
+      const { agent, granted, user } = await this.admit(m, userId, req.agentId);
+      const agentVersion = await this.published(m, agent, req.version);
       const runs = m.getRepository(RunGrant);
       const prev = await runs.findOneBy({ runId: req.runId });
       if (
@@ -755,6 +786,7 @@ export class RunsService {
           version: req.version,
           runId: req.runId,
           dataSources: delegatedDataSources,
+          agentVersion,
         });
         const quota = await this.enforceQuota(m, userId, grant.model);
         const run = await runs.save({
@@ -774,6 +806,7 @@ export class RunsService {
           grant,
           req.spaceId ? 'agent' : undefined,
           quota,
+          { tenantPolicy: grant.tenantPolicy, preloadedUser: user },
         );
       }
 
@@ -799,6 +832,8 @@ export class RunsService {
         spaceId: req.spaceId,
         clientFacing,
         pageBuilderActive,
+        agentVersion,
+        granted,
       });
       const quota = await this.enforceQuota(m, userId, grant.model);
       const run = await runs.save({
@@ -812,7 +847,10 @@ export class RunsService {
         clientFacing,
         delegatedDataSources: null,
       });
-      return this.issue(m, run, grant, spaceRole, quota);
+      return this.issue(m, run, grant, spaceRole, quota, {
+        tenantPolicy: grant.tenantPolicy,
+        preloadedUser: user,
+      });
     });
   }
 
@@ -859,7 +897,11 @@ export class RunsService {
     return this.ds.transaction(async (m) => {
       const run = await m.getRepository(RunGrant).findOneBy({ runId });
       if (!run) throw new InternalError(404, 'not_found', 'run not found');
-      const agent = await this.admit(m, run.userId, run.agentId);
+      const { agent, granted, user } = await this.admit(
+        m,
+        run.userId,
+        run.agentId,
+      );
       if (isSystemAgent(agent)) {
         if (run.parentRunId) {
           await this.validateSystemAgentInvocation(m, run.userId, {
@@ -887,6 +929,7 @@ export class RunsService {
           grant,
           run.spaceId ? 'agent' : undefined,
           quota,
+          { tenantPolicy: grant.tenantPolicy, preloadedUser: user },
         );
       }
       const spaceRole = run.spaceId
@@ -903,11 +946,15 @@ export class RunsService {
         spaceId: run.spaceId ?? undefined,
         clientFacing: run.clientFacing,
         pageBuilderActive,
+        granted,
       });
       const quota = await this.enforceQuota(m, run.userId, grant.model);
       run.version = claims.agent.version;
       await m.getRepository(RunGrant).save(run);
-      return this.issue(m, run, grant, spaceRole, quota);
+      return this.issue(m, run, grant, spaceRole, quota, {
+        tenantPolicy: grant.tenantPolicy,
+        preloadedUser: user,
+      });
     });
   }
 
@@ -921,7 +968,11 @@ export class RunsService {
     return this.ds.transaction(async (m) => {
       const run = await m.getRepository(RunGrant).findOneBy({ runId });
       if (!run) throw new InternalError(404, 'not_found', 'run not found');
-      const agent = await this.admit(m, run.userId, run.agentId);
+      const { agent, granted, user } = await this.admit(
+        m,
+        run.userId,
+        run.agentId,
+      );
       // Different version: newer published or active version enabled by rollback (change run-version-rollback).
       const rollback =
         version < claims.agent.version && version === agent.currentVersion;
@@ -934,7 +985,7 @@ export class RunsService {
           'invalid_request',
           'version must be newer than the run version or the current version of the agent',
         );
-      await this.published(m, agent, version);
+      const agentVersion = await this.published(m, agent, version);
       if (isSystemAgent(agent)) {
         if (run.parentRunId) {
           await this.validateSystemAgentInvocation(m, run.userId, {
@@ -952,6 +1003,7 @@ export class RunsService {
           version,
           runId: run.runId,
           dataSources: run.delegatedDataSources ?? [],
+          agentVersion,
         });
         const quota = await this.enforceQuota(m, run.userId, grant.model);
         run.version = version;
@@ -962,6 +1014,7 @@ export class RunsService {
           grant,
           run.spaceId ? 'agent' : undefined,
           quota,
+          { tenantPolicy: grant.tenantPolicy, preloadedUser: user },
         );
       }
       const spaceRole = run.spaceId
@@ -978,6 +1031,8 @@ export class RunsService {
         spaceId: run.spaceId ?? undefined,
         clientFacing: run.clientFacing,
         pageBuilderActive,
+        agentVersion,
+        granted,
       });
       if (grant.dropped.length)
         throw new InternalError(
@@ -988,7 +1043,10 @@ export class RunsService {
       const quota = await this.enforceQuota(m, run.userId, grant.model);
       run.version = version;
       await m.getRepository(RunGrant).save(run);
-      return this.issue(m, run, grant, spaceRole, quota);
+      return this.issue(m, run, grant, spaceRole, quota, {
+        tenantPolicy: grant.tenantPolicy,
+        preloadedUser: user,
+      });
     });
   }
 

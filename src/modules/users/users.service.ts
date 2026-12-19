@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { User } from '@usersModule/entities/user.entity';
 import crypto from 'crypto';
 import { ServiceAbstract } from '@utils/abstracts/serviceAbstract';
-import { DeepPartial, Repository } from 'typeorm';
+import { DeepPartial, FindOptionsRelations, Repository } from 'typeorm';
 import { ModuleRef } from '@nestjs/core';
 import { installationOrganization } from '@modules/organizations/installation-organization';
 import { PolicyVersionService } from '@modules/policy/policy-version.service';
@@ -82,8 +82,9 @@ export class UsersService extends ServiceAbstract<User> {
   }
 
   /** Effective roles with permissions (`user.effectiveRoles`) for request authorization checks. */
-  attachEffectiveRoles(user: User): Promise<User> {
-    return attachEffectiveRoles(this.repository.manager, user);
+  async attachEffectiveRoles(user: User): Promise<User> {
+    const pv = await this.policy.current(this.repository.manager);
+    return attachEffectiveRoles(this.repository.manager, user, pv);
   }
 
   /** User always belongs to the installation's organization (design, decision 1a). */
@@ -102,8 +103,14 @@ export class UsersService extends ServiceAbstract<User> {
     paginationOptions: IPaginationOptions,
     order: object = { createdAt: 'DESC' },
     where?: FindOptionsWhere<User>[],
+    relations?: FindOptionsRelations<User>,
   ): Promise<[User[], number]> {
-    return super.findManyWithPagination(paginationOptions, order, where);
+    return super.findManyWithPagination(
+      paginationOptions,
+      order,
+      where,
+      relations,
+    );
   }
 
   public async saveUser(user: User): Promise<User> {

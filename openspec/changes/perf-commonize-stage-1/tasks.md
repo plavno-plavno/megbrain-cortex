@@ -1,0 +1,33 @@
+# Tasks
+
+## 1. Пул PostgreSQL, миграция 7 индексов и батчевая очистка таблиц
+
+- [x] 1.1 Исправить `parseInt(process.env.DATABASE_MAX_CONNECTIONS, 10)` в `src/config/database.config.ts` (добавить `@Min(1)` `@Max(1000)` и опциональные `DATABASE_IDLE_TIMEOUT_MS`/`DATABASE_CONNECTION_TIMEOUT_MS` в `src/config/config.type.ts`), пробросить `extra: { max, idleTimeoutMillis, connectionTimeoutMillis, ssl }` в `src/database/typeorm-config.service.ts` и добавить unit-тесты `src/config/database.config.spec.ts` и `src/database/typeorm-config.service.spec.ts`. Проверка: `npm test -- src/config/database.config.spec.ts src/database/typeorm-config.service.spec.ts` подтверждает `DATABASE_MAX_CONNECTIONS="40" -> 40` и передачу `extra.max`/таймаутов.
+- [x] 1.2 Создать обратимую идемпотентную миграцию `src/database/migrations/1798000000000-PerformanceIndexes.ts` с 7 индексами (`audit_record`, `agent_run (tenant, COALESCE(started_at, updated_at) DESC)`, `agent_run_event (run_id, type)`, `agent_watch (tenant, user_ref)`, `usage_daily (tenant, user_ref, day DESC)`, `run_permission_set ("runId", id DESC)`, частичный `outbox_event ("createdAt", id) WHERE "publishedAt" IS NULL` + индексы для retention-очистки) и unit-тест проверки SQL `up`/`down`. Проверка: `npm test -- PerformanceIndexes` и прогон `npm run migration:run && npm run migration:revert && npm run migration:run` на Postgres-стенде.
+- [x] 1.3 Добавить ограниченную батчевую очистку опубликованных `outbox_event` (`"publishedAt" IS NOT NULL` старше окна хранения) и устаревших `quota_usage_entry` (`created_at` старше >= 30 дней) с периодическим планировщиком (отключаемым в тестах) и unit-тестами в `src/modules/outbox/outbox.service.spec.ts` и `src/modules/quotas/quotas.service.spec.ts`. Проверка: `npm test -- src/modules/outbox/outbox.service.spec.ts src/modules/quotas/quotas.service.spec.ts` подтверждает соблюдение лимита батча и сохранность неопубликованных/свежих строк.
+
+## 2. Быстрые оптимизации авторизации запусков и кэш ключей
+
+- [x] 2.1 Добавить ранний возврат `if (refs.length === 0) return [];` в `ToolsService.check()` (`src/modules/tools/tools.service.ts`) и `ConnectionsService.check()` (`src/modules/connections/connections.service.ts`) и покрыть unit-тестами отсутствие обращений к БД при пустом массиве `refs`. Проверка: `npm test -- src/modules/tools/ src/modules/connections/` подтверждает `0` вызовов репозитория для `check([])`.
+- [x] 2.2 Оптимизировать `RunsService` (`src/modules/runs/runs.service.ts`): заменить двухшаговый `deptAncestorsOf` на однозапросный `SELECT d.ancestors FROM "user" u JOIN departments d ...` и устранить повторные чтения `AgentVersion`, `permissionsOfUser` и `tenantPolicy` между `admit`/`published`/`compute`/`issue`, дополнив unit-тесты в `src/modules/runs/runs.service.spec.ts`. Проверка: `npm test -- src/modules/runs/runs.service.spec.ts` подтверждает 1 SQL-запрос на предков, отсутствие повторных чтений и неизменный формат JWT claims.
+- [x] 2.3 Добавить кэширование расшифрованных приватных `KeyObject`, публичных `KeyObject` и PEM-строк по `kid` в `KeysService` (`src/modules/keys/keys.service.ts`) с полной очисткой кэша при ротации/сбросе списка ключей, обновить `session-token.ts` и `mcp.service.ts` на кэшированный PEM и добавить unit-тесты в `src/modules/keys/keys.service.spec.ts`. Проверка: `npm test -- src/modules/keys/` подтверждает переиспользование кэша до ротации и немедленную инвалидацию после `rotate()`.
+
+## 3. Кэширование `Intl.DateTimeFormat` в расчёте квот
+
+- [x] 3.1 Добавить ограниченный по размеру кэш `Map<string, Intl.DateTimeFormat>` в `src/modules/quotas/quota-calc.ts` (используется в `getLocalParts` и `isValidIanaTimezone`) и дополнить unit-тесты `src/modules/quotas/quota-calc.spec.ts` проверкой счётчика вызовов `Intl.DateTimeFormat`, переходов DST и отклонения невалидных таймзон. Проверка: `npm test -- src/modules/quotas/quota-calc.spec.ts` подтверждает 1 создание форматтера на таймзону и идентичный DST-расчёт.
+
+## 4. Гигиена запросов и холостого RAF в Admin Console
+
+- [x] 4.1 Поддержать `signal?: AbortSignal` в `admin/lib/api.ts`, перевести fallback-ошибки `useList`/`useOne` (`admin/lib/use-list.ts`) на этапе рендера (убрать `t` из зависимостей fetch-эффектов), подключить `AbortController` с игнорированием `AbortError` и добавить unit-тесты `admin/lib/use-list.test.ts`. Проверка: `npm --prefix admin test -- use-list` подтверждает отсутствие двойных запросов при смене `t` и корректную отмену устаревших запросов.
+- [x] 4.2 Создать `admin/lib/use-debounced-value.ts` (`250 мс`), подключить его к текстовым фильтрам в `admin/components/sections/agent-telemetry.tsx` и остальных секциях списков (`users`, `devices`, `roles`, `agents`, `tools`, `connections`, `audit`, `spaces`) и добавить unit-тесты `admin/lib/use-debounced-value.test.ts`. Проверка: `npm --prefix admin test -- use-debounced-value` подтверждает схлопывание серии изменений в один вызов через `250 мс`.
+- [x] 4.3 Перевести `admin/lib/smooth-scroll.ts` (`useSmoothScroll`) на on-demand `requestAnimationFrame` с остановкой цикла в состоянии покоя и автоматическим пробуждением при скролле/вводе, добавив unit-тесты `admin/lib/smooth-scroll.test.ts`. Проверка: `npm --prefix admin test -- smooth-scroll` подтверждает `0` холостых RAF-кадров после остановки прокрутки и возобновление при новом событии.
+
+## 5. Выравнивание `IndexStatus` и границ `topN`/`batchSize` + финальная проверка этапа
+
+- [x] 5.1 Выровнять `IndexStatus` в `admin/components/sections/contexts.tsx` (`"processing" | "error"` → `"indexing" | "failed"`), проверить ключи в `admin/lib/i18n/*.json` и обновить unit-тесты `admin/components/sections/contexts.test.ts`. Проверка: `npm --prefix admin test -- contexts` подтверждает рендер бейджей для `"indexing"` и `"failed"` без контента документов.
+- [x] 5.2 Выровнять `RerankerUpdate.topN` (`1..50`) и `EmbeddingUpdate.batchSize` / `DEFAULT_EMBEDDING_SETTING.batchSize` (`1..512`, по умолчанию `64`) в `src/modules/llm/llm.service.ts` (с мягким clamp на чтении исторических значений `topN > 50`) и обновить тесты в `src/modules/llm/llm-embedding.spec.ts` и `src/modules/llm/llm-reranker.service.spec.ts`. Проверка: `npm test -- src/modules/llm/` подтверждает отклонение `topN = 51`, принятие `batchSize = 512` и дефолт `64`.
+- [x] 5.3 Выполнить сквозную верификацию этапа 1 в `megabrain-cortex` (`npm run lint`, `npm run build`, `npm test`, `npm --prefix admin run lint`, `npm --prefix admin test`, `npm --prefix admin run build`). Проверка: все 6 команд завершаются с кодом `0` и `100%` зелёных тестов.
+
+## Workflow follow-up
+
+- После реализации и верификации `perf-commonize-stage-1` синхронизировать delta-спеки и заархивировать изменение до начала Этапа 2 (`perf-commonize-stage-2`).

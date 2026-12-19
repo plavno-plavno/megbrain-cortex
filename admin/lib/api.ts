@@ -31,14 +31,21 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   onUnauthorized = fn;
 };
 
+/** Returns true when an error represents a cancelled fetch (`AbortController.abort()`). */
+export function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  return (err as { name?: unknown }).name === "AbortError";
+}
+
 /** Admin API request via console proxy: token in HttpOnly cookie, CSRF token in header. */
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const method = init.method ?? "GET";
   const r = await fetch(`/api${path}`, {
     method,
     headers: method === "GET" ? {} : { "content-type": "application/json", "x-csrf-token": csrf() },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     credentials: "same-origin",
+    signal: init.signal,
   });
   const text = await r.text();
   const json = (text ? JSON.parse(text) : null) as Record<string, unknown> | null;

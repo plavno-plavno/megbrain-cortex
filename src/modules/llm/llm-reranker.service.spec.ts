@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditService } from '@modules/audit/audit.service';
 import { VaultKv } from '@modules/mailbox/vault-kv';
@@ -206,5 +207,50 @@ describe('LlmService — reranker model settings (`llm.reranker_model`, Stage 5)
     });
     expect(unauth.ok).toBe(false);
     expect(unauth.error).toBe('unauthorized');
+  });
+
+  it('rejects topN = 51, accepts topN = 50, and softly clamps historical topN > 50 on read', async () => {
+    const { service, settings } = makeHarness();
+
+    await expect(
+      service.setRerankerModel(
+        {
+          enabled: true,
+          mode: 'local',
+          baseUrl: 'http://127.0.0.1:8081',
+          model: 'bge-reranker-v2-m3',
+          topN: 51,
+        },
+        'user:1',
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    const saved = await service.setRerankerModel(
+      {
+        enabled: true,
+        mode: 'local',
+        baseUrl: 'http://127.0.0.1:8081',
+        model: 'bge-reranker-v2-m3',
+        topN: 50,
+      },
+      'user:1',
+    );
+    expect(saved.topN).toBe(50);
+
+    // Historical system_setting row with legacy topN = 80 is softly clamped to 50 on read
+    settings.set(RERANKER_KEY, {
+      key: RERANKER_KEY,
+      value: {
+        enabled: true,
+        mode: 'local',
+        baseUrl: 'http://127.0.0.1:8081',
+        model: 'bge-reranker-v2-m3',
+        topN: 80,
+        secretRef: null,
+      },
+    } as unknown as SystemSetting);
+
+    expect((await service.getRerankerModel()).topN).toBe(50);
+    expect((await service.getInternalRerankerConfig()).topN).toBe(50);
   });
 });

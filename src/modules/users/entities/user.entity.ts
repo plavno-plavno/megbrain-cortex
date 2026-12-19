@@ -74,19 +74,16 @@ export class User extends EntityHelper {
   language: string | null;
 
   @ManyToOne(() => Organization, {
-    eager: true,
     onDelete: 'SET NULL',
   })
   organization: Organization;
 
   @ManyToOne(() => Department, {
-    eager: true,
     onDelete: 'SET NULL',
   })
   department?: Department | null;
 
   @ManyToOne(() => Status, {
-    eager: true,
     cascade: true,
   })
   status?: Status;
@@ -112,7 +109,7 @@ export class User extends EntityHelper {
   deletedAt: Date;
 
   /** User roles (design, decision 1b): permissions are the union of all role permissions. */
-  @ManyToMany(() => RoleEntity, { eager: true })
+  @ManyToMany(() => RoleEntity)
   @JoinTable({
     name: 'user_role',
     joinColumn: { name: 'userId', referencedColumnName: 'id' },

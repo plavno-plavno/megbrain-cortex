@@ -241,6 +241,31 @@ export class RoleAccessController {
     return rows.map((r) => r.description);
   }
 
+  /** Batch-load API and console permissions for multiple roles in a single SQL query. */
+  static async consoleByRoles(
+    ds: DataSource,
+    roleIds: readonly number[],
+  ): Promise<Map<number, string[]>> {
+    const ids = [...new Set(roleIds)];
+    const out = new Map<number, string[]>(ids.map((id) => [id, []]));
+    if (ids.length === 0) return out;
+    const rows: { roleId: number; description: string }[] = await ds.query(
+      `SELECT rp."roleId", p.description
+         FROM role_permission rp
+         JOIN permission p ON p.id = rp."permissionId"
+        WHERE rp."roleId" = ANY($1::int[])
+        ORDER BY rp."roleId" ASC, p.description ASC`,
+      [ids],
+    );
+    for (const r of rows) {
+      const id = Number(r.roleId);
+      const list = out.get(id);
+      if (list) list.push(r.description);
+      else out.set(id, [r.description]);
+    }
+    return out;
+  }
+
   @Get('roles/:id/access')
   @Permission({
     name: 'admin:roles:list',

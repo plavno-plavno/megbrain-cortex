@@ -5,6 +5,9 @@ const config = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "radix-ui"],
+  },
 };
 
 export default config;

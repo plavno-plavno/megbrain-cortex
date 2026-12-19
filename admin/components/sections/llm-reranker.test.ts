@@ -74,7 +74,7 @@ describe("RerankerSettings pure validation (Stage 5, Task 4.2)", () => {
     if (okExistingKey.ok) expect(okExistingKey.payload).not.toHaveProperty("apiKey");
   });
 
-  it("supports local reranker without API key and validates topN range 1..100", () => {
+  it("supports local reranker without API key and validates topN range 1..50", () => {
     const localDraft = {
       ...toRerankerDraft(BASE_VIEW),
       enabled: true,
@@ -95,7 +95,7 @@ describe("RerankerSettings pure validation (Stage 5, Task 4.2)", () => {
       },
     });
 
-    const badTopN = validateRerankerDraft({ ...localDraft, topN: "250" }, BASE_VIEW, []);
+    const badTopN = validateRerankerDraft({ ...localDraft, topN: "51" }, BASE_VIEW, []);
     expect(badTopN.ok).toBe(false);
     if (!badTopN.ok) expect(badTopN.errors.topN).toBeTruthy();
   });

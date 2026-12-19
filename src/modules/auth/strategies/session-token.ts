@@ -23,10 +23,10 @@ export function sessionTokenOptions(
     secretOrKeyProvider: (_req, raw: string, done) => {
       const kid = jwt.decode(raw, { complete: true })?.header?.kid;
       if (!kid) return done(new UnauthorizedException('token without kid'));
-      keys.publicKeyFor('session', kid).then(
-        (k) =>
-          k
-            ? done(null, k.export({ format: 'pem', type: 'spki' }) as string)
+      keys.publicPemFor('session', kid).then(
+        (pem) =>
+          pem
+            ? done(null, pem)
             : done(new UnauthorizedException('unknown signing key')),
         (e) => done(e),
       );
@@ -50,17 +50,25 @@ export async function userFromSessionToken(
   if (id === undefined || !Number.isInteger(sessionId)) {
     throw new UnauthorizedException('malformed token');
   }
-  const user = await users.findOne({ id }, relations);
+  const sessionMeta = await sessions.findActiveMeta(sessionId);
+  if (!sessionMeta || sessionMeta.userId !== id) {
+    throw new UnauthorizedException('Session is no longer valid');
+  }
+  const wantsPermissions = relations?.includes('roles.permission') ?? false;
+  const userRelations = wantsPermissions
+    ? ['status']
+    : relations?.includes('status')
+      ? relations
+      : ['status', ...(relations ?? [])];
+  const user = await users.findOne({ id }, userRelations);
   if (!user) throw new UnauthorizedException('User not found');
   if (user.status && user.status.id !== StatusEnum.active) {
     throw new UnauthorizedException('user_disabled');
   }
-  const session = await sessions.findOne({ where: { id: sessionId } });
-  if (!session || session.user?.id !== id) {
-    throw new UnauthorizedException('Session is no longer valid');
-  }
   request.sessionId = sessionId;
-  if (relations?.includes('roles.permission'))
+  request.sessionMeta = sessionMeta;
+  if (wantsPermissions) {
     await users.attachEffectiveRoles(user);
+  }
   return user;
 }

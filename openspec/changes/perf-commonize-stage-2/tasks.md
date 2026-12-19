@@ -1,0 +1,37 @@
+# Tasks
+
+## 1. Снятие `eager: true` каскадов `User`/`Session` и кэш эффективных прав
+
+- [x] 1.1 Убрать `eager: true` со всех 4 связей `User` (`src/modules/users/entities/user.entity.ts`) и 2 связей `Session` (`src/modules/session/entities/session.entity.ts`), провести аудит всех обращений к `User`/`Session` в `src/` и явно добавить минимально необходимые `relations` во все затронутые сервисы и контроллеры. Проверка: `npm test` и unit-тест проверки TypeORM-метаданных подтверждают `0` eager-связей на `User` и `Session` и отсутствие регрессий.
+- [x] 1.2 Добавить однострочный `SessionService.findActiveMeta(sessionId)` (`src/modules/session/session.service.ts`), перевести `userFromSessionToken` (`src/modules/auth/strategies/session-token.ts`) и `McpService.authenticate` (`src/modules/mcp/mcp.service.ts`) на единую проверку без повторного `sessions.findOne` и без загрузки полного графа, добавив unit-тесты в `src/modules/auth/` и `src/modules/mcp/`. Проверка: `npm test -- src/modules/auth/ src/modules/mcp/` подтверждает 1 легковесную проверку сессии и немедленный `401` при отзыве сессии/пользователя.
+- [x] 1.3 Внедрить ограниченный по размеру кэш эффективных прав и ролей по ключу `(userId, policyVersion)` в `AuthzService` (`src/modules/authz/authz.service.ts`) и `effective-roles.ts` (`src/modules/departments/effective-roles.ts`) и покрыть unit-тестами попадание в кэш и мгновенное обновление при инкременте `pv`. Проверка: `npm test -- src/modules/authz/ src/modules/departments/` подтверждает `0` повторных запросов к `effective_user_role` при неизменном `pv` и перечитывание сразу после `pv + 1`.
+
+## 2. Батчевое `UNNEST`-списание квот и точечная инвалидация Redis
+
+- [x] 2.1 Перевести `QuotasService.recordUsage` (`src/modules/quotas/quotas.service.ts`) на единый батчевый запрос `INSERT INTO quota_usage_window ... SELECT ... FROM UNNEST(...) ON CONFLICT DO UPDATE ... RETURNING` с детерминированным порядком строк и пробросить предзагруженные `policy`, `departments`, `modelMultiplier` и обновлённые строки окон в `evaluateUserInternal()` без повторного `SELECT`, обновив/дополнив тесты в `src/modules/quotas/quotas.service.spec.ts`. Проверка: `npm test -- src/modules/quotas/quotas.service.spec.ts` подтверждает `1` `UNNEST`-запрос, сохранение идемпотентности `(runId, stepId)` и сброса истёкших окон.
+- [x] 2.2 Заменить глобальный `INCR mb:quota:gen` в `QuotasService` на точечную инвалидацию Redis по `userId` и `deptId` (сохраняя глобальный сброс только при изменении политики/лимита тенанта) и покрыть unit-тестами изоляцию кэша несвязанных пользователей и отделов. Проверка: `npm test -- src/modules/quotas/quotas.service.spec.ts` подтверждает сохранение кэша пользователя другого департамента при списании.
+
+## 3. Батчевый инжест наблюдаемости из Kafka с промежуточным `heartbeat()`
+
+- [x] 3.1 Реализовать `ObservabilityIngestService.ingestBatch` (`src/modules/observability/observability.ingest.service.ts`, чанки по ~50 событий на транзакцию, батчевый `UNNEST` в `agent_run_event` с `ON CONFLICT DO NOTHING RETURNING`, батчевые lookup `department_id`/`parent_run_id` и предварительная свёртка конфликтующих ключей для `agent_run`/`usage_daily`) и добавить unit-тесты в `src/modules/observability/observability.ingest.service.spec.ts`. Проверка: `npm test -- src/modules/observability/` подтверждает <= 3 транзакции на 120 событий, точность счётчиков `processed`/`duplicates`/`rejected` и корректную обработку дубликатов `run_id` внутри чанка.
+- [x] 3.2 Обновить `ObservabilityConsumer` (`src/modules/observability/observability.consumer.ts`) на вызов `ingestBatch` с порционным `resolveOffset` и `await heartbeat()` после каждого чанка и проверкой `isRunning() && !isStale()`, дополнив тесты `src/modules/observability/observability.consumer.spec.ts`. Проверка: `npm test -- src/modules/observability/observability.consumer.spec.ts` подтверждает вызов `heartbeat()` и `resolveOffset` между чанками.
+
+## 4. Серверная SQL-пагинация административных списков и устранение 2N+1
+
+- [x] 4.1 Перевести `GET /admin/users`, `GET /admin/devices`, `GET /admin/agents` и `GET /admin/connections` в `src/modules/console/console.controller.ts` на серверную SQL-пагинацию (`WHERE`/`ORDER BY` по белому списку/`LIMIT`/`OFFSET` + `COUNT`, с сохранением subtree-фильтрации `UserScopeService`) и покрыть unit-тестами пагинации, фильтрации и изоляции `unit-head`. Проверка: `npm test -- src/modules/console/` подтверждает SQL `LIMIT`/`OFFSET`, корректные `total`/`items` и изоляцию поддерева.
+- [x] 4.2 Добавить батчевые методы загрузки прав всех ролей (`AuthzService.permissionsByRoles`, `RoleAccessController.consoleByRoles`) и устранить 2N+1 в `GET /admin/roles` (`console.controller.ts`) и `GET /admin/databases` (`src/modules/console/databases.controller.ts`), дополнив тесты `src/modules/console/databases.access.spec.ts` и `console.controller.spec.ts`. Проверка: `npm test -- src/modules/console/` подтверждает `O(1)` число SQL-запросов при 50 ролях и неизменный формат ответа.
+
+## 5. Ленивая загрузка разделов Admin Console, `JsonEditor` и замена `simple-icons`
+
+- [x] 5.1 Перевести все 9 оставшихся разделов в `admin/components/console.tsx` и `JsonEditor` в `admin/components/role-access.tsx` на `next/dynamic(..., { ssr: false })`, включить `experimental.optimizePackageImports: ["lucide-react", "radix-ui"]` в `admin/next.config.mjs` и добавить проверку структуры импортов/рендера в тестах `admin/`. Проверка: `npm --prefix admin test` и `npm --prefix admin run build` проходят с кодом `0`, CodeMirror вынесен в отдельный ленивый чанк.
+- [x] 5.2 Заменить полный `import("simple-icons")` в `admin/components/mcp-wizard.tsx` на компактную курируемую карту официальных MCP-брендов (`admin/lib/brand-icons.ts`, с сохранением фоллбэков на иконку реестра Cortex и буквенный инициал) и покрыть unit-тестами `admin/components/mcp-wizard.test.ts`. Проверка: `npm --prefix admin test -- mcp-wizard` и `npm --prefix admin run build` подтверждают отсутствие чанка `simple-icons` и корректное отображение иконок.
+
+## 6. Single-flight refresh сессии и потоковое проксирование `/api/[...path]` + финальная проверка этапа
+
+- [x] 6.1 Реализовать single-flight блокировку обновления `refresh_token` и короткий ограниченный grace-кэш (по SHA-256 хэшу refresh-токена, TTL <= 10 с, сброс при logout) + таймаут `tokenRequest` в `admin/lib/server/session.ts` и добавить unit-тесты `admin/lib/server/session.test.ts`. Проверка: `npm --prefix admin test -- session` подтверждает ровно `1` запрос `/oauth/token` при `5` параллельных обновлениях.
+- [x] 6.2 Обновить `admin/app/api/[...path]/route.ts`: добавить `AbortSignal.timeout(...)` с возвратом `504` без очистки валидной сессии и перевести передачу ответа на потоковый `new NextResponse(upstream.body, ...)` без `await upstream.arrayBuffer()`, покрыв unit-тестами `admin/app/api/[...path]/route.test.ts`. Проверка: `npm --prefix admin test -- route` подтверждает потоковую передачу, сохранение security-заголовков, очистку cookie при `401` и `504` при таймауте.
+- [x] 6.3 Выполнить полную верификацию Этапа 2 в `megabrain-cortex` (`npm run lint`, `npm run build`, `npm test`, `npm --prefix admin run lint`, `npm --prefix admin test`, `npm --prefix admin run build`). Проверка: все 6 команд завершаются с кодом `0` и `100%` зелёных тестов.
+
+## Workflow follow-up
+
+- После реализации и верификации `perf-commonize-stage-2` синхронизировать delta-спеки и заархивировать изменение до начала Этапа 3 (`perf-commonize-stage-3`).

@@ -114,4 +114,116 @@ describe('Tier-1 event schema & ObservabilityConsumer', () => {
         expect(spy).toHaveBeenCalledTimes(1);
       });
   });
+
+  it('processBatch calls ingestBatch in chunks of 50 with intermediate resolveOffset and heartbeat', async () => {
+    const cfg = {
+      getOrThrow: jest.fn(() => ({
+        kafkaBrokers: [],
+        observabilityConsumerAutostart: false,
+      })),
+    };
+    const callOrder: string[] = [];
+    const ingest = {
+      ingestBatch: jest.fn((chunk: unknown[]) => {
+        callOrder.push(`ingest:${chunk.length}`);
+        return Promise.resolve({
+          processed: chunk.length,
+          duplicates: 0,
+          rejected: 0,
+        });
+      }),
+    } as unknown as ObservabilityIngestService;
+
+    const consumer = new ObservabilityConsumer(cfg as never, ingest);
+    const messages = Array.from({ length: 120 }, (_, i) => ({
+      offset: String(100 + i),
+      value: Buffer.from(
+        JSON.stringify({
+          ...baseRun,
+          id: `wf@run-1#${i}`,
+          type: 'run.started',
+        }),
+      ),
+    }));
+    const resolveOffset = jest.fn((off: string) =>
+      callOrder.push(`offset:${off}`),
+    );
+    const heartbeat = jest.fn(() => {
+      callOrder.push('heartbeat');
+      return Promise.resolve();
+    });
+
+    await consumer.processBatch(
+      {
+        batch: { messages } as never,
+        resolveOffset,
+        heartbeat,
+        isRunning: () => true,
+        isStale: () => false,
+      },
+      50,
+    );
+
+    expect(callOrder).toEqual([
+      'ingest:50',
+      'offset:149',
+      'heartbeat',
+      'ingest:50',
+      'offset:199',
+      'heartbeat',
+      'ingest:20',
+      'offset:219',
+      'heartbeat',
+    ]);
+  });
+
+  it('processBatch stops mid-batch without resolving remaining offsets when consumer becomes stale', async () => {
+    const cfg = {
+      getOrThrow: jest.fn(() => ({
+        kafkaBrokers: [],
+        observabilityConsumerAutostart: false,
+      })),
+    };
+    let chunksProcessed = 0;
+    const ingest = {
+      ingestBatch: jest.fn((chunk: unknown[]) => {
+        chunksProcessed += 1;
+        return Promise.resolve({
+          processed: chunk.length,
+          duplicates: 0,
+          rejected: 0,
+        });
+      }),
+    } as unknown as ObservabilityIngestService;
+
+    const consumer = new ObservabilityConsumer(cfg as never, ingest);
+    const messages = Array.from({ length: 120 }, (_, i) => ({
+      offset: String(i),
+      value: Buffer.from(
+        JSON.stringify({
+          ...baseRun,
+          id: `wf@run-1#${i}`,
+          type: 'run.started',
+        }),
+      ),
+    }));
+    const resolveOffset = jest.fn();
+    const heartbeat = jest.fn().mockResolvedValue(undefined);
+
+    await consumer.processBatch(
+      {
+        batch: { messages } as never,
+        resolveOffset,
+        heartbeat,
+        isRunning: () => true,
+        isStale: () => chunksProcessed >= 1,
+      },
+      50,
+    );
+
+    expect(chunksProcessed).toBe(1);
+    expect(resolveOffset).toHaveBeenCalledTimes(1);
+    expect(resolveOffset).toHaveBeenCalledWith('49');
+    expect(heartbeat).toHaveBeenCalledTimes(1);
+  });
 });

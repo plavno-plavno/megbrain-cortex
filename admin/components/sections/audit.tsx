@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { fmt, type Page as PageOf } from "@/lib/api";
 import { useList } from "@/lib/use-list";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useT } from "@/lib/i18n";
 import type { AuditRecordView } from "@/lib/observability";
 import { Page } from "@/components/page";
@@ -19,13 +20,20 @@ export function AuditSection() {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
 
+  const debouncedActor = useDebouncedValue(actor, 250);
+  const debouncedAction = useDebouncedValue(action, 250);
+  const debouncedSubjectType = useDebouncedValue(subjectType, 250);
+  const debouncedSubjectId = useDebouncedValue(subjectId, 250);
+  const debouncedFrom = useDebouncedValue(from, 250);
+  const debouncedTo = useDebouncedValue(to, 250);
+
   const list = useList<AuditRecordView>("/audit", {
-    actor: actor.trim() || undefined,
-    action: action.trim() || undefined,
-    subjectType: subjectType.trim() || undefined,
-    subjectId: subjectId.trim() || undefined,
-    from: from.trim() || undefined,
-    to: to.trim() || undefined,
+    actor: debouncedActor.trim() || undefined,
+    action: debouncedAction.trim() || undefined,
+    subjectType: debouncedSubjectType.trim() || undefined,
+    subjectId: debouncedSubjectId.trim() || undefined,
+    from: debouncedFrom.trim() || undefined,
+    to: debouncedTo.trim() || undefined,
     page,
     limit: 25,
   });

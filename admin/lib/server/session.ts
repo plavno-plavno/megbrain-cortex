@@ -65,17 +65,143 @@ export interface TokenResponse {
   expires_in: number;
 }
 
-export async function tokenRequest(body: Record<string, string>): Promise<{ ok: true; t: TokenResponse } | { ok: false; status: number; body: unknown }> {
-  const r = await fetch(`${cortexUrl()}/oauth/token`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_id: CLIENT_ID, ...body }),
-  });
-  const json = (await r.json().catch(() => ({}))) as unknown;
-  return r.ok ? { ok: true, t: json as TokenResponse } : { ok: false, status: r.status, body: json };
+export type TokenRequestResult = { ok: true; t: TokenResponse } | { ok: false; status: number; body: unknown; timeout?: boolean };
+
+export type RefreshOutcome = { ok: true; session: Session } | { ok: false; status: number; body: unknown; timeout?: boolean };
+
+export const TOKEN_REQUEST_TIMEOUT_MS = 10_000;
+export const REFRESH_GRACE_TTL_MS = 10_000;
+export const REFRESH_GRACE_MAX = 500;
+
+interface GraceEntry {
+  session: Session;
+  expiresAt: number;
+  newRefreshHash: string;
+}
+
+const inflightRefreshes = new Map<string, Promise<RefreshOutcome>>();
+const refreshGraceCache = new Map<string, GraceEntry>();
+const revokedInflight = new Set<string>();
+
+const hashRefreshToken = (refreshToken: string) => createHash("sha256").update(refreshToken).digest("hex");
+
+const resolveTokenTimeoutMs = () => {
+  const raw = Number(process.env.CORTEX_TOKEN_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : TOKEN_REQUEST_TIMEOUT_MS;
+};
+
+export function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: unknown }).name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+export async function tokenRequest(body: Record<string, string>, opts?: { timeoutMs?: number }): Promise<TokenRequestResult> {
+  const timeoutMs = opts?.timeoutMs ?? resolveTokenTimeoutMs();
+  try {
+    const r = await fetch(`${cortexUrl()}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_id: CLIENT_ID, ...body }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const json = (await r.json().catch(() => ({}))) as unknown;
+    return r.ok ? { ok: true, t: json as TokenResponse } : { ok: false, status: r.status, body: json };
+  } catch (err) {
+    if (isTimeoutError(err)) {
+      return { ok: false, status: 504, timeout: true, body: { code: "upstream_timeout", message: "Token request timed out" } };
+    }
+    throw err;
+  }
 }
 
 export const toSession = (t: TokenResponse): Session => ({ access: t.access_token, refresh: t.refresh_token, exp: Date.now() + t.expires_in * 1000 });
+
+function pruneGraceCache(now: number) {
+  for (const [k, v] of refreshGraceCache) {
+    if (v.expiresAt <= now) refreshGraceCache.delete(k);
+  }
+  while (refreshGraceCache.size >= REFRESH_GRACE_MAX) {
+    const oldest = refreshGraceCache.keys().next().value;
+    if (oldest === undefined) break;
+    refreshGraceCache.delete(oldest);
+  }
+}
+
+/**
+ * Single-flight refresh keyed by SHA-256 hash of the refresh token with a short bounded grace cache
+ * (TTL <= 10s, max 500 entries) so parallel requests carrying the pre-rotation cookie do not trigger
+ * duplicate `/oauth/token` rotations or false 401 logouts.
+ */
+export async function refreshSessionSingleFlight(
+  refreshToken: string,
+  opts?: { now?: () => number; ttlMs?: number; timeoutMs?: number },
+): Promise<RefreshOutcome> {
+  const nowFn = opts?.now ?? Date.now;
+  const ttlMs = Math.min(REFRESH_GRACE_TTL_MS, Math.max(1, opts?.ttlMs ?? REFRESH_GRACE_TTL_MS));
+  const key = hashRefreshToken(refreshToken);
+
+  const cached = refreshGraceCache.get(key);
+  if (cached) {
+    if (cached.expiresAt > nowFn()) {
+      // Refresh LRU position.
+      refreshGraceCache.delete(key);
+      refreshGraceCache.set(key, cached);
+      return { ok: true, session: cached.session };
+    }
+    refreshGraceCache.delete(key);
+  }
+
+  const existing = inflightRefreshes.get(key);
+  if (existing) return existing;
+
+  revokedInflight.delete(key);
+  const promise = (async (): Promise<RefreshOutcome> => {
+    const r = await tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken }, { timeoutMs: opts?.timeoutMs });
+    if (!r.ok) {
+      return { ok: false, status: r.status, body: r.body, timeout: r.timeout };
+    }
+    const next = toSession(r.t);
+    if (!revokedInflight.has(key)) {
+      const now = nowFn();
+      pruneGraceCache(now);
+      refreshGraceCache.set(key, {
+        session: next,
+        expiresAt: now + ttlMs,
+        newRefreshHash: hashRefreshToken(next.refresh),
+      });
+    }
+    return { ok: true, session: next };
+  })();
+
+  inflightRefreshes.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    inflightRefreshes.delete(key);
+    revokedInflight.delete(key);
+  }
+}
+
+/** Evict any grace-cached refresh entries matching a logged-out refresh token (either old or newly rotated). */
+export function evictRefreshGrace(refreshToken: string): void {
+  const key = hashRefreshToken(refreshToken);
+  if (inflightRefreshes.has(key)) revokedInflight.add(key);
+  refreshGraceCache.delete(key);
+  for (const [k, v] of refreshGraceCache) {
+    if (v.newRefreshHash === key) refreshGraceCache.delete(k);
+  }
+}
+
+/** Clear all in-memory refresh grace cache entries (for tests or full reset). */
+export function clearRefreshGraceCache(): void {
+  refreshGraceCache.clear();
+  revokedInflight.clear();
+}
+
+export function getRefreshGraceCacheSize(): number {
+  return refreshGraceCache.size;
+}
 
 /** Mutating request originated from the console page: CSRF tokens and Origin match. */
 export function csrfOk(req: NextRequest): boolean {

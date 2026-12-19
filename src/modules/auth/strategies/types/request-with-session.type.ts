@@ -1,4 +1,5 @@
 import { Session } from '@modules/session/entities/session.entity';
+import type { ActiveSessionMeta } from '@modules/session/session.service';
 
 /**
  * The request as the access-token strategies leave it: the session id the
@@ -10,4 +11,5 @@ import { Session } from '@modules/session/entities/session.entity';
  */
 export type RequestWithSession = {
   sessionId?: Session['id'];
+  sessionMeta?: ActiveSessionMeta;
 };

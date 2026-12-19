@@ -32,7 +32,7 @@ const BASE_VIEW: EmbeddingAdminView = {
   mode: "preset",
   preset: "openai",
   baseUrl: "https://api.openai.com/v1",
-  batchSize: 32,
+  batchSize: 64,
   generation: 0,
   hasKey: false,
   presets: PRESETS,
@@ -66,7 +66,7 @@ describe("EmbeddingSettings pure validation & reindex confirmation (Task 5.2)", 
         preset: "openai",
         model: "text-embedding-3-small",
         dimensions: 1536,
-        batchSize: 32,
+        batchSize: 64,
         apiKey: "sk-test-token",
       },
     });
@@ -91,9 +91,14 @@ describe("EmbeddingSettings pure validation & reindex confirmation (Task 5.2)", 
         baseUrl: "http://tei.internal:8080/v1",
         model: "BAAI/bge-m3",
         dimensions: 1024,
-        batchSize: 32,
+        batchSize: 64,
       },
     });
+
+    const ok512 = validateEmbeddingDraft({ ...localDraft, batchSize: "512" }, BASE_VIEW, []);
+    expect(ok512.ok).toBe(true);
+    const bad513 = validateEmbeddingDraft({ ...localDraft, batchSize: "513" }, BASE_VIEW, []);
+    expect(bad513.ok).toBe(false);
 
     const badDims = validateEmbeddingDraft({ ...localDraft, dimensions: "5000" }, BASE_VIEW, []);
     expect(badDims.ok).toBe(false);

@@ -49,8 +49,20 @@ class EnvironmentVariablesValidator {
   DATABASE_SYNCHRONIZE: boolean;
 
   @IsInt()
+  @Min(1)
+  @Max(1000)
   @IsOptional()
   DATABASE_MAX_CONNECTIONS: number;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  DATABASE_IDLE_TIMEOUT_MS: number;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  DATABASE_CONNECTION_TIMEOUT_MS: number;
 
   @IsBoolean()
   @IsOptional()
@@ -102,8 +114,14 @@ export default registerAs<DatabaseConfig>('database', () => {
     username: process.env.DATABASE_USERNAME,
     synchronize: process.env.DATABASE_SYNCHRONIZE === 'true',
     maxConnections: process.env.DATABASE_MAX_CONNECTIONS
-      ? parseInt(process.env.DATABASE_MAX_CONNECTIONS, 20)
+      ? parseInt(process.env.DATABASE_MAX_CONNECTIONS, 10)
       : 100,
+    idleTimeoutMillis: process.env.DATABASE_IDLE_TIMEOUT_MS
+      ? parseInt(process.env.DATABASE_IDLE_TIMEOUT_MS, 10)
+      : 30_000,
+    connectionTimeoutMillis: process.env.DATABASE_CONNECTION_TIMEOUT_MS
+      ? parseInt(process.env.DATABASE_CONNECTION_TIMEOUT_MS, 10)
+      : 5_000,
     sslEnabled: process.env.DATABASE_SSL_ENABLED === 'true',
     rejectUnauthorized: process.env.DATABASE_REJECT_UNAUTHORIZED === 'true',
     ca: process.env.DATABASE_CA,

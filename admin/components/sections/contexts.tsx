@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, BookMarked, Building2, CheckCircle2, Clock, FolderTree, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { api, ApiError, fmt } from "@/lib/api";
 import { useOne } from "@/lib/use-list";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useT } from "@/lib/i18n";
 import type { Can } from "@/components/console";
 import { Choice } from "@/components/builder/controls";
@@ -59,12 +60,14 @@ export interface AdminContextDetail extends AdminContextSummary {
   shares?: AdminContextShare[];
 }
 
+export type IndexStatus = "queued" | "indexing" | "ready" | "failed" | "deleted";
+
 export interface AdminContextSourceSummary {
   scope: string;
   sourceKind: "file" | "audio" | "image" | "table" | "thread" | "connection";
   sourceId: string;
   versionId: string;
-  status: "queued" | "processing" | "ready" | "error" | "deleted";
+  status: IndexStatus;
   chunkCount: number;
   verified: boolean;
   sensitivity: ContextSensitivity;
@@ -142,6 +145,35 @@ export function sensitivityLabel(s?: ContextSensitivity): string {
   if (s === "confidential") return "Конфиденциально";
   if (s === "public") return "Публичный";
   return "Внутренний";
+}
+
+export function indexStatusTone(status: IndexStatus): "ok" | "warn" | "bad" | "muted" {
+  switch (status) {
+    case "ready":
+      return "ok";
+    case "queued":
+    case "indexing":
+      return "warn";
+    case "failed":
+      return "bad";
+    case "deleted":
+      return "muted";
+  }
+}
+
+export function indexStatusLabel(status: IndexStatus): string {
+  switch (status) {
+    case "queued":
+      return "В очереди";
+    case "indexing":
+      return "Индексация";
+    case "ready":
+      return "Готово";
+    case "failed":
+      return "Ошибка индексации";
+    case "deleted":
+      return "Удалено";
+  }
 }
 
 export function levelLabel(level: ContextLevel): string {
@@ -234,9 +266,10 @@ export function ContextsSection({ can }: { can: Can }) {
     return raw;
   }, [depts.data, list.data]);
 
+  const debouncedQuery = useDebouncedValue(query, 250);
   const filtered = useMemo(
-    () => filterContextsByTab(list.data?.contexts ?? [], tab, query),
-    [list.data, tab, query],
+    () => filterContextsByTab(list.data?.contexts ?? [], tab, debouncedQuery),
+    [list.data, tab, debouncedQuery],
   );
 
   if (selectedId) {
@@ -761,6 +794,9 @@ function SourcesMetadataTab({ canCurate, onNotice }: { canCurate: boolean; onNot
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={indexStatusTone(s.status)} testId={`context-source-status-${s.status}`}>
+                  {t(indexStatusLabel(s.status))}
+                </Badge>
                 {s.expired ? <Badge tone="bad">{t("Устарело")}</Badge> : null}
                 <Badge tone={sensitivityTone(s.sensitivity)}>{t(sensitivityLabel(s.sensitivity))}</Badge>
                 {canCurate ? (

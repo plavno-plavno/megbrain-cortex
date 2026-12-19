@@ -75,4 +75,34 @@ describe('SessionService.softDelete', () => {
 
     expect(repository.softDelete).not.toHaveBeenCalled();
   });
+
+  it('findActiveMeta executes a single lightweight query on session without joins', async () => {
+    const query = jest.fn().mockResolvedValue([
+      {
+        id: 42,
+        userId: 7,
+        channel: 'mcp',
+        clientId: 'cli-1',
+        lastSeenAt: '2026-12-17T12:00:00.000Z',
+      },
+    ]);
+    const svc = new SessionService({
+      manager: { query },
+    } as any);
+
+    const meta = await svc.findActiveMeta(42);
+    expect(meta).toEqual({
+      id: 42,
+      userId: 7,
+      channel: 'mcp',
+      clientId: 'cli-1',
+      lastSeenAt: new Date('2026-12-17T12:00:00.000Z'),
+    });
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0] as [string, [number]];
+    expect(sql).toContain('FROM "session"');
+    expect(sql).toContain('"deletedAt" IS NULL');
+    expect(sql).not.toMatch(/JOIN/i);
+    expect(params).toEqual([42]);
+  });
 });

@@ -80,7 +80,12 @@ export class UsersController extends ControllerBase<UsersService> {
   ): Promise<FixedPaginationResultType<User>> {
     const { page, limit, filterData, orderData } = filter;
     const where = transformToWhere(filterData as unknown as Filter, User);
-    return await this.findAllHelper(page, limit, orderData, where);
+    return await this.findAllHelper(page, limit, orderData, where, {
+      status: true,
+      department: true,
+      organization: true,
+      roles: true,
+    });
   }
 
   @SerializeOptions({
@@ -94,7 +99,12 @@ export class UsersController extends ControllerBase<UsersService> {
     resource: 'user',
   })
   findOne(@Param('id') id: number): Promise<NullableType<User>> {
-    return this.usersService.findOne({ id: Number(id) });
+    return this.usersService.findOne({ id: Number(id) }, [
+      'status',
+      'department',
+      'organization',
+      'roles',
+    ]);
   }
 
   @SerializeOptions({

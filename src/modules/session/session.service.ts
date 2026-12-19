@@ -6,6 +6,14 @@ import { Session } from './entities/session.entity';
 import { NullableType } from '@utils/types/nullable.type';
 import { User } from '@usersModule/entities/user.entity';
 
+export interface ActiveSessionMeta {
+  id: number;
+  userId: number;
+  channel: string | null;
+  clientId: string | null;
+  lastSeenAt: Date | null;
+}
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -13,15 +21,50 @@ export class SessionService {
     private readonly sessionRepository: Repository<Session>,
   ) {}
 
+  /**
+   * Single-row lightweight session check without joining User/Device/Role graphs.
+   * Immediately reflects revoked/soft-deleted sessions (`"deletedAt" IS NULL`).
+   */
+  async findActiveMeta(sessionId: number): Promise<ActiveSessionMeta | null> {
+    const rows = (await this.sessionRepository.manager.query(
+      `SELECT "id", "userId", "channel", "clientId", "lastSeenAt"
+         FROM "session"
+        WHERE "id" = $1 AND "deletedAt" IS NULL`,
+      [sessionId],
+    )) as Array<{
+      id: number | string;
+      userId: number | string;
+      channel: string | null;
+      clientId: string | null;
+      lastSeenAt: Date | string | null;
+    }>;
+    const row = rows?.[0];
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      userId: Number(row.userId),
+      channel: row.channel ?? null,
+      clientId: row.clientId ?? null,
+      lastSeenAt:
+        row.lastSeenAt instanceof Date
+          ? row.lastSeenAt
+          : row.lastSeenAt
+            ? new Date(row.lastSeenAt)
+            : null,
+    };
+  }
+
   async findOne(options: FindOptions<Session>): Promise<NullableType<Session>> {
     return this.sessionRepository.findOne({
       where: options.where,
+      ...(options.relations ? { relations: options.relations } : {}),
     });
   }
 
   async findMany(options: FindOptions<Session>): Promise<Session[]> {
     return this.sessionRepository.find({
       where: options.where,
+      ...(options.relations ? { relations: options.relations } : {}),
     });
   }
 

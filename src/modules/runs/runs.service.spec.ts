@@ -1368,4 +1368,213 @@ describe('RunsService.compute (личная и Space авторизация)', (
       expect(issued[0]?.context_policy).toEqual(customPolicy);
     });
   });
+
+  describe('Single-query dept_ancestors & no duplicate reads in authorize/renew/upgrade', () => {
+    it('loads dept_ancestors in 1 SQL JOIN query and reads AgentVersion, permissionsOfUser, and TenantPolicy at most once per call', async () => {
+      const issued = new Map<string, CapabilityTokenClaims>();
+      const runs = new Map<string, RunGrant>();
+      const specV1 = {
+        id: 'sales-report',
+        version: 1,
+        owner: { tenant: 'acme', createdBy: 'user:1' },
+        model: { provider: 'deepseek', id: 'deepseek-chat' },
+        instructions: 'blob://sales.md',
+        tools: [{ ref: 'registry:web.fetch@1' }],
+        limits: { maxSteps: 20, maxTokens: 10000, timeout: '5m' },
+      };
+      const specV2 = { ...specV1, version: 2 };
+
+      const userFindOne = jest.fn().mockResolvedValue({
+        id: 2,
+        status: { id: StatusEnum.active },
+      });
+      const userFindOneBy = jest.fn();
+      const agentVersionFindOneBy = jest.fn(({ version }: any) =>
+        Promise.resolve(
+          version === 2
+            ? { version: 2, spec: JSON.stringify(specV2) }
+            : { version: 1, spec: JSON.stringify(specV1) },
+        ),
+      );
+      const tenantPolicyFindOneBy = jest.fn().mockResolvedValue({
+        id: 1,
+        deniedTools: [],
+        maxSteps: null,
+        maxTokens: null,
+        maxRunSeconds: null,
+        contextPolicy: { allowExternalShare: false },
+      });
+      const rawQuery = jest.fn((sql: string, params?: unknown[]) => {
+        if (sql.includes('JOIN "departments"')) {
+          expect(params).toEqual([2]);
+          return Promise.resolve([{ ancestors: [1, 4, 12], departmentId: 12 }]);
+        }
+        return Promise.resolve([]);
+      });
+
+      const m: any = {
+        query: rawQuery,
+        createQueryBuilder: () => ({
+          insert: () => ({
+            into: () => ({
+              values: () => ({
+                orIgnore: () => ({ execute: () => Promise.resolve() }),
+              }),
+            }),
+          }),
+        }),
+        getRepository: (entity: unknown) => {
+          if (entity === User) {
+            return { findOne: userFindOne, findOneBy: userFindOneBy };
+          }
+          if (entity === Agent) {
+            return {
+              findOneBy: () =>
+                Promise.resolve({
+                  id: 'sales-report',
+                  origin: 'tenant',
+                  kind: 'custom',
+                  status: 'active',
+                  currentVersion: 2,
+                }),
+            };
+          }
+          if (entity === AgentVersion) {
+            return { findOneBy: agentVersionFindOneBy };
+          }
+          if (entity === TenantPolicy) {
+            return { findOneBy: tenantPolicyFindOneBy };
+          }
+          if (entity === RunGrant) {
+            return {
+              findOneBy: ({ runId }: any) =>
+                Promise.resolve(runs.get(runId) ?? null),
+              save: (row: RunGrant) => {
+                runs.set(row.runId, { ...row });
+                return Promise.resolve({ ...row });
+              },
+            };
+          }
+          throw new Error(`unexpected repository: ${String(entity)}`);
+        },
+      };
+
+      const ds: any = {
+        manager: m,
+        transaction: async <T>(fn: (mgr: any) => Promise<T>) => fn(m),
+      };
+      const permissionsOfUser = jest
+        .fn()
+        .mockResolvedValue(['agent:run:sales-report', 'tool:use:web.fetch']);
+      const authz: any = { permissionsOfUser };
+      const tools: any = {
+        listAutoAttach: () => Promise.resolve([]),
+        availableWithQueueTo: (_granted: string[], refs: string[]) =>
+          Promise.resolve(
+            refs.map((ref) => ({
+              ref,
+              riskClass: 'external' as const,
+              queue: 'web-fetch' as const,
+              systemOnly: false,
+            })),
+          ),
+      };
+      const connections: any = {
+        availableTo: () => Promise.resolve([]),
+      };
+      const keys: any = {
+        sign: (_purpose: string, claims: CapabilityTokenClaims) => {
+          const tok = `tok:${claims.run_id}:${claims.agent.version}:${claims.jti}`;
+          issued.set(tok, claims);
+          return Promise.resolve(tok);
+        },
+        verify: (_purpose: string, token: string) =>
+          Promise.resolve(issued.get(token)),
+      };
+      const policy: any = { current: () => Promise.resolve(7) };
+      const config: any = {
+        getOrThrow: () => ({
+          issuer: 'megabrain-cortex',
+          tenant: 'acme',
+          capabilityTokenTtlSec: 300,
+          toolsHashThresholdBytes: 8192,
+        }),
+      };
+
+      const svc = new RunsService(
+        ds,
+        authz,
+        tools,
+        connections,
+        keys,
+        policy,
+        config,
+      );
+
+      // 1. authorize
+      const authRes = await svc.authorize({
+        runId: 'run-opt-1',
+        userId: 'user:2',
+        agentId: 'sales-report',
+        version: 1,
+      });
+      const authClaims = issued.get(authRes.token)!;
+      expect(authClaims.dept_ancestors).toEqual([1, 4, 12]);
+      expect(authClaims.has_external_tools).toBe(true);
+      expect(authClaims.context_policy?.allowExternalShare).toBe(false);
+      expect(authClaims.pv).toBe(7);
+      expect(agentVersionFindOneBy).toHaveBeenCalledTimes(1);
+      expect(permissionsOfUser).toHaveBeenCalledTimes(1);
+      expect(tenantPolicyFindOneBy).toHaveBeenCalledTimes(1);
+      expect(userFindOne).toHaveBeenCalledTimes(1);
+      expect(userFindOneBy).not.toHaveBeenCalled();
+      expect(
+        rawQuery.mock.calls.filter(([sql]) =>
+          String(sql).includes('JOIN "departments"'),
+        ),
+      ).toHaveLength(1);
+
+      // Reset counters and check renew
+      agentVersionFindOneBy.mockClear();
+      permissionsOfUser.mockClear();
+      tenantPolicyFindOneBy.mockClear();
+      userFindOne.mockClear();
+      rawQuery.mockClear();
+
+      const renewRes = await svc.renew('run-opt-1', authRes.token);
+      expect(issued.get(renewRes.token)!.dept_ancestors).toEqual([1, 4, 12]);
+      expect(agentVersionFindOneBy).toHaveBeenCalledTimes(1);
+      expect(permissionsOfUser).toHaveBeenCalledTimes(1);
+      expect(tenantPolicyFindOneBy).toHaveBeenCalledTimes(1);
+      expect(userFindOne).toHaveBeenCalledTimes(1);
+      expect(userFindOneBy).not.toHaveBeenCalled();
+      expect(
+        rawQuery.mock.calls.filter(([sql]) =>
+          String(sql).includes('JOIN "departments"'),
+        ),
+      ).toHaveLength(1);
+
+      // Reset counters and check upgrade
+      agentVersionFindOneBy.mockClear();
+      permissionsOfUser.mockClear();
+      tenantPolicyFindOneBy.mockClear();
+      userFindOne.mockClear();
+      rawQuery.mockClear();
+
+      const upgradeRes = await svc.upgrade('run-opt-1', renewRes.token, 2);
+      const upClaims = issued.get(upgradeRes.token)!;
+      expect(upClaims.agent).toEqual({ id: 'sales-report', version: 2 });
+      expect(upClaims.dept_ancestors).toEqual([1, 4, 12]);
+      expect(agentVersionFindOneBy).toHaveBeenCalledTimes(1);
+      expect(permissionsOfUser).toHaveBeenCalledTimes(1);
+      expect(tenantPolicyFindOneBy).toHaveBeenCalledTimes(1);
+      expect(userFindOne).toHaveBeenCalledTimes(1);
+      expect(userFindOneBy).not.toHaveBeenCalled();
+      expect(
+        rawQuery.mock.calls.filter(([sql]) =>
+          String(sql).includes('JOIN "departments"'),
+        ),
+      ).toHaveLength(1);
+    });
+  });
 });

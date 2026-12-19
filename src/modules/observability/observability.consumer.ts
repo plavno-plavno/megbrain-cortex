@@ -5,10 +5,11 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Consumer, Kafka, logLevel } from 'kafkajs';
+import { Consumer, EachBatchPayload, Kafka, logLevel } from 'kafkajs';
 import { AllConfigType } from '@config/config.type';
 import { AGENT_EVENTS_TOPIC } from './event-schema';
 import {
+  DEFAULT_INGEST_CHUNK_SIZE,
   ObservabilityIngestService,
   type IngestResult,
 } from './observability.ingest.service';
@@ -61,6 +62,48 @@ export class ObservabilityConsumer implements OnModuleInit, OnModuleDestroy {
     return this.ingest.ingestEvents(events);
   }
 
+  /**
+   * Processes a Kafka `eachBatch` payload in bounded chunks (default 50 messages):
+   * ingests each chunk in a single transaction, resolves offsets up to that chunk,
+   * and invokes `heartbeat()` between chunks while checking `isRunning() && !isStale()`.
+   */
+  async processBatch(
+    payload: Pick<
+      EachBatchPayload,
+      'batch' | 'resolveOffset' | 'heartbeat' | 'isRunning' | 'isStale'
+    >,
+    chunkSize = DEFAULT_INGEST_CHUNK_SIZE,
+  ): Promise<void> {
+    const { batch, resolveOffset, heartbeat, isRunning, isStale } = payload;
+    const size = Math.max(1, Math.floor(chunkSize));
+    const messages = batch.messages;
+
+    for (let start = 0; start < messages.length; start += size) {
+      if (!isRunning() || isStale()) break;
+      const slice = messages.slice(start, start + size);
+      const parsed: unknown[] = [];
+
+      for (const msg of slice) {
+        if (!msg.value) continue;
+        try {
+          parsed.push(JSON.parse(msg.value.toString('utf8')));
+        } catch {
+          this.log.warn('dropped non-JSON message on mb.agent.events');
+        }
+      }
+
+      if (parsed.length > 0) {
+        await this.ingest.ingestBatch(parsed, { chunkSize: size });
+      }
+
+      const lastMsg = slice[slice.length - 1];
+      if (lastMsg) {
+        resolveOffset(lastMsg.offset);
+      }
+      await heartbeat();
+    }
+  }
+
   private scheduleConnect(brokers: string[], delayMs: number): void {
     if (this.stopped) return;
     this.retryTimer = setTimeout(() => {
@@ -101,31 +144,9 @@ export class ObservabilityConsumer implements OnModuleInit, OnModuleDestroy {
     });
     this.failures = 0;
     await consumer.run({
-      eachBatchAutoResolve: true,
-      eachBatch: async ({
-        batch,
-        resolveOffset,
-        heartbeat,
-        isRunning,
-        isStale,
-      }) => {
-        const parsed: unknown[] = [];
-        const offsets: string[] = [];
-        for (const msg of batch.messages) {
-          if (!isRunning() || isStale()) break;
-          offsets.push(msg.offset);
-          if (!msg.value) continue;
-          try {
-            parsed.push(JSON.parse(msg.value.toString('utf8')));
-          } catch {
-            this.log.warn('dropped non-JSON message on mb.agent.events');
-          }
-        }
-        if (parsed.length > 0) {
-          await this.ingest.ingestEvents(parsed);
-        }
-        for (const off of offsets) resolveOffset(off);
-        await heartbeat();
+      eachBatchAutoResolve: false,
+      eachBatch: async (payload) => {
+        await this.processBatch(payload, DEFAULT_INGEST_CHUNK_SIZE);
       },
     });
     this.log.log(

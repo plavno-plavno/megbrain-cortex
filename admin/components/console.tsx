@@ -11,15 +11,16 @@ import { Button } from "@/components/ui/button";
 import { RollingText } from "@/components/ui/rolling-text";
 import { SpringLogo } from "@/components/ui/spring-logo";
 import { VideoWordmark } from "@/components/ui/wordmark";
-import { UsersSection } from "./sections/users";
-import { RolesSection } from "./sections/roles";
-import { AgentsSection } from "./sections/agents";
-import { ToolsSection } from "./sections/tools";
-import { DatabasesSection } from "./sections/databases";
-import { DepartmentsSection } from "./sections/departments";
-import { AuditSection } from "./sections/audit";
-import { SpacesSection } from "./sections/spaces";
-import { ContextsSection } from "./sections/contexts";
+// Sections and editors are lazy-loaded on demand so the initial bundle stays small.
+const UsersSection = dynamic(() => import("./sections/users").then((m) => m.UsersSection), { ssr: false });
+const RolesSection = dynamic(() => import("./sections/roles").then((m) => m.RolesSection), { ssr: false });
+const AgentsSection = dynamic(() => import("./sections/agents").then((m) => m.AgentsSection), { ssr: false });
+const ToolsSection = dynamic(() => import("./sections/tools").then((m) => m.ToolsSection), { ssr: false });
+const DatabasesSection = dynamic(() => import("./sections/databases").then((m) => m.DatabasesSection), { ssr: false });
+const DepartmentsSection = dynamic(() => import("./sections/departments").then((m) => m.DepartmentsSection), { ssr: false });
+const AuditSection = dynamic(() => import("./sections/audit").then((m) => m.AuditSection), { ssr: false });
+const SpacesSection = dynamic(() => import("./sections/spaces").then((m) => m.SpacesSection), { ssr: false });
+const ContextsSection = dynamic(() => import("./sections/contexts").then((m) => m.ContextsSection), { ssr: false });
 
 // Agent builder and its libraries are lazy-loaded only on its screen (design agent-builder, decision 7).
 const BuilderEditor = dynamic(() => import("./builder/editor").then((m) => m.BuilderEditor), { ssr: false });

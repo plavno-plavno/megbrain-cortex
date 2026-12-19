@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Check, KeyRound, Loader2, PencilLine, RefreshCw, Search } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
+import { resolveBrandIcon } from "@/lib/brand-icons";
 import { cn } from "@/lib/utils";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -374,43 +375,18 @@ export function McpWizard({ onBack, onDone }: { onBack: () => void; onDone: (id:
 
 const chip = (on: boolean) => cn("rounded-full border px-3 py-1 text-xs transition-colors duration-500", on ? "border-white bg-white text-black" : "border-input text-foreground/70 hover:border-white/60 hover:text-foreground");
 
-type Brand = { path: string; hex: string };
-let brands: Promise<Map<string, Brand>> | null = null;
-/** simple-icons brand logos — split into a separate chunk, loaded only when the catalog is open. */
-const loadBrands = () =>
-  (brands ??= import("simple-icons").then((m) => {
-    const out = new Map<string, Brand>();
-    for (const v of Object.values(m) as unknown[]) {
-      const i = v as { slug?: string; path?: string; hex?: string };
-      if (i?.slug && i.path && i.hex) out.set(i.slug, { path: i.path, hex: i.hex });
-    }
-    return out;
-  }));
-
 /** Brand keys for an official server: service name and primary domain (mcp.notion.com → notion). */
-const brandKeys = (e: Entry) => {
+export const brandKeys = (e: Pick<Entry, "official" | "name" | "url">) => {
   if (!e.official) return [];
   const labels = host(e.url).toLowerCase().split(".");
   const site = labels.length >= 2 ? labels[labels.length - 2] : "";
-  return [vendorOf(e), site].filter((x): x is string => !!x).map((x) => x.replace(/[^a-z0-9]/g, ""));
+  return [vendorOf(e as Entry), site].filter((x): x is string => !!x).map((x) => x.replace(/[^a-z0-9]/g, ""));
 };
 
 /** Server icon: brand logo (official servers) → registry icon via cortex → initial letter. */
-function ServerIcon({ entry }: { entry: Entry }) {
-  const [brand, setBrand] = useState<Brand | null>(null);
+export function ServerIcon({ entry }: { entry: Pick<Entry, "id" | "name" | "title" | "url" | "official" | "hasIcon"> }) {
   const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => {
-    const keys = brandKeys(entry);
-    if (!keys.length) return;
-    let live = true;
-    void loadBrands().then((m) => {
-      const b = keys.map((k) => m.get(k)).find(Boolean);
-      if (live && b) setBrand(b);
-    });
-    return () => {
-      live = false;
-    };
-  }, [entry]);
+  const brand = resolveBrandIcon(brandKeys(entry));
   if (brand) {
     const light = parseInt(brand.hex.slice(0, 2), 16) * 0.299 + parseInt(brand.hex.slice(2, 4), 16) * 0.587 + parseInt(brand.hex.slice(4, 6), 16) * 0.114 > 160;
     return (
@@ -427,7 +403,7 @@ function ServerIcon({ entry }: { entry: Entry }) {
         <img src={`/api/connections/catalog/${entry.id}/icon`} alt="" className="h-full w-full object-contain" loading="lazy" onError={() => setImgFailed(true)} />
       </span>
     );
-  return <Mono text={titleOf(entry)} />;
+  return <Mono text={titleOf(entry as Entry)} />;
 }
 
 function Mono({ text }: { text: string }) {

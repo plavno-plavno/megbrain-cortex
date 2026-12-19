@@ -216,7 +216,7 @@ const RerankerUpdate = z.object({
   baseUrl: z.url().max(1000).optional(),
   connectionId: z.string().regex(LLM_ID).optional(),
   model: z.string().trim().min(1).max(200).optional(),
-  topN: z.number().int().min(1).max(100).default(25),
+  topN: z.number().int().min(1).max(50).default(25),
   apiKey: z.string().max(4000).optional(),
 });
 
@@ -237,7 +237,7 @@ const EmbeddingUpdate = z.object({
   connectionId: z.string().regex(LLM_ID).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   dimensions: z.number().int().min(64).max(4000).optional(),
-  batchSize: z.number().int().min(1).max(256).default(32),
+  batchSize: z.number().int().min(1).max(512).default(64),
   /** Write-only API key: omit to preserve existing secret, empty string removes it. */
   apiKey: z.string().max(4000).optional(),
 });
@@ -256,7 +256,7 @@ const DEFAULT_EMBEDDING_SETTING: StoredEmbeddingSetting = {
   enabled: false,
   mode: 'preset',
   preset: 'openai',
-  batchSize: 32,
+  batchSize: 64,
   secretRef: null,
   generation: 0,
 };
@@ -698,10 +698,11 @@ export class LlmService {
       ...(typeof v.dimensions === 'number' ? { dimensions: v.dimensions } : {}),
       batchSize:
         typeof v.batchSize === 'number' &&
+        Number.isFinite(v.batchSize) &&
         v.batchSize >= 1 &&
-        v.batchSize <= 256
-          ? v.batchSize
-          : 32,
+        v.batchSize <= 512
+          ? Math.trunc(v.batchSize)
+          : 64,
       secretRef: v.secretRef ?? null,
       generation:
         typeof v.generation === 'number' && v.generation >= 0
@@ -1199,8 +1200,8 @@ export class LlmService {
       ...(v.connectionId ? { connectionId: v.connectionId } : {}),
       ...(v.model ? { model: v.model } : {}),
       topN:
-        typeof v.topN === 'number' && v.topN >= 1 && v.topN <= 100
-          ? v.topN
+        typeof v.topN === 'number' && Number.isFinite(v.topN) && v.topN >= 1
+          ? Math.min(50, Math.trunc(v.topN))
           : 25,
       secretRef: v.secretRef ?? null,
     };

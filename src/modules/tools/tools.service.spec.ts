@@ -812,4 +812,15 @@ describe('ToolsService & PLATFORM_TOOLS', () => {
       revertedSave.properties.members.items.properties.refType.enum,
     ).toEqual(['file', 'prefix', 'thread', 'context']);
   });
+
+  it('check([]) and availableTo([], []) return [] immediately with zero DB repository calls', async () => {
+    const getRepository = jest.fn();
+    const ds = { manager: { getRepository } } as any;
+    const svc = new ToolsService(ds, {} as any, {} as any);
+
+    expect(await svc.check([])).toEqual([]);
+    expect(await svc.availableTo(['tool:use:*'], [])).toEqual([]);
+    expect(await svc.availableWithQueueTo(['tool:use:*'], [])).toEqual([]);
+    expect(getRepository).not.toHaveBeenCalled();
+  });
 });

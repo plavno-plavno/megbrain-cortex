@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowLeft, ChevronRight, Layers } from "lucide-react";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useT } from "@/lib/i18n";
 import {
   buildSpaceQuery,
@@ -30,9 +31,11 @@ export function SpacesSection({ can }: { can: Can }) {
   const [orphaned, setOrphaned] = useState<"" | "true" | "false">("");
   const [page, setPage] = useState(1);
 
+  const debouncedQ = useDebouncedValue(q, 250);
+
   const list = useList<AdminSpaceSummary>(
     "/admin/spaces",
-    buildSpaceQuery({ q, status, orphaned, page, limit: 25 }),
+    buildSpaceQuery({ q: debouncedQ, status, orphaned, page, limit: 25 }),
   );
 
   if (selectedId) {
@@ -314,8 +317,9 @@ function TransferOwnerCard({
 }) {
   const t = useT();
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
   const users = useList<{ id: number; email: string; name: string | null }>("/admin/users", {
-    q: search.trim() || undefined,
+    q: debouncedSearch.trim() || undefined,
     status: "active",
     sort: "-createdAt",
     limit: 10,

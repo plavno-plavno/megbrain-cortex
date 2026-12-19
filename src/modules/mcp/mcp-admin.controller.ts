@@ -82,6 +82,7 @@ export class McpAdminController {
             clientId: In(clients.map((c) => c.id)),
             deletedAt: IsNull(),
           },
+          relations: { user: true },
           order: { createdAt: 'DESC' },
         })
       : [];
@@ -167,9 +168,10 @@ export class McpAdminController {
     @Param('id', ParseIntPipe) id: number,
     @Request() req: { user: User },
   ) {
-    const s = await this.ds
-      .getRepository(Session)
-      .findOneBy({ id, channel: MCP_CHANNEL });
+    const s = await this.ds.getRepository(Session).findOne({
+      where: { id, channel: MCP_CHANNEL },
+      relations: { user: true },
+    });
     if (!s)
       throw new NotFoundException({
         code: 'session_not_found',

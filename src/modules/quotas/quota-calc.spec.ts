@@ -1,8 +1,11 @@
 import {
+  clearTimezoneFormatterCache,
   computeWeightedUnits,
   evaluateHierarchy,
   evaluateWindowState,
+  getTimezoneFormatterCacheSize,
   isValidIanaTimezone,
+  MAX_TZ_CACHE,
   resolveSessionWindowBounds,
   resolveUserEffectiveLimit,
   resolveWeeklyWindow,
@@ -196,6 +199,61 @@ describe('token-quotas: quota-calc pure math', () => {
       expect(isValidIanaTimezone('Europe/Moscow')).toBe(true);
       expect(isValidIanaTimezone('Mars/Olympus')).toBe(false);
       expect(isValidIanaTimezone('')).toBe(false);
+    });
+
+    it('кэширует Intl.DateTimeFormat (1 вызов на таймзону), не кэширует невалидные и ограничивает размер кэша', () => {
+      clearTimezoneFormatterCache();
+      const OriginalDTF = Intl.DateTimeFormat;
+      let constructed = 0;
+      const spy = jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(((
+        locales?: string | string[],
+        options?: Intl.DateTimeFormatOptions,
+      ) => {
+        constructed += 1;
+        return new OriginalDTF(locales, options);
+      }) as never);
+
+      try {
+        // Multiple resolveWeeklyWindow + isValidIanaTimezone calls for the same timezone construct once
+        expect(isValidIanaTimezone('America/New_York')).toBe(true);
+        const spring = resolveWeeklyWindow(
+          new Date('2026-03-07T15:00:00.000Z'),
+          1,
+          0,
+          'America/New_York',
+        );
+        const fall = resolveWeeklyWindow(
+          new Date('2026-10-31T15:00:00.000Z'),
+          1,
+          0,
+          'America/New_York',
+        );
+        expect(spring.windowStart.toISOString()).toBe(
+          '2026-03-02T05:00:00.000Z',
+        );
+        expect(fall.windowEnd.toISOString()).toBe('2026-11-02T05:00:00.000Z');
+        expect(constructed).toBe(1);
+        expect(getTimezoneFormatterCacheSize()).toBe(1);
+
+        // Invalid timezones are rejected and never cached
+        expect(isValidIanaTimezone('Invalid/Zone_1')).toBe(false);
+        expect(isValidIanaTimezone('Not/A_Zone')).toBe(false);
+        expect(getTimezoneFormatterCacheSize()).toBe(1);
+      } finally {
+        spy.mockRestore();
+      }
+
+      // Bounded cache size across > MAX_TZ_CACHE unique valid timezones
+      clearTimezoneFormatterCache();
+      const supported =
+        (
+          Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
+        ).supportedValuesOf?.('timeZone') ?? [];
+      expect(supported.length).toBeGreaterThan(MAX_TZ_CACHE);
+      for (const tz of supported.slice(0, MAX_TZ_CACHE + 25)) {
+        expect(isValidIanaTimezone(tz)).toBe(true);
+      }
+      expect(getTimezoneFormatterCacheSize()).toBeLessThanOrEqual(MAX_TZ_CACHE);
     });
   });
 

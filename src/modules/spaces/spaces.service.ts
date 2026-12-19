@@ -937,7 +937,7 @@ export class SpacesService {
     }
     const user = await this.ds.getRepository(User).findOne({
       where: { id: uid },
-      relations: { status: true },
+      relations: { status: true, department: true },
     });
     if (!user || user.status?.id !== StatusEnum.active) {
       throw new InternalError(403, 'forbidden', 'user is disabled or missing');

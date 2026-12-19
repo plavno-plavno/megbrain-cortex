@@ -67,7 +67,10 @@ export class TwofaController {
     @Request() request: any,
     @Body() twofaCodeDto: TwofaCodeDto,
   ): Promise<LoginResponseType | undefined> {
-    const user = await this.usersService.findOne({ id: request.user.id });
+    const user = await this.usersService.findOne({ id: request.user.id }, [
+      'status',
+      'roles',
+    ]);
     if (user) {
       const isCodeValid = this.twofaService.isTwoFACodeValid(
         twofaCodeDto.code,

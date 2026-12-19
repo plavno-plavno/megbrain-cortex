@@ -43,6 +43,17 @@ export class TypeOrmConfigService implements TypeOrmOptionsFactory {
         subscribersDir: 'subscriber',
       },
       extra: {
+        max:
+          this.configService.get('database.maxConnections', { infer: true }) ??
+          100,
+        idleTimeoutMillis:
+          this.configService.get('database.idleTimeoutMillis', {
+            infer: true,
+          }) ?? 30_000,
+        connectionTimeoutMillis:
+          this.configService.get('database.connectionTimeoutMillis', {
+            infer: true,
+          }) ?? 5_000,
         ssl: this.configService.get('database.sslEnabled', { infer: true })
           ? {
               rejectUnauthorized: this.configService.get(

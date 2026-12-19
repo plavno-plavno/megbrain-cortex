@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ChevronRight, RotateCcw, UserRound } from "lucide-react";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import {
   formatBytes,
   formatDuration,
@@ -101,9 +102,10 @@ export function UsersSection({ can }: { can: Can }) {
   const [dept, setDept] = useState(ANY);
   const [nested, setNested] = useState(true);
   const [p, setP] = useState(1);
+  const debouncedQ = useDebouncedValue(q, 250);
   const roles = useList<RoleRef>("/admin/roles", { limit: 200 });
   const depts = useDepartments(can("admin:departments:read"));
-  const list = useList<UserRow>("/admin/users", { q, status, role, department: dept === ANY ? undefined : dept, nested: dept !== ANY && dept !== NONE && !nested ? "false" : undefined, page: p, limit: 25 });
+  const list = useList<UserRow>("/admin/users", { q: debouncedQ, status, role, department: dept === ANY ? undefined : dept, nested: dept !== ANY && dept !== NONE && !nested ? "false" : undefined, page: p, limit: 25 });
   if (open !== null) return <UserCardView id={open} can={can} roles={roles.page?.data ?? []} lines={depts.lines} onBack={() => (setOpen(null), void list.reload())} />;
   return (
     <Page testId="users" title={t("Пользователи")} lead={t("Сотрудники клиента, их роли и состояние.")}>
@@ -661,9 +663,10 @@ function UserActivityTab({ userId, onSelectRun }: { userId: number; onSelectRun:
   const usage = useOne<UserUsageResponse>(`/admin/users/${userId}/usage${usageQuery}`);
   const space = useOne<SpaceSummaryView>(`/admin/users/${userId}/space-summary`);
   const watches = useList<AgentWatchView>(`/admin/users/${userId}/watches`, { limit: 10 });
+  const debouncedAgentFilter = useDebouncedValue(agentFilter, 250);
   const runs = useList<AgentRunView>(`/admin/users/${userId}/runs`, {
     status: status || undefined,
-    agentId: agentFilter.trim() || undefined,
+    agentId: debouncedAgentFilter.trim() || undefined,
     kind: kindFilter || undefined,
     from: fromDate,
     page,

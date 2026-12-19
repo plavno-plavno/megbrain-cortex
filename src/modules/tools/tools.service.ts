@@ -174,6 +174,7 @@ export class ToolsService {
     refs: readonly string[],
     m: EntityManager = this.ds.manager,
   ): Promise<ToolRefCheck[]> {
+    if (refs.length === 0) return [];
     const tools = await m.getRepository(BuiltinTool).find();
     const byKey = new Map(tools.map((t) => [toolKey(t), t]));
     return refs.map((ref) => {
