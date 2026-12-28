@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { ListChecks, BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage } from "@/lib/language";
@@ -12,6 +12,7 @@ import { RollingText } from "@/components/ui/rolling-text";
 import { SpringLogo } from "@/components/ui/spring-logo";
 import { VideoWordmark } from "@/components/ui/wordmark";
 // Sections and editors are lazy-loaded on demand so the initial bundle stays small.
+const TasksSection = dynamic(() => import("./sections/tasks").then((m) => m.TasksSection), { ssr: false });
 const UsersSection = dynamic(() => import("./sections/users").then((m) => m.UsersSection), { ssr: false });
 const RolesSection = dynamic(() => import("./sections/roles").then((m) => m.RolesSection), { ssr: false });
 const AgentsSection = dynamic(() => import("./sections/agents").then((m) => m.AgentsSection), { ssr: false });
@@ -88,6 +89,9 @@ const SECTIONS = [
     label: "Инструменты",
     icon: Wrench,
     need: ["admin:tools:read"],
+  },
+  {
+    key: "tasks", label: "Фоновые поручения", icon: ListChecks, need: ["admin:users:read"],
   },
   {
     key: "audit",
@@ -312,6 +316,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
       <main className="min-w-0 flex-1" key={current.key === "agents" && !sub?.endsWith("/edit") ? "agents" : `${current.key}/${sub ?? ""}`}>
         {current.key === "agents" && sub?.endsWith("/edit") ? <BuilderEditor agentId={sub.slice(0, -5)} me={access.user.id} canEdit={can("admin:agents:edit")} canPublish={can("admin:agents:publish")} /> : null}
         {current.key === "users" && <UsersSection can={can} />}
+        {current.key === "tasks" && <TasksSection can={can} />}
         {current.key === "departments" && <DepartmentsSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
