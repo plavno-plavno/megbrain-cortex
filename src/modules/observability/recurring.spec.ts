@@ -113,6 +113,12 @@ it('отклоняет чужую организацию и неизвестны
       await runner.query('SET LOCAL search_path TO ' + schema);
       await new RecurringTasks1798200000000().up(runner);
       await runner.query('CREATE TABLE "user" (id int,"departmentId" int)');
+      await runner.query(
+        'CREATE TABLE "space" (id varchar,tenant varchar,status varchar)',
+      );
+      await runner.query(
+        'CREATE TABLE space_member (space_id varchar,subject_type varchar,subject_id int,role varchar)',
+      );
       await runner.query('INSERT INTO "user" VALUES (42,3),(43,4)');
       const { service, signal } = setup(runner.manager);
       await service.record(r);
@@ -144,6 +150,37 @@ it('отклоняет чужую организацию и неизвестны
       });
       expect(signal).toHaveBeenCalledTimes(1);
       expect(signal).toHaveBeenCalledWith('taskEvent', 'changed');
+      await runner.query("INSERT INTO space VALUES ('one','acme','active')");
+      await runner.query(
+        "INSERT INTO space_member VALUES ('one','user',43,'editor'),('one','user',44,'owner')",
+      );
+      const shared = {
+        ...r,
+        spaceId: 'one',
+        threadId: 'two',
+        routing: {
+          ownership: 'space',
+          destination: 'thread',
+          notifications: 'attention_only',
+        },
+        revision: 28,
+      };
+      await service.record(shared);
+      const list = (id: number) => service.list(id, undefined, 0, true);
+      const teammate = (await list(43)).find((t) => t.id === r.id);
+      expect(teammate).toMatchObject({ access: 'view', title: r.title });
+      expect(teammate).not.toHaveProperty('source');
+      expect(teammate).not.toHaveProperty('approval');
+      expect(await list(42)).toHaveLength(0);
+      expect(await list(44)).toHaveLength(1);
+      await expect(
+        service.control({ id: r.id, command: 'approve', revision: 28 }, 44),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.control({ id: r.id, command: 'cancel', revision: 28 }, 43),
+      ).rejects.toThrow(ForbiddenException);
+      await runner.query('DELETE FROM space_member WHERE subject_id=43');
+      expect((await list(43)).map((t) => t.id)).not.toContain(r.id);
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction();
       await runner.release();
@@ -165,4 +202,33 @@ it('завершённый workflow не блокирует другие под�
   expect(signal).toHaveBeenCalledTimes(2);
   signal.mockRejectedValueOnce(new Error('unavailable'));
   await expect(service.event(event)).rejects.toThrow('unavailable');
+});
+
+it('passes the new interval only for a valid creator edit', async () => {
+  const row = {
+    ...r,
+    status: 'paused',
+    trigger: { kind: 'interval', everyMinutes: 10 },
+  };
+  const { service, signal } = setup({
+    query: async () => [{ report: row }],
+    transaction: async (fn: (m: unknown) => Promise<void>) => fn({}),
+  });
+  const edit = {
+    id: r.id,
+    command: 'reschedule',
+    revision: 3,
+    everyMinutes: 15,
+  };
+  await expect(
+    service.control({ ...edit, everyMinutes: 4 }, 42),
+  ).rejects.toThrow();
+  await expect(
+    service.control({ ...edit, everyMinutes: 61 }, 42),
+  ).rejects.toThrow();
+  await expect(service.control(edit, 43)).rejects.toThrow();
+  await expect(service.control(edit, 42, undefined, true)).rejects.toThrow();
+  await service.control(edit, 42);
+  expect(signal).toHaveBeenCalledTimes(1);
+  expect(signal).toHaveBeenCalledWith('taskControl', 'reschedule', 3, 15);
 });

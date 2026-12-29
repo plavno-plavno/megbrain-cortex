@@ -40,6 +40,15 @@ const report = z.strictObject({
   context: z.enum(['none', 'dialog', 'thread', 'space']),
   contextId: key.optional(),
   spaceId: key.optional(),
+  threadId: key.optional(),
+  executorVersion: count.positive().optional(),
+  routing: z
+    .strictObject({
+      ownership: z.enum(['personal', 'space']),
+      destination: z.enum(['owner', 'thread']),
+      notifications: z.enum(['profile', 'in_app', 'attention_only']),
+    })
+    .optional(),
   aggregate: z.enum(['sum', 'count', 'min', 'max']).optional(),
   predicate: z.enum(['present', 'equals', 'above', 'below']).optional(),
   mode: z.enum(['code', 'agent', 'hybrid']),
@@ -94,10 +103,19 @@ interface Row {
   report: Report;
   history: unknown[];
   updated_at: Date;
+  space_role?: string;
 }
 const command = z.object({
   id: key,
-  command: z.enum(['pause', 'resume', 'restart', 'approve', 'cancel']),
+  command: z.enum([
+    'pause',
+    'resume',
+    'restart',
+    'approve',
+    'cancel',
+    'reschedule',
+  ]),
+  everyMinutes: z.number().int().min(5).max(43200).optional(),
   revision: count.optional(),
 });
 const parse = <T>(schema: z.ZodType<T>, raw: unknown): T => {
@@ -107,8 +125,20 @@ const parse = <T>(schema: z.ZodType<T>, raw: unknown): T => {
 };
 const terminal = ['completed', 'cancelled', 'expired'];
 
-export function taskView(row: Row, admin: boolean) {
-  const { title, approval, source, contextId, ...meta } = row.report;
+// The creator remains the execution principal. Space visibility is always
+// derived from current membership, never from a cached list of users.
+const shared = "COALESCE(t.report#>>'{routing,ownership}', 'personal')='space'";
+function membership(actor: string) {
+  return `LEFT JOIN "space" s ON ${shared} AND s.id=t.report->>'spaceId'
+    AND s.tenant=t.tenant AND s.status='active'
+    LEFT JOIN space_member sm ON sm.space_id=s.id AND sm.subject_type='user'
+    AND sm.subject_id=${actor}`;
+}
+
+export function taskView(row: Row, admin: boolean, viewer?: number) {
+  const teammate =
+    !admin && viewer !== undefined && viewer !== parseUserRef(row.report.owner);
+  const { title, approval, source, contextId, threadId, ...meta } = row.report;
   const stale =
     meta.status === 'running'
       ? Date.now() - row.updated_at.getTime() > 300000
@@ -123,15 +153,22 @@ export function taskView(row: Row, admin: boolean) {
     history: row.history,
     ...(admin
       ? { sourceName: source?.name }
-      : {
-          title,
-          contextId,
-          source,
-          approval: approval && {
-            value: approval.value,
-            destination: approval.destination,
-          },
-        }),
+      : teammate
+        ? {
+            title,
+            access: row.space_role === 'owner' ? 'supervise' : 'view',
+            ...(meta.routing?.destination === 'thread' ? { threadId } : {}),
+          }
+        : {
+            threadId,
+            title,
+            contextId,
+            source,
+            approval: approval && {
+              value: approval.value,
+              destination: approval.destination,
+            },
+          }),
   };
 }
 
@@ -151,6 +188,9 @@ export class RecurringService {
     const r = parse(report, raw);
     if (
       r.tenant !== this.tenant ||
+      ((r.routing?.ownership === 'space' ||
+        r.routing?.destination === 'thread') &&
+        (!r.spaceId || !r.threadId || r.context === 'dialog')) ||
       !r.id.startsWith('task/' + this.tenant + '/') ||
       !/^[a-f0-9]{32}$/.test(r.id.split('/')[2] ?? '') ||
       r.id.split('/').length !== 3
@@ -164,6 +204,7 @@ export class RecurringService {
       calls: r.calls,
       tokens: r.tokens,
       matches: r.matches,
+      everyMinutes: r.trigger.everyMinutes,
     };
     // Monotonic snapshot and the last twenty transitions in one atomic write. Never append approval values to history.
     await this.db.query(
@@ -184,12 +225,20 @@ export class RecurringService {
     return { ok: true };
   }
 
-  async list(id: number | undefined, admin?: User, page = 0) {
+  async list(
+    id: number | undefined,
+    admin?: User,
+    page = 0,
+    includeSpace = false,
+  ) {
     const args: unknown[] = [this.tenant];
     let where = 't.tenant=$1';
+    const scoped = includeSpace && !admin && id !== undefined;
     if (id !== undefined) {
       args.push(id);
-      where += ' AND t.owner_id=$' + args.length;
+      where += scoped
+        ? ` AND ((NOT (${shared}) AND t.owner_id=$2) OR sm.subject_id IS NOT NULL)`
+        : ' AND t.owner_id=$' + args.length;
     }
     if (admin) {
       const access = await this.scope.resolveScope(admin);
@@ -203,16 +252,20 @@ export class RecurringService {
     } else if (!id) throw new ForbiddenException();
     args.push(page * 100);
     const rows: Row[] = await this.db.query(
-      `SELECT t.report,t.updated_at,t.history FROM recurring_task t WHERE ${where}
+      `SELECT t.report,t.updated_at,t.history${scoped ? ',sm.role AS space_role' : ''} FROM recurring_task t ${scoped ? membership('$2') : ''} WHERE ${where}
       ORDER BY CASE WHEN report->>'status'='failed' THEN 0 WHEN report->>'status' IN ('completed','expired','cancelled') THEN 2 ELSE 1 END,
-      updated_at DESC,id LIMIT 100 OFFSET $${args.length}`,
+      t.updated_at DESC,t.id LIMIT 100 OFFSET $${args.length}`,
       args,
     );
-    return rows.map((row) => taskView(row, !!admin));
+    return rows.map((row) => taskView(row, !!admin, scoped ? id : undefined));
   }
 
   async control(raw: unknown, actor: number, admin?: User, fromChat = false) {
     const c = parse(command, raw);
+    if ((c.command === 'reschedule') !== (c.everyMinutes !== undefined))
+      throw new BadRequestException();
+    if ((admin || fromChat) && c.command === 'reschedule')
+      throw new ForbiddenException();
     if ((admin || fromChat) && c.command === 'approve')
       throw new ForbiddenException();
     if (!fromChat && c.revision === undefined) throw new BadRequestException();
@@ -223,11 +276,31 @@ export class RecurringService {
     )
       throw new ForbiddenException();
     const rows: Row[] = await this.db.query(
-      'SELECT report FROM recurring_task WHERE tenant=$1 AND id=$2 AND ($3::int IS NULL OR owner_id=$3)',
+      admin
+        ? 'SELECT report FROM recurring_task WHERE tenant=$1 AND id=$2 AND ($3::int IS NULL OR owner_id=$3)'
+        : `SELECT t.report,sm.role AS space_role FROM recurring_task t ${membership('$3')}
+        WHERE t.tenant=$1 AND t.id=$2 AND
+        ((NOT (${shared}) AND t.owner_id=$3) OR sm.subject_id IS NOT NULL)`,
       [this.tenant, c.id, admin ? null : actor],
     );
     const r = rows[0]?.report;
     if (!r) throw new NotFoundException();
+    if (
+      !admin &&
+      actor !== parseUserRef(r.owner) &&
+      (fromChat ||
+        r.routing?.ownership !== 'space' ||
+        rows[0].space_role !== 'owner' ||
+        !['pause', 'cancel'].includes(c.command))
+    )
+      throw new ForbiddenException();
+    if (
+      c.command === 'reschedule' &&
+      (r.trigger.kind !== 'interval' ||
+        !['waiting', 'paused'].includes(r.status) ||
+        Date.now() + c.everyMinutes! * 60000 >= Date.parse(r.expiresAt))
+    )
+      throw new ConflictException();
     if (admin)
       await this.scope.assertUserInScope(admin, parseUserRef(r.owner)!);
     const allowed = {
@@ -236,6 +309,7 @@ export class RecurringService {
       restart: 'failed',
       approve: 'waiting_approval',
       cancel: r.status,
+      reschedule: r.status,
     };
     if (
       terminal.includes(r.status) ||
@@ -250,12 +324,26 @@ export class RecurringService {
         action: 'task.' + c.command + '.requested',
         subjectType: 'task',
         subjectId: r.id,
-        details: { revision: r.revision, owner: r.owner },
+        details: {
+          revision: r.revision,
+          owner: r.owner,
+          ...(c.command === 'reschedule'
+            ? {
+                previousMinutes: r.trigger.everyMinutes,
+                everyMinutes: c.everyMinutes,
+              }
+            : {}),
+        },
       }),
     );
     await client.workflow
       .getHandle(r.id)
-      .signal('taskControl', c.command, r.revision);
+      .signal(
+        'taskControl',
+        c.command,
+        r.revision,
+        ...(c.everyMinutes === undefined ? [] : [c.everyMinutes]),
+      );
     return { ok: true };
   }
 
@@ -317,7 +405,12 @@ const pageNumber = z.coerce.number().int().min(0).max(100000).default(0);
 export class MyTasksController {
   constructor(private readonly service: RecurringService) {}
   @Get() list(@Request() req: { user: User }, @Query('page') page?: string) {
-    return this.service.list(req.user.id, undefined, parse(pageNumber, page));
+    return this.service.list(
+      req.user.id,
+      undefined,
+      parse(pageNumber, page),
+      true,
+    );
   }
   @Post('control') control(
     @Request() req: { user: User },
