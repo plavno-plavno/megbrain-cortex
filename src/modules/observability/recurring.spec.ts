@@ -227,8 +227,38 @@ it('passes the new interval only for a valid creator edit', async () => {
     service.control({ ...edit, everyMinutes: 61 }, 42),
   ).rejects.toThrow();
   await expect(service.control(edit, 43)).rejects.toThrow();
-  await expect(service.control(edit, 42, undefined, true)).rejects.toThrow();
-  await service.control(edit, 42);
+  await expect(
+    service.control({ ...edit, revision: undefined }, 42, undefined, true),
+  ).rejects.toThrow();
+  await expect(service.control(edit, 42, {} as never)).rejects.toThrow();
+  await service.control(edit, 42, undefined, true);
   expect(signal).toHaveBeenCalledTimes(1);
   expect(signal).toHaveBeenCalledWith('taskControl', 'reschedule', 3, 15);
+});
+
+it('stores only bounded stage metadata in the run history', async () => {
+  const query = jest.fn();
+  const { service } = setup({ query });
+  const steps = [
+    { kind: 'read', name: 'orders', status: 'completed', durationMs: 42 },
+    {
+      kind: 'analyze',
+      name: 'analyst',
+      version: 1,
+      status: 'failed',
+      tokens: 55,
+    },
+  ];
+  const report = { ...r, action: 'analyze', steps, approval: undefined };
+  await service.record(report);
+  expect(JSON.parse(query.mock.calls[0][1][5]).steps).toEqual(steps);
+  for (const invalid of [
+    [{ ...steps[1], draft: 'private' }],
+    Array(5).fill(steps[0]),
+  ]) {
+    await expect(
+      service.record({ ...report, steps: invalid }),
+    ).rejects.toThrow();
+  }
+  expect(query).toHaveBeenCalledTimes(1);
 });

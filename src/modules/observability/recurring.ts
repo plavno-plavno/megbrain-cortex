@@ -31,7 +31,22 @@ const key = z.string().min(1).max(200);
 const count = z.number().int().nonnegative();
 const owner = z.string().regex(/^user:[1-9]\d{0,9}$/);
 const source = z.object({ name: key, object: key });
+// Only operational metadata is persisted. Never accept prompts, source values or drafts.
+const steps = z
+  .array(
+    z.strictObject({
+      kind: z.enum(['read', 'analyze']),
+      name: key,
+      version: count.positive().optional(),
+      status: z.enum(['completed', 'failed', 'skipped']),
+      tokens: count.optional(),
+      durationMs: count.optional(),
+    }),
+  )
+  .max(4)
+  .optional();
 const report = z.strictObject({
+  steps,
   id: key,
   tenant: key,
   owner,
@@ -204,6 +219,7 @@ export class RecurringService {
       calls: r.calls,
       tokens: r.tokens,
       matches: r.matches,
+      steps: r.steps,
       everyMinutes: r.trigger.everyMinutes,
     };
     // Monotonic snapshot and the last twenty transitions in one atomic write. Never append approval values to history.
@@ -264,8 +280,10 @@ export class RecurringService {
     const c = parse(command, raw);
     if ((c.command === 'reschedule') !== (c.everyMinutes !== undefined))
       throw new BadRequestException();
-    if ((admin || fromChat) && c.command === 'reschedule')
-      throw new ForbiddenException();
+    if (c.command === 'reschedule') {
+      if (admin) throw new ForbiddenException();
+      if (c.revision === undefined) throw new BadRequestException();
+    }
     if ((admin || fromChat) && c.command === 'approve')
       throw new ForbiddenException();
     if (!fromChat && c.revision === undefined) throw new BadRequestException();
