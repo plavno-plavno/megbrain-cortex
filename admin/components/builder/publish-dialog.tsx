@@ -8,15 +8,14 @@ import type { Danger } from "@/lib/builder/diff";
 import { useT } from "@/lib/i18n";
 
 /**
- * Draft publication (builder concept 7): a note is required. If risk increased,
+ * Draft publication (builder concept 7): a note is required. When review is required,
  * the draft goes for review to another user with publish permission.
  */
-export function PublishDialog({ open, onOpenChange, dangers, nextVersion, onSubmit }: { open: boolean; onOpenChange: (v: boolean) => void; dangers: Danger[]; nextVersion: number; onSubmit: (note: string) => Promise<void> }) {
+export function PublishDialog({ review, open, onOpenChange, dangers, nextVersion, onSubmit }: { review: boolean; open: boolean; onOpenChange: (v: boolean) => void; dangers: Danger[]; nextVersion: number; onSubmit: (note: string) => Promise<void> }) {
   const t = useT();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const review = dangers.length > 0;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -39,11 +38,11 @@ export function PublishDialog({ open, onOpenChange, dangers, nextVersion, onSubm
             <Dialog.Title className="text-lg font-semibold">{review ? t("Отправить на проверку") : t("Опубликовать версию {version}", { version: nextVersion })}</Dialog.Title>
             <Dialog.Description className="mt-2 text-sm text-muted-foreground">
               {review
-                ? t("Версия стала опаснее — её публикует другой человек с правом публикации. Проверяющий увидит отличия и этот список.")
+                ? t("Для этой версии требуется проверка. Другой пользователь с правом публикации увидит все изменения.")
                 : t("Новые запуски получат эту версию. Идущие запуски остаются на своей. Откат — включением прежней версии.")}
             </Dialog.Description>
           </div>
-          {review ? (
+          {dangers.length ? (
             <ul className="space-y-1 rounded-xl border border-amber-300/30 bg-amber-300/5 px-4 py-3 text-sm text-amber-100">
               {dangers.map((d, i) => (
                 <li key={i}>{d.text}</li>

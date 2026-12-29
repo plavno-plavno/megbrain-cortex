@@ -59,7 +59,12 @@ import {
   BlobStoreDisabledError,
   type BlobStore,
 } from './blob-store';
-import { raisesRisk, riskDelta, type RiskChange } from './risk';
+import {
+  jobWithinGrants,
+  raisesRisk,
+  riskDelta,
+  type RiskChange,
+} from './risk';
 import {
   AGENT_ID,
   mentions,
@@ -479,10 +484,27 @@ export class BuilderService {
     return { spec, errors: out.map(tag), warnings: warnings.map(tag) };
   }
 
-  async validateDraft(agentId: string) {
+  async validateDraft(agentId: string, userId: number, canPublish: boolean) {
     const d = await this.draftOr404(agentId);
     const r = await this.check(agentId, d);
+    const job = r.spec?.capabilities.canCreateWatch;
+    const decision =
+      job && canPublish && r.spec && !r.errors.length
+        ? await this.publicationDecision(
+            await this.agentOr404(agentId),
+            d,
+            r.spec,
+            userId,
+            this.ds.manager,
+          )
+        : null;
     return {
+      ...(job
+        ? {
+            requiresReview: decision?.requiresReview ?? true,
+            revision: d.revision,
+          }
+        : {}),
       valid: r.errors.length === 0,
       errors: r.errors,
       warnings: r.warnings,
@@ -725,15 +747,53 @@ export class BuilderService {
 
   // ---------- publish, review, rollback ----------
 
-  /**
-   * Publish draft (design, decision 3). If it became riskier and the draft author is publishing, the draft
-   * enters "in review". Another user with publish permission publishes a draft that is "in review".
-   * Texts are written to storage before inserting the version; a storage failure rolls back everything.
-   */
+  /** Preview and commit share one rule. Never trust a preview at publish time. */
+  private async publicationDecision(
+    agent: Agent,
+    d: AgentDraft,
+    spec: AgentSpec,
+    userId: number,
+    m: EntityManager,
+  ) {
+    const cur = await this.current(agent, m);
+    const next = { spec, run: d.meta.run };
+    const classOf = await this.classes(spec, m);
+    const risks = riskDelta(
+      cur ? { spec: cur.spec, run: cur.run } : null,
+      next,
+      classOf,
+      await this.autoAttachKeys(m),
+    );
+    const me = userRef(userId);
+    // A draft in review remains with its reviewer until the author revises it.
+    if (d.state === 'review') return { risks, requiresReview: true };
+    if (!spec.capabilities.canCreateWatch)
+      return { risks, requiresReview: raisesRisk(risks) };
+    const ownJob =
+      agent.origin === 'tenant' &&
+      agent.kind === 'custom' &&
+      d.updatedBy === me &&
+      spec.owner.createdBy === me &&
+      (await m
+        .getRepository(Agent)
+        .existsBy({ id: agent.id, owner: { id: userId } }));
+    const withinGrants =
+      ownJob &&
+      jobWithinGrants(
+        next,
+        cur?.run ?? (await this.runRoles(agent.id, m)),
+        risks,
+        await this.authz.permissionsOfUser(userId, m),
+        classOf,
+      );
+    return { risks, requiresReview: !withinGrants };
+  }
+
   async publish(
     agentId: string,
     input: { note?: string; revision?: number },
     userId: number,
+    mode: 'publish' | 'submitJob' = 'publish',
   ): Promise<
     | { state: 'published'; version: number; reviewedBy: string | null }
     | { state: 'review'; risks: RiskChange[] }
@@ -752,7 +812,9 @@ export class BuilderService {
           message: 'agent not found',
         });
       assertMutableAgent(agent);
-      const d = await m.getRepository(AgentDraft).findOneBy({ agentId });
+      const d = await m
+        .getRepository(AgentDraft)
+        .findOne({ where: { agentId }, lock: { mode: 'pessimistic_write' } });
       if (!d)
         throw new NotFoundException({
           code: 'draft_not_found',
@@ -779,17 +841,27 @@ export class BuilderService {
           errors,
         });
 
-      // "Became riskier" is recalculated at publish time rather than taken from the review submission.
-      const cur = await this.current(agent, m);
-      const risks = riskDelta(
-        cur ? { spec: cur.spec, run: cur.run } : null,
-        { spec, run: d.meta.run },
-        await this.classes(spec, m),
-        await this.autoAttachKeys(m),
+      const submitOnly = mode === 'submitJob';
+      if (
+        submitOnly &&
+        (!spec.capabilities.canCreateWatch ||
+          d.updatedBy !== me ||
+          d.state !== 'draft')
+      )
+        throw new ForbiddenException({
+          code: 'job_draft_required',
+          message: 'only the author may submit a Job draft',
+        });
+      const { risks, requiresReview } = await this.publicationDecision(
+        agent,
+        d,
+        spec,
+        userId,
+        m,
       );
       const authors = new Set([d.updatedBy, d.submittedBy].filter(Boolean));
       const reviewer = d.state === 'review' && !authors.has(me) ? me : null;
-      if (raisesRisk(risks) && !reviewer) {
+      if (submitOnly || (requiresReview && !reviewer)) {
         await m
           .getRepository(AgentDraft)
           .update(
@@ -842,7 +914,10 @@ export class BuilderService {
           starters: d.meta.starters.slice(0, 6),
         },
       );
-      const grantsChanged = await this.syncRunRoles(agentId, d.meta.run, m);
+      // Never re-create a grant revoked while the version was being stored.
+      const ownJob = spec.capabilities.canCreateWatch && !requiresReview;
+      const grantsChanged =
+        !ownJob && (await this.syncRunRoles(agentId, d.meta.run, m));
       if (grantsChanged) await this.policy.bump(m);
       await m.getRepository(AgentDraft).delete({ agentId });
       await this.audit.record(m, {
@@ -856,6 +931,7 @@ export class BuilderService {
           note,
           author: d.submittedBy ?? d.updatedBy,
           reviewer,
+          ...(ownJob ? { jobWithinGrants: true } : {}),
           risks: risks.filter((r) => r.raises).map((r) => r.code),
           instructionsBytes: Buffer.byteLength(d.texts.instructions),
         },

@@ -496,6 +496,99 @@ describe('agent-builder: конструктор агентов', () => {
     });
   });
 
+  describe('Jobs: publishing within existing permissions', () => {
+    const jobDraft = async () => {
+      const role = await createRole(t, [
+        'admin:agents:read',
+        'admin:agents:edit',
+        'admin:agents:publish',
+      ]);
+      const access = t.app.get(AuthzService);
+      const who = await user([role]);
+      const { id } = await draftWith(
+        ['stock.get', { name: 'po.create', approval: 'always' }],
+        who,
+        { capabilities: { canCreateWatch: true, canRunAgents: [] } },
+      );
+      const tools = [
+        `connection:use:${conn}:stock.get`,
+        `connection:use:${conn}:po.create`,
+        `tool:use:${tool}`,
+      ];
+      await access.setRolePermissions(role.id, [...tools, `agent:run:${id}`]);
+      await save(id, who, (d) => ({
+        ...d,
+        meta: { ...d.meta, run: [role.name] },
+      }));
+      return { id, role, who, tools, access };
+    };
+
+    it('author can publish with existing grants, keeping the write confirmation and run roles', async () => {
+      const { id, who, role, access } = await jobDraft();
+      const before = await access.permissionsOfRole(role.id);
+      const preview = await api('post', `/${id}/draft/validate`, who);
+      expect(preview.body).toMatchObject({
+        valid: true,
+        requiresReview: false,
+        revision: 3,
+      });
+      expect((await publish(id, who)).body).toMatchObject({
+        state: 'published',
+        reviewedBy: null,
+      });
+      expect(await access.permissionsOfRole(role.id)).toEqual(before);
+      expect((await audit(id)).pop()?.details).toMatchObject({
+        jobWithinGrants: true,
+        reviewer: null,
+      });
+      expect(
+        JSON.parse((await internal(`/agents/${id}/versions/1`)).text).spec
+          .tools[1].allow[1].approval,
+      ).toBe('always');
+    });
+
+    it('revoked run permission after preview forces review without restoring grants', async () => {
+      const { id, who, role, access, tools } = await jobDraft();
+      expect(
+        (await api('post', `/${id}/draft/validate`, who)).body.requiresReview,
+      ).toBe(false);
+      await access.setRolePermissions(role.id, tools);
+      expect((await publish(id, who)).body.state).toBe('review');
+      expect(await access.permissionsOfRole(role.id)).not.toContain(
+        `agent:run:${id}`,
+      );
+      expect(await current(id)).toBeNull();
+    });
+
+    it('first publish cannot add another role or use a different author without review', async () => {
+      const { id, who, role } = await jobDraft();
+      expect(
+        (await api('post', `/${id}/draft/validate`, reviewer)).body
+          .requiresReview,
+      ).toBe(true);
+      const extra = await createRole(t);
+      await save(id, who, (d) => ({
+        ...d,
+        meta: { ...d.meta, run: [role.name, extra.name] },
+      }));
+      expect((await publish(id, who)).body.state).toBe('review');
+    });
+
+    it('an editor without publish permission can submit their Job only, never publish it', async () => {
+      const { id } = await draftWith(['stock.get'], editorOnly, {
+        capabilities: { canCreateWatch: true, canRunAgents: [] },
+      });
+      const submit = (agent: string) =>
+        api('post', `/${agent}/draft/submit-job`, editorOnly, { note: 'Job' });
+      await publish(id, editorOnly).expect(403);
+      expect((await submit(id)).body.state).toBe('review');
+      await submit(id).expect(403);
+      expect(await current(id)).toBeNull();
+      expect((await publish(id, reviewer)).body.reviewedBy).toBe(reviewer.ref);
+      await submit((await draftWith(['stock.get'], editorOnly)).id).expect(403);
+    });
+  });
+
   describe('отличия и спека', () => {
     it('Первая версия: всё новое, инструмент записи — в «Стало опаснее»', async () => {
       const { id } = await draftWith(['stock.get', 'po.create']);
