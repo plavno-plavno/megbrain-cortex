@@ -13,7 +13,7 @@ import { useList } from "@/lib/use-list";
 import { POLICIES, POLICY_LABEL, RISK_LABEL, RISKS, shortName, type BuilderForm, type Policy, type Risk } from "@/lib/builder/model";
 import { fmt, type Page as PageOf } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useT, type T } from "@/lib/i18n";
+import { useI18n, useT, type T } from "@/lib/i18n";
 import { Choice, Combo, Label, Later } from "./controls";
 import { InstructionsEditor, type MentionTool } from "./instructions-editor";
 import { useBuilder } from "./context";
@@ -633,7 +633,7 @@ export function Journal() {
 }
 
 function LiveJournal({ agentId }: { agentId: string }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const [status, setStatus] = useState<"" | "running" | "completed" | "failed" | "cancelled">("");
   const [page, setPage] = useState(1);
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
@@ -681,7 +681,7 @@ function LiveJournal({ agentId }: { agentId: string }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{r.userEmail ?? r.userRef}</p>
                 <p className="truncate font-mono text-xs text-muted-foreground">
-                  {r.runId} · {formatDuration(r.durationMs)} · {formatTokens(r.totalTokens)} tok
+                  {r.runId} · {formatDuration(r.durationMs, locale)} · {formatTokens(r.totalTokens, locale)} tok
                 </p>
               </div>
               <Badge tone={st.tone}>{t(st.label)}</Badge>

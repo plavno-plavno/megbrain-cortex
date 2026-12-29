@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { applyLanguage } from "@/lib/language";
+import { applyLanguage, DEFAULT_LANGUAGE } from "@/lib/language";
 import { setApiLocale } from "@/lib/api";
 import { loadMessages } from "./messages";
 
@@ -28,11 +28,11 @@ interface I18n {
 
 const LOCALE: Record<string, string> = { ru: "ru-RU", en: "en-GB", de: "de-DE", es: "es-ES", sv: "sv-SE", fi: "fi-FI", pl: "pl-PL", ar: "ar", ur: "ur-PK" };
 
-const Ctx = createContext<I18n>({ lang: "ru", t: (s, v) => fill(s, v), setLanguage: () => {}, locale: "ru-RU" });
+const Ctx = createContext<I18n>({ lang: DEFAULT_LANGUAGE, t: (s, v) => fill(s, v), setLanguage: () => {}, locale: "en-GB" });
 
 export function I18nProvider({ lang, onChange, children }: { lang: string; onChange: (lang: string) => void; children: ReactNode }) {
   // Language dictionary is loaded as a separate file; the previous one is shown until it arrives.
-  const [dict, setDict] = useState<{ lang: string; messages: Record<string, string> }>({ lang: "ru", messages: {} });
+  const [dict, setDict] = useState<{ lang: string; messages: Record<string, string> } | null>(null);
   useEffect(() => {
     let live = true;
     void loadMessages(lang).then((messages) => live && setDict({ lang, messages }));
@@ -47,7 +47,8 @@ export function I18nProvider({ lang, onChange, children }: { lang: string; onCha
     },
     [onChange],
   );
-  const value = useMemo<I18n>(() => ({ lang: dict.lang, t: (s, v) => translate(dict.messages, s, v), setLanguage, locale: LOCALE[dict.lang] ?? "ru-RU" }), [dict, setLanguage]);
+  const value = useMemo<I18n>(() => ({ lang: dict?.lang ?? DEFAULT_LANGUAGE, t: (s, v) => translate(dict?.messages ?? {}, s, v), setLanguage, locale: LOCALE[dict?.lang ?? DEFAULT_LANGUAGE] ?? "en-GB" }), [dict, setLanguage]);
+  if (!dict) return null;
   setApiLocale(value.t, value.locale);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

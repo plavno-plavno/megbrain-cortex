@@ -55,6 +55,7 @@ import { TemporalModule } from '@modules/temporal/temporal.module';
 import { ObservabilityModule } from '@modules/observability/observability.module';
 import { SpacesModule } from '@modules/spaces/spaces.module';
 import { ContextsModule } from '@modules/contexts/contexts.module';
+import { RegistryModule } from '@modules/connectors/registry.module';
 import { ConsoleModule } from '@modules/console/console.module';
 import { UtilServices } from '@utils/services/currentUser/utilServices.module';
 
@@ -97,6 +98,7 @@ export const ModulesRunning = [
   ObservabilityModule,
   SpacesModule,
   ContextsModule,
+  RegistryModule,
   ConsoleModule,
 ];
 

@@ -66,6 +66,7 @@ export interface AdminContextSourceSummary {
   scope: string;
   sourceKind: "file" | "audio" | "image" | "table" | "thread" | "connection";
   sourceId: string;
+  sourceLabel?: string;
   versionId: string;
   status: IndexStatus;
   chunkCount: number;
@@ -787,7 +788,7 @@ function SourcesMetadataTab({ canCurate, onNotice }: { canCurate: boolean; onNot
           return (
             <Row key={key} testId="context-source-row">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{s.sourceId}</p>
+                <p className="truncate text-sm font-medium">{s.sourceLabel ?? s.sourceId}</p>
                 <p className="truncate text-xs text-muted-foreground">
                   {s.scope} · {s.sourceKind} · {fmt(s.updatedAt)}
                   {s.expiresAt ? ` · ${t("до {date}", { date: fmt(s.expiresAt) })}` : ""}

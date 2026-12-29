@@ -1649,7 +1649,7 @@ describe('группа 11: консоль администратора', () => {
         await expect(
           page.getByTestId('mcp-command').textContent(),
         ).resolves.toMatch(
-          /^claude mcp add --transport http megabrain-cortex http.+\/mcp$/,
+          /^claude mcp add --transport http meridian0-cortex http.+\/mcp$/,
         );
         const client = page
           .getByTestId('mcp-client')

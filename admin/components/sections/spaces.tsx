@@ -114,7 +114,7 @@ export function SpacesSection({ can }: { can: Can }) {
                     connections: sp.connectionCount,
                   })}
                   {" · "}
-                  {formatQuotaBytes(sp.quotaBytes)}
+                  {formatQuotaBytes(sp.quotaBytes, t)}
                 </p>
               </div>
               {sp.orphaned ? (
@@ -201,7 +201,7 @@ function SpaceCardView({
                   {t(spaceStatusMeta(card.status).label)}
                 </Badge>
                 <Badge tone="muted">
-                  {t("Квота: {quota}", { quota: formatQuotaBytes(card.quotaBytes) })}
+                  {t("Квота: {quota}", { quota: formatQuotaBytes(card.quotaBytes, t) })}
                 </Badge>
                 <span className="text-xs text-muted-foreground">
                   {fmt(card.createdAt)}

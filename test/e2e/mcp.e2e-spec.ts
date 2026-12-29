@@ -408,7 +408,7 @@ describe('cortex как MCP-сервер', () => {
 
     it('Инициализация с токеном и состав каталога', async () => {
       const c = await connect(opToken);
-      expect(c.getServerVersion()?.name).toBe('megabrain-cortex');
+      expect(c.getServerVersion()?.name).toBe('meridian0-cortex');
       expect(c.getServerCapabilities()?.tools).toBeDefined();
       const { tools } = await c.listTools();
       const names = tools.map((x) => x.name);
@@ -867,7 +867,7 @@ describe('cortex как MCP-сервер', () => {
         .auth(op.token, { type: 'bearer' })
         .expect(200);
       expect(s.body.command).toBe(
-        `claude mcp add --transport http megabrain-cortex ${base}/mcp`,
+        `claude mcp add --transport http meridian0-cortex ${base}/mcp`,
       );
       const client = await newClient('Revoke me');
       const r = await mcpLogin(client, operator());

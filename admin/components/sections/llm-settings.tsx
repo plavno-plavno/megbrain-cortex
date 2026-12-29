@@ -495,7 +495,7 @@ interface Engines {
 }
 
 const engineOptions = [
-  { value: "megabrain", label: "Megabrain" },
+  { value: "megabrain", label: "Meridian0" },
   { value: "deepseek", label: "DeepSeek Harness" },
 ] as const;
 
@@ -529,7 +529,7 @@ function EngineSettings({ edit, onSaved }: { edit: boolean; onSaved: (message: s
   };
   return (
     <Card testId="llm-engines">
-      <h3 className="text-sm font-medium">{t("Движки агентов Megabrain")}</h3>
+      <h3 className="text-sm font-medium">{t("Движки агентов Meridian0")}</h3>
       <p className="mt-1 text-xs text-muted-foreground">
         {t("Выбор действует со следующего запроса. Модели агентов сохраняются.")}
       </p>

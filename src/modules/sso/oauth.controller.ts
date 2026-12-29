@@ -41,7 +41,7 @@ export const esc = (s: string) =>
  * Chrome silently blocks navigating to `megabrain://auth/callback` after login.
  */
 const csp = (formTargets: readonly string[] = []) =>
-  `default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
+  `default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; img-src 'self'; form-action 'self' ${formTargets.join(' ')}; frame-ancestors 'none'`;
 
 export function page(
   reply: FastifyReply,
@@ -124,7 +124,7 @@ export function returnToApp(
       `<p class="r" style="--d:1.2s">${esc(t('Вход выполнен'))}</p>` +
       `<p class="r" style="--d:1.25s">${esc(t('Если приложение не открылось само, нажмите кнопку.'))}</p>` +
       `<form class="r" style="--d:1.3s" method="get" action="${esc(action)}" data-testid="return-to-app">${inputs}` +
-      `<button type="submit">${esc(t('Открыть megabrain'))}</button></form>`,
+      `<button type="submit">${esc(t('Открыть Meridian0'))}</button></form>`,
     [action],
     lang,
   );
@@ -159,6 +159,8 @@ function consentForm(
 
 /** Wave video for the login page wordmark. */
 const WAVE_FILE = join(__dirname, '..', '..', '..', 'assets', 'login-wave.mp4');
+const MASK_FILE = join(__dirname, '..', '..', '..', 'assets', 'logo-mask.png');
+let mask: Promise<Buffer> | undefined;
 let wave: Promise<Buffer> | undefined;
 
 /** cortex OAuth endpoints for clients: `/oauth/authorize`, `/oauth/callback`, `/oauth/login`, `/oauth/token`. */
@@ -169,6 +171,17 @@ export class OAuthController {
     private readonly sso: SsoService,
     private readonly clients: DynamicClientsService,
   ) {}
+
+  @Public()
+  @Get('assets/logo-mask.png')
+  async logoMask(@Res() reply: FastifyReply) {
+    mask ??= readFile(MASK_FILE);
+    return reply
+      .header('content-type', 'image/png')
+      .header('cache-control', 'public, max-age=86400')
+      .header('x-content-type-options', 'nosniff')
+      .send(await mask);
+  }
 
   @Public()
   @Get('assets/login-wave.mp4')

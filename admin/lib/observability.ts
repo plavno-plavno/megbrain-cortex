@@ -278,16 +278,19 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function formatDuration(ms: number | null | undefined): string {
+export function formatDuration(ms: number | null | undefined, locale = "ru-RU"): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return "—";
-  if (ms < 1000) return `${ms} мс`;
+  const part = (n: number, unit: string) => n.toLocaleString(locale, { style: "unit", unit, unitDisplay: "short" });
+  const ru = locale.startsWith("ru");
+  if (ms < 1000) return ru ? `${ms} мс` : part(ms, "millisecond");
   const sec = Math.round(ms / 1000);
-  if (sec < 60) return `${sec} с`;
+  if (sec < 60) return ru ? `${sec} с` : part(sec, "second");
   const min = Math.floor(sec / 60);
   const rem = sec % 60;
-  return rem ? `${min} м ${rem} с` : `${min} м`;
+  if (ru) return rem ? `${min} м ${rem} с` : `${min} м`;
+  return rem ? `${part(min, "minute")} ${part(rem, "second")}` : part(min, "minute");
 }
 
-export function formatTokens(n: number | null | undefined): string {
-  return Number(n ?? 0).toLocaleString("ru-RU");
+export function formatTokens(n: number | null | undefined, locale = "ru-RU"): string {
+  return Number(n ?? 0).toLocaleString(locale);
 }

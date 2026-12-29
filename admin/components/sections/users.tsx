@@ -646,7 +646,7 @@ function UserQuotasCard({ id, label, can }: { id: number; label: string; can: Ca
 }
 
 function UserActivityTab({ userId, onSelectRun }: { userId: number; onSelectRun: (runId: string) => void }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const [period, setPeriod] = useState<"" | "7d" | "30d">("30d");
   const [status, setStatus] = useState<"" | "running" | "completed" | "failed" | "cancelled">("");
   const [agentFilter, setAgentFilter] = useState("");
@@ -700,7 +700,7 @@ function UserActivityTab({ userId, onSelectRun }: { userId: number; onSelectRun:
               <div>
                 <dt className="text-xs text-muted-foreground">{t("Всего токенов")}</dt>
                 <dd className="font-mono text-base font-semibold" data-testid="user-total-tokens">
-                  {formatTokens(usage.data.summary.totalTokens)}
+                  {formatTokens(usage.data.summary.totalTokens, locale)}
                 </dd>
               </div>
               <div>
@@ -728,7 +728,7 @@ function UserActivityTab({ userId, onSelectRun }: { userId: number; onSelectRun:
                   <span className="font-mono text-xs text-muted-foreground">
                     {t("шагов {n}", { n: m.turnsCount })}
                   </span>
-                  <span className="font-mono text-xs">{formatTokens(m.totalTokens)} tok</span>
+                  <span className="font-mono text-xs">{formatTokens(m.totalTokens, locale)} tok</span>
                 </Row>
               ))}
             </List>
@@ -828,10 +828,10 @@ function UserActivityTab({ userId, onSelectRun }: { userId: number; onSelectRun:
                     {r.agentId} <span className="font-mono text-xs text-muted-foreground">v{r.agentVersion} · {r.runId}</span>
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {r.kind ?? "—"} · {r.startedAt ? fmt(r.startedAt) : "—"} · {formatDuration(r.durationMs)}
+                    {r.kind ?? "—"} · {r.startedAt ? fmt(r.startedAt) : "—"} · {formatDuration(r.durationMs, locale)}
                   </p>
                 </div>
-                <span className="font-mono text-xs text-muted-foreground">{formatTokens(r.totalTokens)} tok</span>
+                <span className="font-mono text-xs text-muted-foreground">{formatTokens(r.totalTokens, locale)} tok</span>
                 <Badge tone={st.tone}>{t(st.label)}</Badge>
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
               </Row>

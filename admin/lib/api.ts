@@ -172,10 +172,10 @@ const WITH_DETAIL = new Set(["invalid_request", "invalid_policy", "unknown_permi
 
 /**
  * Translation and date formatting outside components (API error messages, dates in lists): updated by
- * `I18nProvider` on language change. Defaults to Russian.
+ * `I18nProvider` on language change. Defaults to English.
  */
 let tr: (text: string, vars?: Record<string, string | number>) => string = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m)) : s);
-let dateLocale = "ru-RU";
+let dateLocale = "en-GB";
 export function setApiLocale(t: typeof tr, locale: string) {
   tr = t;
   dateLocale = locale;

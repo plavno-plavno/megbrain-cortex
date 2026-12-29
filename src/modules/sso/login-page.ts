@@ -1,7 +1,7 @@
 /**
- * Styling for cortex login pages matching the megabrain client: wordmark with wave video inside letters,
+ * Styling for cortex login pages matching the Meridian0 client: wordmark with wave video inside letters,
  * letters fly in on load, dark and light themes. Script-free: page CSP forbids scripts,
- * theme toggle uses a checkbox and `:has()` selector; unchecked follows system theme.
+ * theme toggle uses a checkbox and `:has()` selector; unchecked always starts dark.
  */
 
 import { pageDir, pageT } from './page-i18n';
@@ -13,15 +13,15 @@ const LETTERS: ReadonlyArray<
   [string, string, string, string, string, number, number]
 > = [
   // letter, offset x, offset y, rotation, easing curve, duration (s), delay (s)
-  ['m', '-70vw', '0', '-25deg', 'cubic-bezier(.34,1.56,.64,1)', 1.05, 0],
+  ['M', '-70vw', '0', '-25deg', 'cubic-bezier(.34,1.56,.64,1)', 1.05, 0],
   ['e', '-60vw', '0', '18deg', 'cubic-bezier(.16,1,.3,1)', 1.2, 0.12],
-  ['g', '-55vw', '0', '-12deg', 'cubic-bezier(.68,-.55,.27,1.55)', 1.1, 0.06],
-  ['a', '-50vw', '0', '30deg', 'cubic-bezier(.87,0,.13,1)', 0.95, 0.2],
-  ['b', '0', '-60vh', '0deg', 'cubic-bezier(.22,1.6,.36,1)', 1, 0.3],
-  ['r', '50vw', '0', '-30deg', 'cubic-bezier(.87,0,.13,1)', 0.95, 0.18],
+  ['r', '-55vw', '0', '-12deg', 'cubic-bezier(.68,-.55,.27,1.55)', 1.1, 0.06],
+  ['i', '-50vw', '0', '30deg', 'cubic-bezier(.87,0,.13,1)', 0.95, 0.2],
+  ['d', '0', '-60vh', '0deg', 'cubic-bezier(.22,1.6,.36,1)', 1, 0.3],
+  ['i', '50vw', '0', '-30deg', 'cubic-bezier(.87,0,.13,1)', 0.95, 0.18],
   ['a', '55vw', '0', '12deg', 'cubic-bezier(.68,-.55,.27,1.55)', 1.1, 0.04],
-  ['i', '60vw', '0', '-18deg', 'cubic-bezier(.16,1,.3,1)', 1.2, 0.14],
-  ['n', '70vw', '0', '25deg', 'cubic-bezier(.34,1.56,.64,1)', 1.05, 0.02],
+  ['n', '60vw', '0', '-18deg', 'cubic-bezier(.16,1,.3,1)', 1.2, 0.14],
+  ['', '70vw', '0', '25deg', 'cubic-bezier(.34,1.56,.64,1)', 1.05, 0.02],
 ];
 
 const flyCss = LETTERS.map(
@@ -31,13 +31,10 @@ const flyCss = LETTERS.map(
 ).join('');
 
 const CSS =
-  // Dark theme is default; light theme follows system preference or checkbox.
   `:root{--bg:#000;--fg:#f5f5f5;--muted:#8a8a8a;--line:#343434;--card:#111;--ink:#fff;--knock:#000;--blend:multiply;` +
-  `--base:linear-gradient(90deg,#1c1450,#24145a 50%,#171246);--accent:#4a2fb8;--err:#ff6b6b;--ease:cubic-bezier(.53,.21,0,1);color-scheme:dark}` +
-  `@media (prefers-color-scheme:light){:root:not(:has(#t:checked)){--bg:#fff;--fg:#111;--muted:#6b6b6b;--line:#d6d6d6;--card:#f6f6f6;` +
-  `--ink:#000;--knock:#fff;--blend:screen;--base:linear-gradient(90deg,#3b25a8,#5a2db8 50%,#33239a);--err:#c62828;color-scheme:light}}` +
-  `@media (prefers-color-scheme:dark){:root:has(#t:checked){--bg:#fff;--fg:#111;--muted:#6b6b6b;--line:#d6d6d6;--card:#f6f6f6;` +
-  `--ink:#000;--knock:#fff;--blend:screen;--base:linear-gradient(90deg,#3b25a8,#5a2db8 50%,#33239a);--err:#c62828;color-scheme:light}}` +
+  `--base:linear-gradient(90deg,#785ae8,#6945da 50%,#8c71fa);--accent:#4a2fb8;--err:#ff6b6b;--ease:cubic-bezier(.53,.21,0,1);color-scheme:dark}` +
+  `:root:has(#t:checked){--bg:#fff;--fg:#111;--muted:#6b6b6b;--line:#d6d6d6;--card:#f6f6f6;` +
+  `--ink:#000;--knock:#fff;--blend:screen;--base:linear-gradient(90deg,#3b25a8,#5a2db8 50%,#33239a);--err:#c62828;color-scheme:light}` +
   `*{box-sizing:border-box}html,body{margin:0;min-height:100%}` +
   `body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;display:grid;place-items:center;min-height:100vh;` +
   `transition:background-color .6s var(--ease),color .6s var(--ease)}` +
@@ -47,8 +44,9 @@ const CSS =
   `.w video,.w .b{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.w .b{background:var(--base)}` +
   `.w video{mix-blend-mode:screen;filter:brightness(1.2) contrast(1.1)}` +
   `.w span{position:relative;display:block;background:var(--knock);color:var(--ink);mix-blend-mode:var(--blend);` +
-  `font-size:clamp(3.5rem,13vw,7.5rem);font-weight:900;letter-spacing:-.045em;line-height:1;padding:.04em 0 .2em;transition:background-color .6s var(--ease),color .6s var(--ease)}` +
+  `white-space:nowrap;font-size:min(13vw,7.5rem);font-weight:900;letter-spacing:-.045em;line-height:1;padding:.04em 0 .2em;transition:background-color .6s var(--ease),color .6s var(--ease)}` +
   `.w i{display:inline-block;font-style:normal}` +
+  `.w i:last-child{width:.76em;height:.76em;margin-inline-start:.085em;vertical-align:-.025em;background:currentColor;mask:url("/oauth/assets/logo-mask.png") center/contain no-repeat}` +
   flyCss +
   `@keyframes rise{from{opacity:0;transform:translateY(14px);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}` +
   `.r{animation:rise .7s var(--ease) var(--d,0s) both}` +
@@ -82,7 +80,7 @@ const CSS =
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}`;
 
 const wordmark =
-  `<h1 class="w" aria-label="megabrain"><span class="b" aria-hidden="true"></span>` +
+  `<h1 class="w" dir="ltr" aria-label="Meridian0"><span class="b" aria-hidden="true"></span>` +
   `<video src="${WAVE_PATH}" autoplay muted loop playsinline aria-hidden="true"></video>` +
   `<span aria-hidden="true">${LETTERS.map(([c]) => `<i>${c}</i>`).join('')}</span></h1>`;
 
@@ -91,7 +89,7 @@ export function loginPageHtml(body: string, lang = 'ru'): string {
   const t = pageT(lang);
   return (
     `<!doctype html><html lang="${lang}" dir="${pageDir(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<title>${t('megabrain — вход')}</title><style>${CSS}</style></head><body>` +
+    `<title>${t('Meridian0 — вход')}</title><style>${CSS}</style></head><body>` +
     `<input type="checkbox" id="t" aria-label="${t('Сменить тему')}"><label class="tg" for="t" title="${t('Сменить тему')}"></label>` +
     `<main>${wordmark}${body}</main></body></html>`
   );

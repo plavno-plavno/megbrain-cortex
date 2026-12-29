@@ -450,7 +450,7 @@ export class ConnectionsService {
   }
 
   async fetchTools(url: string, secret?: string) {
-    const client = new Client({ name: 'megabrain-cortex', version: '1.0.0' });
+    const client = new Client({ name: 'meridian0-cortex', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(url), {
       requestInit: {
         signal: AbortSignal.timeout(10_000),

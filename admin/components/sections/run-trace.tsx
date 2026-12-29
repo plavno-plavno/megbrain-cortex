@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowLeft, ShieldAlert, Wrench } from "lucide-react";
 import { api, fmt } from "@/lib/api";
 import { useOne } from "@/lib/use-list";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import {
   eventOutcomeTone,
   formatDuration,
@@ -33,7 +33,7 @@ export function RunTraceView({
   onSelectRun?: (runId: string) => void;
   onStopped?: () => void;
 }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const { data, error, reload } = useOne<RunDetailResponse>(
     `/admin/runs/${encodeURIComponent(runId)}`,
   );
@@ -111,13 +111,13 @@ export function RunTraceView({
           <div>
             <dt className="text-xs text-muted-foreground">{t("Токены")}</dt>
             <dd className="font-mono">
-              {formatTokens(run.totalTokens)} ({formatTokens(run.inputTokens)} /{" "}
-              {formatTokens(run.outputTokens)})
+              {formatTokens(run.totalTokens, locale)} ({formatTokens(run.inputTokens, locale)} /{" "}
+              {formatTokens(run.outputTokens, locale)})
             </dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">{t("Длительность")}</dt>
-            <dd className="font-mono">{formatDuration(run.durationMs)}</dd>
+            <dd className="font-mono">{formatDuration(run.durationMs, locale)}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">{t("Начат")}</dt>
@@ -168,7 +168,7 @@ export function RunTraceView({
                     {ch.agentId} · {ch.runId}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {formatTokens(ch.totalTokens)} tok
+                    {formatTokens(ch.totalTokens, locale)} tok
                   </span>
                   <Badge tone={cst.tone}>{t(cst.label)}</Badge>
                 </Row>
@@ -220,7 +220,7 @@ export function RunTraceView({
                       steps: ev.steps ?? 0,
                     })}
                     {ev.usage
-                      ? ` · ${formatTokens(ev.usage.totalTokens)} tok`
+                      ? ` · ${formatTokens(ev.usage.totalTokens, locale)} tok`
                       : ""}
                   </span>
                 ) : null}
@@ -237,7 +237,7 @@ export function RunTraceView({
               </div>
               {ev.durationMs !== null ? (
                 <span className="font-mono text-xs text-muted-foreground">
-                  {formatDuration(ev.durationMs)}
+                  {formatDuration(ev.durationMs, locale)}
                 </span>
               ) : null}
             </Row>

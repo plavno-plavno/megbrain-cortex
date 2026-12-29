@@ -4,7 +4,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * megabrain spiral logo with the same backdrop as the wordmark: dark purple gradient and wave video
+ * Meridian0 spiral logo with the same backdrop as the wordmark: dark purple gradient and wave video
  * clipped to the original logo shape (`/media/logo-mask.png`). Expands like a spring: unrolling
  * with damped oscillation and revealing from center to edge (styles in globals.css, `.spring-logo`).
  * Clicking replays the reveal. `compact` uses a lighter treatment for the small sidebar size.
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 export function SpringLogo({ className, compact = false }: { className?: string; compact?: boolean }) {
   const [run, setRun] = useState(0);
   return (
-    <span key={run} role="img" aria-label="megabrain" onClick={() => setRun((n) => n + 1)} className={cn("spring-logo relative isolate inline-block shrink-0 cursor-pointer select-none", className)}>
+    <span key={run} role="img" aria-label="Meridian0" onClick={() => setRun((n) => n + 1)} className={cn("spring-logo relative isolate inline-block shrink-0 cursor-pointer select-none", className)}>
       <span aria-hidden="true" className={cn("absolute inset-0", compact ? "bg-[linear-gradient(90deg,#2a1d6e_0%,#34207a_50%,#241a66_100%)]" : "bg-[linear-gradient(90deg,#1c1450_0%,#24145a_50%,#171246_100%)]")} />
       <video
         className={cn("absolute inset-0 h-full w-full object-cover mix-blend-screen", compact ? "brightness-[1.4] contrast-[1.1]" : "brightness-[1.2] contrast-[1.1]")}

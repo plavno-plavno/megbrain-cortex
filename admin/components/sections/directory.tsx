@@ -22,7 +22,7 @@ interface Run {
   counts: Partial<
     Record<"found" | "created" | "linked" | "updated" | "moved" | "disabled" | "enabled" | "withoutDepartment" | "departmentsCreated" | "departmentsUpdated" | "departmentsArchived" | "departmentsRestored" | "pendingDisable", number>
   >;
-  errors: { dn: string; code: string; message: string }[];
+  errors: { dn: string; displayDn?: string; code: string; message: string }[];
   startedAt: string;
   finishedAt: string | null;
 }
@@ -186,7 +186,7 @@ export function DirectorySection({ can }: { can: Can }) {
                 <Toggle checked={form.startTls} onChange={(v) => set("startTls", v)} testId="directory-starttls" disabled={!edit} />
                 <span className="text-sm">{t("StartTLS для ldap://")}</span>
               </div>
-              <Field label={t("Учётная запись для чтения (DN)")} value={form.bindDn} onChange={(v) => set("bindDn", v)} testId="directory-bind-dn" hint={t("Например, CN=svc-megabrain,OU=Service,DC=corp,DC=local")} />
+              <Field label={t("Учётная запись для чтения (DN)")} value={form.bindDn} onChange={(v) => set("bindDn", v)} testId="directory-bind-dn" hint={t("Например, CN=svc-meridian0,OU=Service,DC=corp,DC=local")} />
               <Field
                 label={d.hasPassword ? t("Новый пароль") : t("Пароль")}
                 type="password"
@@ -367,7 +367,7 @@ function ReportCard({ run, canConfirm, onConfirm }: { run: Run; canConfirm: bool
             {run.errors.slice(0, 50).map((e, i) => (
               <Row key={i}>
                 <div className="row-title min-w-0 flex-1">
-                  <p className="truncate font-mono text-xs">{e.dn}</p>
+                  <p className="truncate font-mono text-xs" title={e.dn}>{e.displayDn ?? e.dn}</p>
                   <p className="truncate text-xs text-muted-foreground">{ROW_ERRORS[e.code] ? t(ROW_ERRORS[e.code]) : e.message}</p>
                 </div>
               </Row>

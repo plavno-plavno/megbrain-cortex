@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 
-/** megabrain video wordmark — copied from the client (megabrain-client/renderer/components/app.tsx). */
+/** Meridian0 video wordmark — copied from the client (megabrain-client/renderer/components/ui/wordmark.tsx). */
 export function VideoWordmark({ compact = false }: { compact?: boolean }) {
   const Tag = compact ? "span" : "h1";
   const busy = useRef(false);
@@ -35,12 +35,14 @@ export function VideoWordmark({ compact = false }: { compact?: boolean }) {
   return (
     <Tag
       className={cn("relative isolate shrink-0 overflow-hidden select-none", compact ? "inline-block" : "w-fit cursor-pointer")}
-      aria-label="megabrain"
+      dir="ltr"
+      role={compact ? "img" : undefined}
+      aria-label="Meridian0"
       onClick={compact ? undefined : (e) => void reassemble(e)}
       data-testid={compact ? undefined : "wordmark"}
     >
       {/* Constant backdrop: letters remain visible even where the wave frame is dark. */}
-      <span aria-hidden="true" className={cn("absolute inset-0", compact ? "bg-[linear-gradient(90deg,#2a1d6e_0%,#34207a_50%,#241a66_100%)]" : "bg-[linear-gradient(90deg,#1c1450_0%,#24145a_50%,#171246_100%)]")} />
+      <span aria-hidden="true" className={cn("absolute inset-0", compact ? "bg-[linear-gradient(90deg,#9a82ff_0%,#795bed_50%,#aa94ff_100%)]" : "bg-[linear-gradient(90deg,#785ae8_0%,#6945da_50%,#8c71fa_100%)]")} />
       <video
         className={cn("absolute inset-0 h-full w-full object-cover mix-blend-screen", compact ? "brightness-[1.4] contrast-[1.1]" : "scale-110 brightness-[1.2] contrast-[1.1]")}
         src="/media/login-wave.mp4"
@@ -53,19 +55,22 @@ export function VideoWordmark({ compact = false }: { compact?: boolean }) {
       <span
         aria-hidden="true"
         className={cn(
-          "relative block font-black text-white mix-blend-multiply",
+          "relative block whitespace-nowrap font-black text-white mix-blend-multiply",
           compact
             ? "bg-black px-0.5 pb-[0.12em] text-[1.92rem] leading-[1.05] tracking-[-0.04em]"
-            : "bg-black px-[0.06em] pt-[0.05em] pb-[0.22em] text-center whitespace-nowrap text-[clamp(3.5rem,12.5vw,9.5rem)] leading-[1] tracking-[-0.045em]",
+            : "bg-black px-[0.06em] pt-[0.05em] pb-[0.22em] text-center text-[min(12.5vw,9.5rem)] leading-[1] tracking-[-0.045em]",
         )}
       >
         {compact
-          ? "megabrain"
-          : Array.from("megabrain").map((ch, i) => (
+          ? "Meridian"
+          : Array.from("Meridian").map((ch, i) => (
               <span key={i} className="fly-letter">
                 {ch}
               </span>
             ))}
+        <span className={cn("wordmark-zero", !compact && "fly-letter")}>
+          <span className="spring-logo block size-full bg-current" />
+        </span>
       </span>
     </Tag>
   );

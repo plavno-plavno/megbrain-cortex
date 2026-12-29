@@ -74,8 +74,8 @@ export interface AdminSpaceCard {
   updatedAt: string;
 }
 
-export function formatQuotaBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 Б";
+export function formatQuotaBytes(bytes: number, t: (unit: string) => string = (unit) => unit): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${t("Б")}`;
   const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
   let value = bytes;
   let unitIdx = 0;
@@ -84,7 +84,7 @@ export function formatQuotaBytes(bytes: number): string {
     unitIdx++;
   }
   const rounded = unitIdx === 0 || value >= 10 ? Math.round(value) : Math.round(value * 10) / 10;
-  return `${rounded} ${units[unitIdx]}`;
+  return `${rounded} ${t(units[unitIdx])}`;
 }
 
 export function spaceStatusMeta(status: SpaceStatus): { label: string; tone: "ok" | "muted" } {

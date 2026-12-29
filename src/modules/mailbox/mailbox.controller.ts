@@ -77,7 +77,7 @@ export class MailboxCallbackController {
         reply,
         200,
         `<p class="r" style="--d:1.2s">${t('Готово! {provider} {address} подключён для уведомлений.', { provider: PROVIDER_NAME[a.provider], address: `<b>${esc(a.address)}</b>` })}</p>` +
-          `<p class="r" style="--d:1.35s">${t('Можно закрыть эту вкладку и вернуться в megabrain.')}</p>`,
+          `<p class="r" style="--d:1.35s">${t('Можно закрыть эту вкладку и вернуться в Meridian0.')}</p>`,
         [],
         lang,
       );
@@ -85,10 +85,10 @@ export class MailboxCallbackController {
       if (!(e instanceof MailboxError)) throw e;
       const text =
         e.code === 'access_denied'
-          ? 'Доступ не выдан — почта не подключена. Вернитесь в megabrain и попробуйте ещё раз.'
+          ? 'Доступ не выдан — почта не подключена. Вернитесь в Meridian0 и попробуйте ещё раз.'
           : e.code === 'no_refresh_token'
             ? 'Провайдер не разрешил отправку писем без вашего участия. Попробуйте подключить ещё раз и подтвердите все разрешения.'
-            : 'Не получилось подключить почту. Вернитесь в megabrain и начните заново.';
+            : 'Не получилось подключить почту. Вернитесь в Meridian0 и начните заново.';
       return page(reply, 400, `<p class="e">${esc(t(text))}</p>`, [], lang);
     }
   }

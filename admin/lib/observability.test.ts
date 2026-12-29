@@ -26,6 +26,8 @@ describe("observability helpers", () => {
     expect(formatBytes(2048)).toBe("2.0 KB");
     expect(formatDuration(450)).toBe("450 мс");
     expect(formatDuration(125_000)).toBe("2 м 5 с");
+    expect(formatDuration(450, "en-GB")).toBe("450 ms");
+    expect(formatDuration(125_000, "en-GB")).toMatch(/^2 mins? 5 secs?$/);
     expect(formatDuration(null)).toBe("—");
   });
 

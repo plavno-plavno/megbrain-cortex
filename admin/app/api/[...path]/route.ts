@@ -1,3 +1,4 @@
+import { isDemoCatalog, localizeDemoData } from "@/lib/server/demo-data";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   clearSession,
@@ -72,7 +73,11 @@ async function handle(req: NextRequest, ctx: { params: Promise<{ path: string[] 
     if (v) headers[h] = v;
   }
   if (noBody) void upstream.body?.cancel().catch(() => undefined);
-  const res = new NextResponse(noBody ? null : upstream.body, { status: upstream.status, headers });
+  const demoEnglish =
+    process.env.MERIDIAN_DEMO_DATA === "1" && (req.cookies.get("mb_lang")?.value ?? "en") === "en" &&
+    req.method === "GET" && upstream.ok && !noBody && contentType?.includes("application/json") && isDemoCatalog(path);
+  const payload = demoEnglish ? localizeDemoData(await upstream.text()) : upstream.body;
+  const res = new NextResponse(noBody ? null : payload, { status: upstream.status, headers });
   if (upstream.status === 401) {
     evictRefreshGrace(s.refresh);
     clearSession(res);

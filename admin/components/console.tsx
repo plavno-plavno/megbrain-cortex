@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Blocks, BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Send, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { applyLanguage } from "@/lib/language";
+import { applyLanguage, DEFAULT_LANGUAGE } from "@/lib/language";
 import { I18nProvider, useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { RollingText } from "@/components/ui/rolling-text";
-import { SpringLogo } from "@/components/ui/spring-logo";
 import { VideoWordmark } from "@/components/ui/wordmark";
 // Sections and editors are lazy-loaded on demand so the initial bundle stays small.
 const UsersSection = dynamic(() => import("./sections/users").then((m) => m.UsersSection), { ssr: false });
@@ -20,6 +19,7 @@ const DatabasesSection = dynamic(() => import("./sections/databases").then((m) =
 const DepartmentsSection = dynamic(() => import("./sections/departments").then((m) => m.DepartmentsSection), { ssr: false });
 const AuditSection = dynamic(() => import("./sections/audit").then((m) => m.AuditSection), { ssr: false });
 const SpacesSection = dynamic(() => import("./sections/spaces").then((m) => m.SpacesSection), { ssr: false });
+const ConnectorsSection = dynamic(() => import("./sections/connectors").then((m) => m.ConnectorsSection), { ssr: false });
 const ContextsSection = dynamic(() => import("./sections/contexts").then((m) => m.ContextsSection), { ssr: false });
 
 // Agent builder and its libraries are lazy-loaded only on its screen (design agent-builder, decision 7).
@@ -70,6 +70,15 @@ const SECTIONS = [
   },
   { key: "agents", label: "Агенты", icon: Bot, need: ["admin:agents:read"] },
   { key: "spaces", label: "Пространства", icon: Layers, need: ["admin:spaces:read"] },
+  {
+    key: "connectors",
+    label: "Connectors",
+    icon: Blocks,
+    need: [],
+    children: [
+      { key: "telegram", label: "Telegram", icon: Send, need: ["admin:connectors:manage"] },
+    ],
+  },
   { key: "contexts", label: "Контексты", icon: BookMarked, need: ["admin:contexts:read"] },
   {
     key: "databases",
@@ -119,13 +128,12 @@ const csrf = () =>
 
 const LANGS = ["ru", "en", "de", "es", "sv", "fi", "pl", "ar", "ur"];
 
-/** Console language: from the user profile after login; before login, last selected in this browser or browser locale. */
+/** Console language: from the user profile after login; before login, last selected in this browser or English. */
 export function Console({ error }: { error?: string }) {
-  const [lang, setLang] = useState("ru");
+  const [lang, setLang] = useState<string>(DEFAULT_LANGUAGE);
   useEffect(() => {
     const saved = localStorage.getItem("mb_lang");
-    const browser = navigator.language.slice(0, 2);
-    const l = saved && LANGS.includes(saved) ? saved : LANGS.includes(browser) ? browser : "ru";
+    const l = saved && LANGS.includes(saved) ? saved : DEFAULT_LANGUAGE;
     applyLanguage(l);
     setLang(l);
   }, []);
@@ -148,7 +156,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
   const [access, setAccess] = useState<Access | null | "anon">(null);
   // Section is in the URL (/users, /databases, ...): menu links open in a new tab, and browser back/reload work.
   const [screen, setScreenState] = useState<Key | null>(null);
-  // Nested section path: "{id}/edit" for agents, or a settings sub-item.
+  // Nested section path: "{id}/edit" for agents, or a sidebar group item.
   const [sub, setSub] = useState<string | null>(null);
   useEffect(() => {
     const read = () => {
@@ -213,18 +221,17 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
     );
 
   const current = visible.find((s) => s.key === screen) ?? visible[0];
-  // Settings item: from the URL if visible, otherwise the first visible item.
-  const settingsItems = childrenOf(SECTIONS.find((s) => s.key === "settings")!) ?? [];
-  const settingsSub = settingsItems.find((c) => c.key === sub)?.key ?? settingsItems[0]?.key;
+  // Group URLs without a subpath open the first accessible item.
+  const items = childrenOf(current);
+  const activeChild = items?.find((item) => item.key === sub)?.key ?? items?.[0]?.key;
   return (
     <div className="anim-enter flex h-full bg-background text-foreground">
       <aside className="flex w-72 shrink-0 flex-col border-r border-border bg-sidebar">
         <div className="flex items-center gap-2 px-4 pt-4 pb-1">
-          <SpringLogo compact className="h-7 w-7" />
           <VideoWordmark compact />
         </div>
         <p className="px-4 pb-3 text-xs text-muted-foreground">{t("Консоль администратора")}</p>
-        <nav className="relative px-2" data-testid="nav">
+        <nav className="relative min-h-0 overflow-y-auto px-2" data-testid="nav">
           {visible.map((sec) => {
             const { key, label, icon: Icon } = sec;
             const active = current.key === key;
@@ -248,7 +255,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
                   <div className={cn("grid transition-[grid-template-rows] duration-500 [transition-timing-function:var(--ease-snap)]", isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
                     <div className="overflow-hidden">
                       {children.map((c) => {
-                        const on = active && settingsSub === c.key;
+                        const on = active && activeChild === c.key;
                         const CIcon = c.icon;
                         return (
                           <a
@@ -316,16 +323,17 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
         {current.key === "spaces" && <SpacesSection can={can} />}
+        {current.key === "connectors" && activeChild === "telegram" && <ConnectorsSection />}
         {current.key === "contexts" && <ContextsSection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}
         {current.key === "connections" && <ToolsSection can={can} kind="connections" />}
         {current.key === "tools" && <ToolsSection can={can} kind="builtin" />}
         {current.key === "audit" && <AuditSection />}
-        {current.key === "settings" && settingsSub === "language" ? <LanguageSection /> : null}
-        {current.key === "settings" && settingsSub === "quotas" ? <QuotasSection can={can} /> : null}
-        {current.key === "settings" && settingsSub === "llm" ? <LlmSettingsSection can={can} /> : null}
-        {current.key === "settings" && settingsSub === "mcp" ? <McpAccessSection can={can} /> : null}
-        {current.key === "settings" && settingsSub === "directory" ? <DirectorySection can={can} /> : null}
+        {current.key === "settings" && activeChild === "language" ? <LanguageSection /> : null}
+        {current.key === "settings" && activeChild === "quotas" ? <QuotasSection can={can} /> : null}
+        {current.key === "settings" && activeChild === "llm" ? <LlmSettingsSection can={can} /> : null}
+        {current.key === "settings" && activeChild === "mcp" ? <McpAccessSection can={can} /> : null}
+        {current.key === "settings" && activeChild === "directory" ? <DirectorySection can={can} /> : null}
       </main>
     </div>
   );
@@ -346,7 +354,6 @@ function Login({ error }: { error?: string }) {
   return (
     <Centered>
       <div className="anim-rise flex flex-col items-center gap-8 text-center" data-testid="login">
-        <SpringLogo className="h-16 w-16" />
         <VideoWordmark />
         <p className="max-w-sm text-sm text-muted-foreground">{t("Консоль администратора. Вход через учётную запись организации.")}</p>
         {error ? (

@@ -1,7 +1,7 @@
 {
-  "name": "megabrain-cortex",
+  "name": "meridian0-cortex",
   "version": "0.1.0",
-  "description": "megabrain-cortex: управляющий контур megabrain2 (ответвление nova 41bc2f6)",
+  "description": "meridian0-cortex: управляющий контур meridian0 (ответвление nova 41bc2f6)",
   "author": "",
   "private": true,
   "license": "MIT",

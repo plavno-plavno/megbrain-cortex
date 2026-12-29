@@ -1,5 +1,5 @@
 /**
- * Safe rendering of model responses (as in the megabrain client, renderer/lib/markdown.tsx): a subset of Markdown
+ * Safe rendering of model responses (as in the meridian0 client, renderer/lib/markdown.tsx): a subset of Markdown
  * is parsed into React elements, and raw HTML is not interpreted. Links are http(s)-only and open in a new tab.
  * Beyond the client: tables, blockquotes, and horizontal rules — assistant models frequently use them in replies.
  */

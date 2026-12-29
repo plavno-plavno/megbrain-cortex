@@ -5,7 +5,7 @@ import { ChevronRight, RotateCcw } from "lucide-react";
 import { api, fmt, type Page as PageOf } from "@/lib/api";
 import { useList, useOne } from "@/lib/use-list";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import {
   buildAgentTelemetryQuery,
   formatDuration,
@@ -36,7 +36,7 @@ export function AgentTelemetryTab({
   can: Can;
   onSelectRun: (runId: string) => void;
 }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const [period, setPeriod] = useState<AgentTelemetryPeriod>("30d");
   const [anchor, setAnchor] = useState<Date>(() => new Date());
   const [from, setFrom] = useState("");
@@ -237,10 +237,10 @@ export function AgentTelemetryTab({
             <div>
               <dt className="text-xs text-muted-foreground">{t("Всего токенов")}</dt>
               <dd className="font-mono text-base font-semibold" data-testid="telemetry-total-tokens">
-                {formatTokens(summary.totalTokens)}
+                {formatTokens(summary.totalTokens, locale)}
               </dd>
               <dd className="font-mono text-xs text-muted-foreground">
-                {formatTokens(summary.inputTokens)} / {formatTokens(summary.outputTokens)}
+                {formatTokens(summary.inputTokens, locale)} / {formatTokens(summary.outputTokens, locale)}
               </dd>
             </div>
             <div>
@@ -257,7 +257,7 @@ export function AgentTelemetryTab({
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t("Средняя длительность")}</dt>
-              <dd className="font-mono">{formatDuration(summary.avgDurationMs)}</dd>
+              <dd className="font-mono">{formatDuration(summary.avgDurationMs, locale)}</dd>
             </div>
           </dl>
         )}
@@ -279,7 +279,7 @@ export function AgentTelemetryTab({
                     {u.failedCount > 0 ? ` · ${t("ошибок {n}", { n: u.failedCount })}` : ""}
                   </p>
                 </div>
-                <span className="font-mono text-xs text-muted-foreground">{formatTokens(u.totalTokens)} tok</span>
+                <span className="font-mono text-xs text-muted-foreground">{formatTokens(u.totalTokens, locale)} tok</span>
               </Row>
             ))}
           </List>
@@ -297,7 +297,7 @@ export function AgentTelemetryTab({
                     {t("запусков {n}", { n: m.runsCount })} · {t("ходов {n}", { n: m.turnsCount })} · {t("инструментов {n}", { n: m.toolCallsCount })}
                   </p>
                 </div>
-                <span className="font-mono text-xs text-muted-foreground">{formatTokens(m.totalTokens)} tok</span>
+                <span className="font-mono text-xs text-muted-foreground">{formatTokens(m.totalTokens, locale)} tok</span>
               </Row>
             ))}
           </List>
@@ -313,7 +313,7 @@ export function AgentTelemetryTab({
                 {t("запусков {n}", { n: d.runsCount })}
                 {d.failedCount > 0 ? ` · ${t("ошибок {n}", { n: d.failedCount })}` : ""}
               </span>
-              <span className="font-mono text-xs text-muted-foreground">{formatTokens(d.totalTokens)} tok</span>
+              <span className="font-mono text-xs text-muted-foreground">{formatTokens(d.totalTokens, locale)} tok</span>
             </Row>
           ))}
         </List>
@@ -343,7 +343,7 @@ export function AgentTelemetryTab({
                   </p>
                 </div>
                 <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-                  {formatTokens(r.totalTokens)} tok · {formatDuration(r.durationMs)}
+                  {formatTokens(r.totalTokens, locale)} tok · {formatDuration(r.durationMs, locale)}
                 </span>
                 {r.stale ? (
                   <Badge tone="warn" testId="run-stale">

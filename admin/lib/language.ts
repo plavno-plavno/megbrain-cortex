@@ -1,3 +1,5 @@
+export const DEFAULT_LANGUAGE = "en";
+
 /** Right-to-left (RTL) languages. */
 export const RTL = ["ar", "ur"];
 

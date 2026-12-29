@@ -3,6 +3,7 @@ import { buildSpaceQuery, formatQuotaBytes, spaceRoleLabel, spaceStatusMeta } fr
 
 describe("spaces helpers", () => {
   it("formats quota bytes cleanly", () => {
+    expect(formatQuotaBytes(1024, (unit) => unit === "КБ" ? "KB" : unit)).toBe("1 KB");
     expect(formatQuotaBytes(0)).toBe("0 Б");
     expect(formatQuotaBytes(512)).toBe("512 Б");
     expect(formatQuotaBytes(5 * 1024 * 1024 * 1024)).toBe("5 ГБ");

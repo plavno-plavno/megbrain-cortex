@@ -575,7 +575,7 @@ export function CreateConnection({ onBack, kind = "mcp" }: { onBack: () => void;
         {f.mode === "service_account" ? (
           <Field
             label={t("Ссылка на секрет в vault")}
-            hint={t("Вид путь#поле, например megabrain/erp#token. Значение секрета сюда не вводится.")}
+            hint={t("Вид путь#поле, например meridian0/erp#token. Значение секрета сюда не вводится.")}
             value={f.secretRef}
             onChange={(secretRef) => setF({ ...f, secretRef })}
             testId="conn-secret-ref"

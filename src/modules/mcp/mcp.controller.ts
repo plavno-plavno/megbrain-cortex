@@ -78,7 +78,7 @@ export class McpMetadataController {
       resource: mcpResource(this.config),
       authorization_servers: [base],
       bearer_methods_supported: ['header'],
-      resource_name: 'megabrain cortex',
+      resource_name: 'meridian0 cortex',
     };
   }
 

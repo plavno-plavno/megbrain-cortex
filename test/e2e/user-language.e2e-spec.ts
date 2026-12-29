@@ -25,12 +25,12 @@ describe('язык системы текущего пользователя', ()
   const put = (tok: string, body: object) =>
     request(t.url).put('/api/v1/me/settings').auth(tok, bearer).send(body);
 
-  it('по умолчанию русский; список из 9 языков, арабский и урду — справа налево', async () => {
+  it('по умолчанию английский; список из 9 языков, арабский и урду — справа налево', async () => {
     const tok = await userWith('employee');
     const r = await settings(tok);
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
-      language: 'ru',
+      language: 'en',
       languages: ['ru', 'en', 'de', 'es', 'sv', 'fi', 'pl', 'ar', 'ur'],
       rtl: ['ar', 'ur'],
     });
@@ -43,7 +43,7 @@ describe('язык системы текущего пользователя', ()
     expect(r.status).toBe(200);
     expect(r.body.language).toBe('ar');
     expect((await settings(a)).body.language).toBe('ar');
-    expect((await settings(b)).body.language).toBe('ru');
+    expect((await settings(b)).body.language).toBe('en');
     await put(b, { language: 'de' });
     const access = await request(t.url)
       .get('/api/v1/me/access')

@@ -28,6 +28,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Monochrome dark palette: pure black background, gray surfaces, white as accent. */
   --background: #000000;
   --foreground: #f5f5f5;
@@ -404,8 +405,19 @@
     box-shadow: 0 0 0 10px rgb(255 255 255 / 0%);
   }
 }
-/* Login screen intro: wordmark letters fly in from the left (m e g a), right (r a i n), and top (b),
- * each with its own curve — overshoot, bounce, sharp start, or soft deceleration. */
+/* The last glyph shares the letter mask and follows the ninth entrance path. */
+.wordmark-zero {
+  display: inline-block;
+  width: 0.76em;
+  height: 0.76em;
+  margin-inline-start: 0.085em;
+  vertical-align: -0.025em;
+}
+.wordmark-zero:not(.fly-letter) {
+  width: 0.85em;
+  height: 0.85em;
+  vertical-align: -0.07em;
+}
 .fly-letter {
   display: inline-block;
   animation-fill-mode: both;

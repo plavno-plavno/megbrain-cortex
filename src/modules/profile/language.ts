@@ -1,4 +1,4 @@
-/** System languages (9, including RTL Arabic and Urdu). Defaults to Russian until selected. */
+/** System languages (9, including RTL Arabic and Urdu). Defaults to English until selected. */
 export const LANGUAGES = [
   'ru',
   'en',
@@ -11,7 +11,7 @@ export const LANGUAGES = [
   'ur',
 ] as const;
 export type Language = (typeof LANGUAGES)[number];
-export const DEFAULT_LANGUAGE: Language = 'ru';
+export const DEFAULT_LANGUAGE: Language = 'en';
 export const RTL_LANGUAGES: readonly Language[] = ['ar', 'ur'];
 export const isLanguage = (v: unknown): v is Language =>
   typeof v === 'string' && (LANGUAGES as readonly string[]).includes(v);

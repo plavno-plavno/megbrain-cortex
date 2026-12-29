@@ -89,7 +89,7 @@ export class McpAdminController {
     return {
       enabled: await this.settings.enabled(),
       url,
-      command: `claude mcp add --transport http megabrain-cortex ${url}`,
+      command: `claude mcp add --transport http meridian0-cortex ${url}`,
       allowedRedirects: await this.settings.allowedRedirects(),
       clients: clients.map((c) => ({
         id: c.id,

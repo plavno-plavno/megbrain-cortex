@@ -1,12 +1,12 @@
-# megabrain-cortex
+# meridian0-cortex
 
-Управляющий контур megabrain2: вход сотрудников через SSO клиента, роли и права, ключи подписи и JWKS, реестры инструментов и подключений, каталог агентов, права запуска, регистрация устройств, подготовка пользователей, аварийная остановка, аудит.
+Управляющий контур meridian0: вход сотрудников через SSO клиента, роли и права, ключи подписи и JWKS, реестры инструментов и подключений, каталог агентов, права запуска, регистрация устройств, подготовка пользователей, аварийная остановка, аудит.
 
 Ответвление [nova](https://github.com/plavno-plavno/p.nova) (`main`, 41bc2f6): NestJS 11, Fastify, TypeORM 0.3, только Postgres. Из nova оставлены модули `auth`, `session`, `users`, `role`, `permission`, `organizations`, `departments`, `statuses`, `mail`, `mailer`, `twofa`, `forgot`. Магазин, платежи, канбан, календарь, AI, векторы, виджеты, формы, лиды, финансы, файлы, `mcp-servers`, `scim`, вход через соцсети и регистрация по e-mail удалены. Решения и требования: `openspec/changes/stage-1-first-launch/`.
 
 ## Локальный запуск
 
-Нужны Node.js 22 и выше, Docker и запущенный стенд megabrain-core (`megabrain-core/infra/stand`: Postgres, Redis, Mailpit, Temporal, Redpanda).
+Нужны Node.js 22 и выше, Docker и запущенный стенд meridian0-core (`megabrain-core/infra/stand`: Postgres, Redis, Mailpit, Temporal, Redpanda).
 
 1. Создать базы cortex в Postgres стенда (один раз):
 

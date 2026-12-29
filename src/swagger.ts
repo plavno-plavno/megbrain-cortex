@@ -3,7 +3,7 @@ import { ModulesRunning } from './app.module';
 
 export default function swaggerSetup(app) {
   const options = new DocumentBuilder()
-    .setTitle('API')
+    .setTitle('meridian0 Cortex API')
     .setDescription('API docs')
     .setVersion('1.1')
     .addBearerAuth()

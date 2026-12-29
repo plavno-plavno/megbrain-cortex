@@ -88,6 +88,9 @@ test("llm-embedding: настройка пресета, probe, сохранен�
         body: JSON.stringify({ ok: true, dimensions: dims, latencyMs: 42 }),
       });
     }
+    if (path === "/api/admin/settings/llm/reranker") {
+      return route.fulfill({ json: { enabled: false, hasKey: false, topN: 25, presets: [] } });
+    }
     if (path === "/api/admin/settings/llm/embedding") {
       if (method === "GET") {
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(state) });
@@ -156,6 +159,9 @@ test("llm-embedding: read-only режим без admin:settings:edit скрыв�
     }
     if (path === "/api/admin/settings/llm/harness") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ model: null, source: null }) });
+    }
+    if (path === "/api/admin/settings/llm/reranker") {
+      return route.fulfill({ json: { enabled: false, hasKey: false, topN: 25, presets: [] } });
     }
     if (path === "/api/admin/settings/llm/embedding") {
       return route.fulfill({
