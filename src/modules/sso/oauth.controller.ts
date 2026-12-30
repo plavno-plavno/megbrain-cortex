@@ -1,3 +1,4 @@
+import { GoogleAccessRequired } from './google-approval';
 import {
   Body,
   Controller,
@@ -228,7 +229,25 @@ export class OAuthController {
       );
     }
     try {
-      return reply.redirect(await this.sso.startOidc(pending), 302);
+      const url = await this.sso.startOidc(pending);
+      if (this.sso.googleEnabled) {
+        const local = new URLSearchParams();
+        for (const [k, v] of Object.entries(q))
+          if (typeof v === 'string') local.set(k, v);
+        local.set('local', '1');
+        const google =
+          lang === 'ru' ? 'Войти через Google' : 'Sign in with Google';
+        const operator =
+          lang === 'ru' ? 'Вход администратора' : 'Operator sign-in';
+        return page(
+          reply,
+          200,
+          `<a href="${esc(url)}" style="display:block;padding:14px;background:var(--fg);color:var(--bg);border-radius:30px;text-decoration:none">${google}</a><p style="margin-top:22px"><a style="color:inherit" href="/oauth/authorize?${esc(local.toString())}">${operator}</a></p>`,
+          [],
+          lang,
+        );
+      }
+      return reply.redirect(url, 302);
     } catch {
       return reply.redirect(
         this.sso.redirectWithError(
@@ -257,6 +276,22 @@ export class OAuthController {
       );
     } catch (e) {
       const lang = pickLanguage(undefined, acceptLanguage);
+      if (e instanceof GoogleAccessRequired) {
+        const message = e.pending
+          ? lang === 'ru'
+            ? 'Заявка отправлена администратору. После одобрения снова войдите в Meridian.'
+            : 'Request pending. Sign in again after your administrator approves access.'
+          : lang === 'ru'
+            ? 'Доступ закрыт. Обратитесь к администратору.'
+            : 'Access denied. Contact your administrator.';
+        return page(
+          reply,
+          e.pending ? 200 : 403,
+          `<p>${message}</p>`,
+          [],
+          lang,
+        );
+      }
       if (e instanceof AuthorizeRequestError)
         return page(reply, 400, requestError(e, lang), [], lang);
       throw e;

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Blocks, BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Send, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { Blocks, BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Mail, Send, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage, DEFAULT_LANGUAGE } from "@/lib/language";
@@ -19,6 +19,7 @@ const DatabasesSection = dynamic(() => import("./sections/databases").then((m) =
 const DepartmentsSection = dynamic(() => import("./sections/departments").then((m) => m.DepartmentsSection), { ssr: false });
 const AuditSection = dynamic(() => import("./sections/audit").then((m) => m.AuditSection), { ssr: false });
 const SpacesSection = dynamic(() => import("./sections/spaces").then((m) => m.SpacesSection), { ssr: false });
+const MailgunSection = dynamic(() => import("./sections/mailgun").then((m) => m.MailgunSection), { ssr: false });
 const ConnectorsSection = dynamic(() => import("./sections/connectors").then((m) => m.ConnectorsSection), { ssr: false });
 const ContextsSection = dynamic(() => import("./sections/contexts").then((m) => m.ContextsSection), { ssr: false });
 
@@ -77,6 +78,7 @@ const SECTIONS = [
     need: [],
     children: [
       { key: "telegram", label: "Telegram", icon: Send, need: ["admin:connectors:manage"] },
+      { key: "mailgun", label: "Mailgun", icon: Mail, need: ["admin:connectors:manage"] },
     ],
   },
   { key: "contexts", label: "Контексты", icon: BookMarked, need: ["admin:contexts:read"] },
@@ -323,6 +325,7 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
         {current.key === "spaces" && <SpacesSection can={can} />}
+        {current.key === "connectors" && activeChild === "mailgun" && <MailgunSection />}
         {current.key === "connectors" && activeChild === "telegram" && <ConnectorsSection />}
         {current.key === "contexts" && <ContextsSection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}
