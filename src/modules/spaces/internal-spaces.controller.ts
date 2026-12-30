@@ -1,4 +1,12 @@
-import { Controller, Get, Param, VERSION_NEUTRAL } from '@nestjs/common';
+import { WorkspaceActions } from './workspace-actions.service';
+import {
+  Body,
+  Post,
+  Controller,
+  Get,
+  Param,
+  VERSION_NEUTRAL,
+} from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { Internal } from '@modules/technical-accounts/internal.decorator';
 import { SpacesService } from './spaces.service';
@@ -7,7 +15,16 @@ import { SpacesService } from './spaces.service';
 @ApiTags('Internal')
 @Controller({ path: 'internal/v1', version: VERSION_NEUTRAL })
 export class InternalSpacesController {
-  constructor(private readonly spaces: SpacesService) {}
+  constructor(
+    private readonly spaces: SpacesService,
+    private readonly actions: WorkspaceActions,
+  ) {}
+
+  @Post('workspace/actions')
+  @Internal('internal:runtime')
+  runAction(@Body() raw: unknown) {
+    return this.actions.run(raw);
+  }
 
   @Get('spaces/:id')
   @Internal('internal:runtime')

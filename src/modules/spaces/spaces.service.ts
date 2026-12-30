@@ -98,6 +98,14 @@ export class SpacesService {
     return this.config.getOrThrow('cortex', { infer: true });
   }
 
+  // Chat batches share a transaction with their receipt and the existing UI mutations.
+  private mutate<T>(
+    tx: EntityManager | undefined,
+    work: (manager: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    return tx ? work(tx) : this.ds.transaction(work);
+  }
+
   async create(
     actor: User,
     dto: {
@@ -106,6 +114,7 @@ export class SpacesService {
       description?: string;
       quotaBytes?: number;
     },
+    tx?: EntityManager,
   ) {
     if (
       !hasPermission(actor, 'space:create') &&
@@ -125,7 +134,7 @@ export class SpacesService {
     const explicitSlug = dto.slug?.trim();
     const baseSlug = explicitSlug ?? slugifySpaceTitle(title);
 
-    const createdId = await this.ds.transaction(async (m) => {
+    const createdId = await this.mutate(tx, async (m) => {
       let finalSlug = baseSlug;
       const existing = await m.getRepository(Space).findOneBy({
         tenant,
@@ -173,7 +182,7 @@ export class SpacesService {
       return id;
     });
 
-    return this.buildSpaceCard(this.ds.manager, createdId, actor);
+    return this.buildSpaceCard(tx ?? this.ds.manager, createdId, actor);
   }
 
   async listForUser(userId: number) {
@@ -336,8 +345,9 @@ export class SpacesService {
     spaceId: string,
     actor: User,
     dto: { title?: string; description?: string; quotaBytes?: number },
+    tx?: EntityManager,
   ) {
-    await this.ds.transaction(async (m) => {
+    await this.mutate(tx, async (m) => {
       const space = await this.lockActiveSpaceForOwner(m, spaceId, actor);
       if (dto.title !== undefined) {
         const nextTitle = dto.title.trim();
@@ -364,11 +374,16 @@ export class SpacesService {
         details: { title: space.title },
       });
     });
-    return this.buildSpaceCard(this.ds.manager, spaceId, actor);
+    return this.buildSpaceCard(tx ?? this.ds.manager, spaceId, actor);
   }
 
-  async archive(spaceId: string, actor: User, reason?: string | null) {
-    await this.ds.transaction(async (m) => {
+  async archive(
+    spaceId: string,
+    actor: User,
+    reason?: string | null,
+    tx?: EntityManager,
+  ) {
+    await this.mutate(tx, async (m) => {
       const space = await m.getRepository(Space).findOne({
         where: { id: spaceId, tenant: this.cortex.tenant },
         lock: { mode: 'pessimistic_write' },
@@ -401,8 +416,9 @@ export class SpacesService {
     spaceId: string,
     actor: User,
     dto: { userId: number; role: SpaceRole },
+    tx?: EntityManager,
   ) {
-    await this.ds.transaction(async (m) => {
+    await this.mutate(tx, async (m) => {
       await this.lockActiveSpaceForOwner(m, spaceId, actor);
       const target = await m.getRepository(User).findOne({
         where: { id: dto.userId },
@@ -449,7 +465,7 @@ export class SpacesService {
         role: dto.role,
       });
     });
-    return this.buildSpaceCard(this.ds.manager, spaceId, actor);
+    return this.buildSpaceCard(tx ?? this.ds.manager, spaceId, actor);
   }
 
   async updateMemberRole(
@@ -457,8 +473,9 @@ export class SpacesService {
     actor: User,
     targetUserId: number,
     nextRole: SpaceRole,
+    tx?: EntityManager,
   ) {
-    await this.ds.transaction(async (m) => {
+    await this.mutate(tx, async (m) => {
       const space = await this.lockActiveSpaceForOwner(m, spaceId, actor);
       const member = await m.getRepository(SpaceMember).findOneBy({
         spaceId,
@@ -509,11 +526,16 @@ export class SpacesService {
         role: nextRole,
       });
     });
-    return this.buildSpaceCard(this.ds.manager, spaceId, actor);
+    return this.buildSpaceCard(tx ?? this.ds.manager, spaceId, actor);
   }
 
-  async removeMember(spaceId: string, actor: User, targetUserId: number) {
-    await this.ds.transaction(async (m) => {
+  async removeMember(
+    spaceId: string,
+    actor: User,
+    targetUserId: number,
+    tx?: EntityManager,
+  ) {
+    await this.mutate(tx, async (m) => {
       const space = await this.lockActiveSpaceForOwner(m, spaceId, actor);
       const member = await m.getRepository(SpaceMember).findOneBy({
         spaceId,
@@ -556,7 +578,7 @@ export class SpacesService {
         userId: userRef(targetUserId),
       });
     });
-    return this.buildSpaceCard(this.ds.manager, spaceId, actor);
+    return this.buildSpaceCard(tx ?? this.ds.manager, spaceId, actor);
   }
 
   async addAgent(spaceId: string, actor: User, agentId: string) {

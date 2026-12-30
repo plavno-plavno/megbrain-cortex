@@ -7,6 +7,7 @@ import { Space } from './entities/space.entity';
 import { SpaceMember } from './entities/space-member.entity';
 import { SpaceAgent } from './entities/space-agent.entity';
 import { SpaceConnection } from './entities/space-connection.entity';
+import { WorkspaceActions } from './workspace-actions.service';
 import { SpacesService } from './spaces.service';
 import { SpacesController } from './spaces.controller';
 import { AdminSpacesController } from './admin-spaces.controller';
@@ -29,7 +30,7 @@ import { InternalSpacesController } from './internal-spaces.controller';
     AdminSpacesController,
     InternalSpacesController,
   ],
-  providers: [SpacesService],
+  providers: [SpacesService, WorkspaceActions],
   exports: [SpacesService],
 })
 export class SpacesModule {}
