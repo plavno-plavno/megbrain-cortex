@@ -1,3 +1,5 @@
+import { MailerModule } from '@modules/mailer/mailer.module';
+import { GoogleRequestsController } from './google-approval';
 import { DirectorySettingsModule } from '@modules/directory/directory-settings.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -19,6 +21,7 @@ import { ProvisioningModule } from '@modules/provisioning/provisioning.module';
 
 @Module({
   imports: [
+    MailerModule,
     AuthModule,
     UsersModule,
     SessionModule,
@@ -29,7 +32,7 @@ import { ProvisioningModule } from '@modules/provisioning/provisioning.module';
     DirectorySettingsModule,
     TypeOrmModule.forFeature([OAuthClientEntity, OAuthConsentEntity]),
   ],
-  controllers: [OAuthController],
+  controllers: [OAuthController, GoogleRequestsController],
   providers: [
     SsoService,
     OidcClient,

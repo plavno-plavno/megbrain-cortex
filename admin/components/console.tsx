@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Blocks, BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Send, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
+import { ListChecks, Blocks, BookMarked, Bot, BrainCircuit, Cable, ChevronDown, Database, FolderTree, Gauge, Languages, Layers, LogOut, Network, PlugZap, ScrollText, Mail, Send, Settings, ShieldCheck, Users, Wrench, type LucideIcon } from "lucide-react";
 import { api, ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { applyLanguage, DEFAULT_LANGUAGE } from "@/lib/language";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { RollingText } from "@/components/ui/rolling-text";
 import { VideoWordmark } from "@/components/ui/wordmark";
 // Sections and editors are lazy-loaded on demand so the initial bundle stays small.
+const TasksSection = dynamic(() => import("./sections/tasks").then((m) => m.TasksSection), { ssr: false });
 const UsersSection = dynamic(() => import("./sections/users").then((m) => m.UsersSection), { ssr: false });
 const RolesSection = dynamic(() => import("./sections/roles").then((m) => m.RolesSection), { ssr: false });
 const AgentsSection = dynamic(() => import("./sections/agents").then((m) => m.AgentsSection), { ssr: false });
@@ -19,6 +20,7 @@ const DatabasesSection = dynamic(() => import("./sections/databases").then((m) =
 const DepartmentsSection = dynamic(() => import("./sections/departments").then((m) => m.DepartmentsSection), { ssr: false });
 const AuditSection = dynamic(() => import("./sections/audit").then((m) => m.AuditSection), { ssr: false });
 const SpacesSection = dynamic(() => import("./sections/spaces").then((m) => m.SpacesSection), { ssr: false });
+const MailgunSection = dynamic(() => import("./sections/mailgun").then((m) => m.MailgunSection), { ssr: false });
 const ConnectorsSection = dynamic(() => import("./sections/connectors").then((m) => m.ConnectorsSection), { ssr: false });
 const ContextsSection = dynamic(() => import("./sections/contexts").then((m) => m.ContextsSection), { ssr: false });
 
@@ -77,6 +79,7 @@ const SECTIONS = [
     need: [],
     children: [
       { key: "telegram", label: "Telegram", icon: Send, need: ["admin:connectors:manage"] },
+      { key: "mailgun", label: "Mailgun", icon: Mail, need: ["admin:connectors:manage"] },
     ],
   },
   { key: "contexts", label: "Контексты", icon: BookMarked, need: ["admin:contexts:read"] },
@@ -97,6 +100,9 @@ const SECTIONS = [
     label: "Инструменты",
     icon: Wrench,
     need: ["admin:tools:read"],
+  },
+  {
+    key: "tasks", label: "Фоновые поручения", icon: ListChecks, need: ["admin:users:read"],
   },
   {
     key: "audit",
@@ -319,10 +325,12 @@ function ConsoleBody({ error, onLanguage }: { error?: string; onLanguage: (l: st
       <main className="min-w-0 flex-1" key={current.key === "agents" && !sub?.endsWith("/edit") ? "agents" : `${current.key}/${sub ?? ""}`}>
         {current.key === "agents" && sub?.endsWith("/edit") ? <BuilderEditor agentId={sub.slice(0, -5)} me={access.user.id} canEdit={can("admin:agents:edit")} canPublish={can("admin:agents:publish")} /> : null}
         {current.key === "users" && <UsersSection can={can} />}
+        {current.key === "tasks" && <TasksSection can={can} />}
         {current.key === "departments" && <DepartmentsSection can={can} />}
         {current.key === "roles" && <RolesSection can={can} />}
         {current.key === "agents" && !sub?.endsWith("/edit") ? <AgentsSection can={can} openId={sub ?? undefined} /> : null}
         {current.key === "spaces" && <SpacesSection can={can} />}
+        {current.key === "connectors" && activeChild === "mailgun" && <MailgunSection />}
         {current.key === "connectors" && activeChild === "telegram" && <ConnectorsSection />}
         {current.key === "contexts" && <ContextsSection can={can} />}
         {current.key === "databases" && <DatabasesSection can={can} />}

@@ -89,6 +89,8 @@ interface Diff {
   current: { spec: AgentSpecLike; texts: Texts; run: string[] } | null;
 }
 interface Check {
+  requiresReview?: boolean;
+  revision?: number;
   valid: boolean;
   errors: Issue[];
   warnings: Issue[];
@@ -395,6 +397,7 @@ function Editor({
   const refreshChecks = useCallback(async () => {
     const id = encodeURIComponent(summary.id);
     const [c, s] = await Promise.all([api<Check>(`/admin/agents/${id}/draft/validate`, { method: "POST", body: {} }), api<string | { text: string }>(`/admin/agents/${id}/draft/spec`).catch(() => "")]);
+    if (c.revision !== undefined && c.revision !== revision.current) return;
     setCheck(c);
     setSpecText(typeof s === "string" ? s : JSON.stringify(s, null, 2));
   }, [summary.id]);
@@ -453,19 +456,23 @@ function Editor({
   const View = SECTION_VIEW[active];
   const nextVersion = (summary.versions[0]?.version ?? 0) + 1;
   const inReview = state.state === "review";
-  const iSubmitted = state.submittedBy === me;
+  const iSubmitted = state.submittedBy === me || (inReview && draft.updatedBy === me);
+  const job = form.capabilities.canCreateWatch;
+  const requiresReview = job
+    ? !canPublish || check?.revision !== revision.current || check?.requiresReview !== false
+    : dangers.length > 0;
   const busy = save.kind === "saving" || save.kind === "dirty";
   const sectionErrors = errors.filter((e) => sectionOf(e.path) === active);
 
   const doPublish = async (note: string) => {
     try {
-      const r = await api<{ state: "published"; version: number } | { state: "review" }>(`/admin/agents/${encodeURIComponent(summary.id)}/draft/publish`, {
+      const r = await api<{ state: "published"; version: number } | { state: "review" }>(`/admin/agents/${encodeURIComponent(summary.id)}/draft/${canPublish ? "publish" : "submit-job"}`, {
         method: "POST",
         body: { note: note || undefined, revision: revision.current },
       });
       if (r.state === "review") {
         setState({ state: "review", submittedBy: me, note, reviewNote: null });
-        setMsg({ tone: "ok", text: t("Стало опаснее — черновик отправлен на проверку. Опубликует другой человек с правом публикации.") });
+        setMsg({ tone: "ok", text: t("Черновик отправлен на проверку. Его может опубликовать другой пользователь с правом публикации.") });
       } else {
         setMsg({ tone: "ok", text: t("Опубликована v{version}.", { version: r.version }) });
         await reload();
@@ -536,9 +543,9 @@ function Editor({
                     {t("Одобрить и опубликовать")}
                   </Button>
                 </>
-              ) : canPublish && !readOnly ? (
-                <Button onClick={() => setPublish(true)} disabled={busy || errors.length > 0 || save.kind === "conflict" || (inReview && iSubmitted)} data-testid="publish-open">
-                  {inReview && iSubmitted ? t("Ждёт проверки") : dangers.length ? t("Отправить на проверку") : t("Опубликовать")}
+              ) : (canPublish || job) && !readOnly ? (
+                <Button onClick={() => setPublish(true)} disabled={busy || errors.length > 0 || save.kind === "conflict" || inReview || (job && check?.revision !== revision.current)} data-testid="publish-open">
+                  {inReview ? t("Ждёт проверки") : requiresReview ? t("Отправить на проверку") : t("Опубликовать")}
                 </Button>
               ) : null}
             </>
@@ -561,7 +568,7 @@ function Editor({
           <View />
           {active === "basics" ? <Versions summary={summary} canPublish={canPublish} onRollback={setRollback} /> : null}
         </BuilderShell>
-        <PublishDialog open={publish} onOpenChange={setPublish} dangers={dangers} nextVersion={nextVersion} onSubmit={doPublish} />
+        <PublishDialog review={requiresReview} open={publish} onOpenChange={setPublish} dangers={dangers} nextVersion={nextVersion} onSubmit={doPublish} />
         {rejecting ? (
           <Confirm
             title={t("Отклонить черновик?")}

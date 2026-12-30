@@ -1,3 +1,9 @@
+import {
+  RecurringService,
+  InternalTasksController,
+  MyTasksController,
+  AdminTasksController,
+} from './recurring';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DepartmentsModule } from '@modules/departments/department.module';
@@ -15,8 +21,14 @@ import { ObservabilityController } from './observability.controller';
     DepartmentsModule,
     TypeOrmModule.forFeature([AgentRun, AgentRunEvent, AgentWatch, UsageDaily]),
   ],
-  controllers: [ObservabilityController],
+  controllers: [
+    ObservabilityController,
+    InternalTasksController,
+    MyTasksController,
+    AdminTasksController,
+  ],
   providers: [
+    RecurringService,
     ObservabilityIngestService,
     ObservabilityConsumer,
     ObservabilityService,

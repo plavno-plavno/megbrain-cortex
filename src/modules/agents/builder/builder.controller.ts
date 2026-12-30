@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Permission } from '@utils/decorators/permission.decorator';
+import { hasPermission } from '@utils/has-permission';
 import { User } from '@usersModule/entities/user.entity';
 import { BuilderService, type DraftInput } from './builder.service';
 import { BuilderAssistantService } from './builder-assistant.service';
@@ -136,8 +137,12 @@ export class BuilderController {
   @Post(':agentId/draft/validate')
   @HttpCode(200)
   @Permission(EDIT)
-  validate(@Param('agentId') agentId: string) {
-    return this.builder.validateDraft(agentId);
+  validate(@Param('agentId') agentId: string, @Request() req: { user: User }) {
+    return this.builder.validateDraft(
+      agentId,
+      req.user.id,
+      hasPermission(req.user, PUBLISH.name),
+    );
   }
 
   @Get(':agentId/draft/diff')
@@ -169,6 +174,17 @@ export class BuilderController {
     @Param('version', ParseIntPipe) version: number,
   ) {
     return this.builder.versionContent(agentId, version);
+  }
+
+  @Post(':agentId/draft/submit-job')
+  @HttpCode(200)
+  @Permission(EDIT)
+  submitJob(
+    @Param('agentId') agentId: string,
+    @Body() b: { note?: string; revision?: number },
+    @Request() req: { user: User },
+  ) {
+    return this.builder.publish(agentId, b ?? {}, req.user.id, 'submitJob');
   }
 
   @Post(':agentId/draft/publish')

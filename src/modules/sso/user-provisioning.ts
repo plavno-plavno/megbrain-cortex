@@ -1,3 +1,10 @@
+import {
+  GOOGLE_ISSUER,
+  GoogleAccessRequired,
+  approvedGoogleIdentity,
+} from './google-approval';
+import { MailgunService } from '@modules/mailer/mailgun';
+import { AuditService } from '@modules/audit/audit.service';
 import { PLACEHOLDER_EMAIL_DOMAIN } from '@modules/profile/contacts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -30,12 +37,23 @@ export class UserProvisioning {
     private readonly policy: PolicyVersionService,
     private readonly outbox: OutboxService,
     private readonly config: ConfigService<AllConfigType>,
+    private readonly audit: AuditService,
+    private readonly mail: MailgunService,
   ) {}
 
   async fromIdentity(
     id: IdentityClaims,
   ): Promise<{ user: User; created: boolean }> {
     const sso = this.config.getOrThrow('sso', { infer: true });
+    const google = sso.oidc?.issuer === GOOGLE_ISSUER;
+    if (google)
+      id = await approvedGoogleIdentity(
+        this.ds,
+        id,
+        sso.googleAutoApproveDomain
+          ? { domain: sso.googleAutoApproveDomain, audit: this.audit }
+          : undefined,
+      );
     const groupsRaw = id[sso.oidc?.groupsClaim ?? 'groups'];
     const groups = Array.isArray(groupsRaw)
       ? groupsRaw.filter((g): g is string => typeof g === 'string')
@@ -43,7 +61,7 @@ export class UserProvisioning {
     const mappedNames = new Set(Object.values(sso.groupRoles).flat());
     const wantedNames = new Set(groups.flatMap((g) => sso.groupRoles[g] ?? []));
 
-    return this.ds.transaction(async (m) => {
+    const result = await this.ds.transaction(async (m) => {
       // Two concurrent first logins for the same employee do not create two users.
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `sso:${id.sub}`,
@@ -63,6 +81,14 @@ export class UserProvisioning {
               withDeleted: true,
             })
           : null);
+      if (
+        google &&
+        user &&
+        (user.ssoSubject !== id.sub ||
+          user.provider !== AuthProvidersEnum.oidc ||
+          user.email?.toLowerCase() !== email)
+      )
+        throw new GoogleAccessRequired(false);
       const created = !user;
       if (user && (user.deletedAt || user.status?.id !== StatusEnum.active)) {
         throw new UserDisabledError();
@@ -113,5 +139,10 @@ export class UserProvisioning {
       }
       return { user, created };
     });
+    if (google && result.created && id.automatic === true && id.email) {
+      // Sending a welcome message must not hold up OAuth or workspace provisioning.
+      void this.mail.notifyApproval(id.email, sso.publicUrl, true);
+    }
+    return result;
   }
 }

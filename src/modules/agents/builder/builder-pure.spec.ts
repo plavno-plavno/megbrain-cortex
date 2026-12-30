@@ -4,7 +4,12 @@ import {
   type ApprovalPolicy,
 } from '@megabrain/contracts';
 import type { RiskClass } from '@megabrain/contracts/cortex';
-import { approvalWeakened, raisesRisk, riskDelta } from './risk';
+import {
+  approvalWeakened,
+  jobWithinGrants,
+  raisesRisk,
+  riskDelta,
+} from './risk';
 import {
   mentions,
   sectionOf,
@@ -51,6 +56,62 @@ const withApply = (approval?: ApprovalPolicy) =>
       },
     ],
   });
+
+describe('Job executor publication', () => {
+  const job = (approval: ApprovalPolicy = 'always') =>
+    side({
+      ...withApply(approval),
+      capabilities: { canCreateWatch: true, canRunAgents: [] },
+    });
+  const grants = [
+    'agent:run:payments-recon',
+    'connection:use:invoices:invoices.search',
+    'connection:use:invoices:payments.apply',
+  ];
+  const allowed = (
+    next = job(),
+    permissions = grants,
+    lookup: (k: string) => RiskClass | null = classOf,
+  ) =>
+    jobWithinGrants(
+      next,
+      ['accountant'],
+      riskDelta(null, next, lookup),
+      permissions,
+      lookup,
+    );
+  it('checks every grant, including reads', () => {
+    expect(allowed()).toBe(true);
+    for (const grant of grants)
+      expect(
+        allowed(
+          job(),
+          grants.filter((x) => x !== grant),
+        ),
+      ).toBe(false);
+  });
+  it('does not waive confirmation, external, irreversible or unknown tool review', () => {
+    expect(allowed(job('never'))).toBe(false);
+    for (const risk of ['external', 'irreversible', null] as const)
+      expect(allowed(job(), grants, () => risk)).toBe(false);
+  });
+  it('does not cover increasing the token budget', () => {
+    const next = job();
+    const before = side({
+      ...next.spec,
+      limits: { ...next.spec.limits, maxTokens: 100000 },
+    });
+    expect(
+      jobWithinGrants(
+        next,
+        before.run,
+        riskDelta(before, next, classOf),
+        grants,
+        classOf,
+      ),
+    ).toBe(false);
+  });
+});
 
 describe('«Стало опаснее» (riskDelta)', () => {
   it('новый инструмент записи, внешнего и необратимого класса — опаснее; чтения — нет', () => {

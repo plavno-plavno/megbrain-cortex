@@ -1,5 +1,6 @@
 "use client";
 
+import { GoogleRequests } from "./google-requests";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ChevronRight, RotateCcw, UserRound } from "lucide-react";
 import { api, ApiError, fmt, type Page as PageOf } from "@/lib/api";
@@ -109,6 +110,7 @@ export function UsersSection({ can }: { can: Can }) {
   if (open !== null) return <UserCardView id={open} can={can} roles={roles.page?.data ?? []} lines={depts.lines} onBack={() => (setOpen(null), void list.reload())} />;
   return (
     <Page testId="users" title={t("Пользователи")} lead={t("Сотрудники клиента, их роли и состояние.")}>
+      {can("admin:users:update") && <GoogleRequests />}
       <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
         <Field label={t("Поиск по имени или почте")} value={q} onChange={(v) => (setQ(v), setP(1))} testId="users-search" />
         <Pills
