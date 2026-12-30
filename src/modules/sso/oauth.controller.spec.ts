@@ -10,8 +10,8 @@ describe('Google sign-in page', () => {
     {
       oidcEnabled: true,
       googleEnabled: true,
-      validate: async () => ({}),
-      startOidc: async () => providerUrl,
+      validate: jest.fn().mockResolvedValue({}),
+      startOidc: jest.fn().mockResolvedValue(providerUrl),
     } as unknown as SsoService,
     {} as DynamicClientsService,
   );
