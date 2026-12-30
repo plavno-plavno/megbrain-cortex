@@ -32,12 +32,16 @@ const r = {
 };
 function setup(db: unknown) {
   const signal = jest.fn();
+  const removeSchedule = jest.fn();
   const service = new RecurringService(
     db as never,
     { getOrThrow: () => ({ tenant: 'acme' }) } as never,
     {
       getClient: () =>
-        Promise.resolve({ workflow: { getHandle: () => ({ signal }) } }),
+        Promise.resolve({
+          workflow: { getHandle: () => ({ signal }) },
+          schedule: { getHandle: () => ({ delete: removeSchedule }) },
+        }),
     } as never,
     { record: jest.fn() } as never,
     {
@@ -45,7 +49,7 @@ function setup(db: unknown) {
         Promise.resolve({ kind: 'departments', departmentIds: [3] }),
     } as never,
   );
-  return { service, signal };
+  return { service, signal, removeSchedule };
 }
 it('скрывает данные от администратора и отмечает зависший запуск', () => {
   const row = {
@@ -120,7 +124,7 @@ it('отклоняет чужую организацию и неизвестны
         'CREATE TABLE space_member (space_id varchar,subject_type varchar,subject_id int,role varchar)',
       );
       await runner.query('INSERT INTO "user" VALUES (42,3),(43,4)');
-      const { service, signal } = setup(runner.manager);
+      const { service, signal, removeSchedule } = setup(runner.manager);
       await service.record(r);
       await service.record({
         ...r,
@@ -181,6 +185,62 @@ it('отклоняет чужую организацию и неизвестны
       ).rejects.toThrow(ForbiddenException);
       await runner.query('DELETE FROM space_member WHERE subject_id=43');
       expect((await list(43)).map((t) => t.id)).not.toContain(r.id);
+
+      const remove = { id: r.id, command: 'delete', revision: 28 };
+      await expect(service.control(remove, 42)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.control(remove, 44)).rejects.toThrow(
+        NotFoundException,
+      );
+      await runner.query(
+        "INSERT INTO space_member VALUES ('one','user',42,'editor')",
+      );
+      await expect(
+        service.control({ ...remove, revision: 27 }, 42),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        service.control(remove, 42, undefined, true),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(service.control(remove, 42, {} as never)).rejects.toThrow(
+        ForbiddenException,
+      );
+      signal.mockClear().mockRejectedValueOnce(new Error('offline'));
+      await expect(service.control(remove, 42)).rejects.toThrow('offline');
+      expect(await list(42)).toHaveLength(1);
+      await service.control(remove, 42);
+      expect(signal).toHaveBeenLastCalledWith('cancel', {
+        reason: 'job_deleted',
+      });
+      await service.control(remove, 42);
+      expect(signal).toHaveBeenCalledTimes(2);
+      await service.record({ ...shared, revision: 29, status: 'waiting' });
+      expect(await list(42)).toHaveLength(0);
+      expect(await list(44)).toHaveLength(0);
+      expect(await service.list(42)).toHaveLength(0);
+      expect(await service.list(undefined, {} as never)).toHaveLength(0);
+      expect(await service.event({ ...r.source, eventId: 'after' })).toEqual({
+        matched: 0,
+      });
+      expect(
+        await runner.query(
+          'SELECT report,history FROM recurring_task WHERE id=$1',
+          [r.id],
+        ),
+      ).toEqual([{ report: { status: 'deleted' }, history: [] }]);
+      const second = r.id.replace(/a{32}/, 'b'.repeat(32));
+      await service.record({
+        ...r,
+        id: second,
+        owner: 'user:43',
+        revision: 4,
+        status: 'completed',
+        trigger: { kind: 'cron', expression: '0 12 * * *' },
+      });
+      await service.control({ ...remove, id: second, revision: 4 }, 43);
+      expect(removeSchedule).toHaveBeenCalledTimes(1);
+      expect(signal).toHaveBeenCalledTimes(2);
+      expect(await list(43)).toHaveLength(0);
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction();
       await runner.release();
@@ -211,7 +271,7 @@ it('passes the new interval only for a valid creator edit', async () => {
     trigger: { kind: 'interval', everyMinutes: 10 },
   };
   const { service, signal } = setup({
-    query: async () => [{ report: row }],
+    query: () => Promise.resolve([{ report: row }]),
     transaction: async (fn: (m: unknown) => Promise<void>) => fn({}),
   });
   const edit = {

@@ -1,4 +1,7 @@
-import { WorkflowNotFoundError } from '@temporalio/client';
+import {
+  ScheduleNotFoundError,
+  WorkflowNotFoundError,
+} from '@temporalio/client';
 import {
   BadRequestException,
   Body,
@@ -65,7 +68,9 @@ const report = z.strictObject({
     })
     .optional(),
   aggregate: z.enum(['sum', 'count', 'min', 'max']).optional(),
-  predicate: z.enum(['changed', 'always', 'present', 'equals', 'above', 'below']).optional(),
+  predicate: z
+    .enum(['changed', 'always', 'present', 'equals', 'above', 'below'])
+    .optional(),
   mode: z.enum(['code', 'agent', 'hybrid']),
   trigger: z.object({
     kind: z.enum(['at', 'daily', 'interval', 'event', 'cron']),
@@ -129,6 +134,7 @@ const command = z.object({
     'restart',
     'approve',
     'cancel',
+    'delete',
     'reschedule',
   ]),
   everyMinutes: z.number().int().min(5).max(43200).optional(),
@@ -229,7 +235,8 @@ export class RecurringService {
       VALUES ($1,$2,$3,$4,$5::jsonb,jsonb_build_array($6::jsonb))
       ON CONFLICT (tenant,id) DO UPDATE SET revision=EXCLUDED.revision,report=EXCLUDED.report,updated_at=now(),
         history=(CASE WHEN jsonb_array_length(t.history)>=20 THEN t.history-0 ELSE t.history END) || EXCLUDED.history
-      WHERE t.owner_id=EXCLUDED.owner_id AND t.revision<EXCLUDED.revision`,
+      WHERE t.owner_id=EXCLUDED.owner_id AND t.revision<EXCLUDED.revision
+        AND t.report->>'status' <> 'deleted'`,
       [
         this.tenant,
         r.id,
@@ -249,7 +256,7 @@ export class RecurringService {
     includeSpace = false,
   ) {
     const args: unknown[] = [this.tenant];
-    let where = 't.tenant=$1';
+    let where = "t.tenant=$1 AND t.report->>'status' <> 'deleted'";
     const scoped = includeSpace && !admin && id !== undefined;
     if (id !== undefined) {
       args.push(id);
@@ -277,10 +284,74 @@ export class RecurringService {
     return rows.map((row) => taskView(row, !!admin, scoped ? id : undefined));
   }
 
+  // The owner and revision are checked under the same lock as the tombstone.
+  // A late worker report (including the final cancellation) must not recreate a job.
+  private async remove(id: string, actor: number, revision: number) {
+    return this.db.transaction(async (m) => {
+      const rows: Row[] = await m.query(
+        `SELECT t.report FROM recurring_task t ${membership('$3')}
+         WHERE t.tenant=$1 AND t.id=$2 AND t.owner_id=$3
+         AND (NOT (${shared}) OR sm.subject_id IS NOT NULL)
+         FOR UPDATE OF t`,
+        [this.tenant, id, actor],
+      );
+      const r = rows[0]?.report;
+      if (!r) throw new NotFoundException();
+      if (String(r.status) === 'deleted') return { ok: true };
+      if (r.revision !== revision) throw new ConflictException();
+
+      await m.query(
+        `UPDATE recurring_task SET report='{"status":"deleted"}'::jsonb,
+         history='[]'::jsonb, updated_at=now()
+         WHERE tenant=$1 AND id=$2 AND owner_id=$3`,
+        [this.tenant, id, actor],
+      );
+      await this.audit.record(m, {
+        actor: userRef(actor),
+        action: 'task.delete',
+        subjectType: 'task',
+        subjectId: id,
+        details: { revision, status: r.status },
+      });
+
+      const calendar = r.trigger.kind === 'daily' || r.trigger.kind === 'cron';
+      if (calendar || !terminal.includes(r.status)) {
+        const client = await this.temporal.getClient();
+        if (!terminal.includes(r.status)) {
+          // Unlike taskControl, cancel remains effective if the workflow has
+          // advanced while its latest report is waiting for our row lock.
+          try {
+            await client.workflow
+              .getHandle(id)
+              .signal('cancel', { reason: 'job_deleted' });
+          } catch (error) {
+            if (!(error instanceof WorkflowNotFoundError)) throw error;
+          }
+        }
+        if (calendar) {
+          // Also clean up schedules orphaned by a previously closed workflow.
+          try {
+            await client.schedule
+              .getHandle('daily-' + id.replaceAll('/', '-'))
+              .delete();
+          } catch (error) {
+            if (!(error instanceof ScheduleNotFoundError)) throw error;
+          }
+        }
+      }
+      return { ok: true };
+    });
+  }
+
   async control(raw: unknown, actor: number, admin?: User, fromChat = false) {
     const c = parse(command, raw);
     if ((c.command === 'reschedule') !== (c.everyMinutes !== undefined))
       throw new BadRequestException();
+    if (c.command === 'delete') {
+      if (admin || fromChat) throw new ForbiddenException();
+      if (!c.revision) throw new BadRequestException();
+      return this.remove(c.id, actor, c.revision);
+    }
     if (c.command === 'reschedule') {
       if (admin) throw new ForbiddenException();
       if (c.revision === undefined) throw new BadRequestException();
@@ -303,7 +374,7 @@ export class RecurringService {
       [this.tenant, c.id, admin ? null : actor],
     );
     const r = rows[0]?.report;
-    if (!r) throw new NotFoundException();
+    if (!r || String(r.status) === 'deleted') throw new NotFoundException();
     if (
       !admin &&
       actor !== parseUserRef(r.owner) &&
