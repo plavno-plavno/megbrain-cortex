@@ -197,6 +197,10 @@ export class SpacesService {
       created_at: Date;
       updated_at: Date;
       role: SpaceRole;
+      membership_id: number;
+      added_by: string;
+      added_at: Date;
+      inviter_name: string | null;
       owner_id: number;
       owner_email: string;
       owner_first_name: string | null;
@@ -207,7 +211,8 @@ export class SpacesService {
     }[] = await this.ds.query(
       `SELECT s."id", s."slug", s."title", s."description", s."status", s."orphaned",
               s."quota_bytes", s."created_at", s."updated_at", s."owner_id",
-              sm."role",
+              sm."role", sm."id" AS membership_id, sm."added_by", sm."added_at",
+              NULLIF(TRIM(CONCAT_WS(' ', inviter."firstName", inviter."lastName")), '') AS inviter_name,
               u."email" AS owner_email, u."firstName" AS owner_first_name, u."lastName" AS owner_last_name,
               (SELECT COUNT(*)::int FROM "space_member" x WHERE x."space_id" = s."id") AS member_count,
               (SELECT COUNT(*)::int FROM "space_agent" x WHERE x."space_id" = s."id") AS agent_count,
@@ -215,6 +220,7 @@ export class SpacesService {
          FROM "space_member" sm
          JOIN "space" s ON s."id" = sm."space_id"
          JOIN "user" u ON u."id" = s."owner_id"
+         LEFT JOIN "user" inviter ON inviter."id" = substring(sm."added_by" from '^user:([0-9]{1,10})$')::bigint
         WHERE sm."subject_type" = 'user'
           AND sm."subject_id" = $1
           AND s."tenant" = $2
@@ -232,6 +238,16 @@ export class SpacesService {
         orphaned: r.orphaned,
         quotaBytes: Number(r.quota_bytes),
         role: r.role,
+        // This is the recipient's membership, not the current space owner's identity.
+        ...(r.added_by !== userRef(userId) && parseUserRef(r.added_by)
+          ? {
+              invitation: {
+                id: r.membership_id,
+                addedAt: r.added_at,
+                inviter: r.inviter_name,
+              },
+            }
+          : {}),
         owner: {
           id: r.owner_id,
           ref: userRef(r.owner_id),

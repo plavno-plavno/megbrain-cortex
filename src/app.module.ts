@@ -1,3 +1,4 @@
+import { ReleaseController } from '@modules/client-updates/release.controller';
 import { McpModule } from '@modules/mcp/mcp.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
@@ -149,6 +150,7 @@ export const ModulesRunning = [
     }),
     ...ModulesRunning,
   ],
+  controllers: [ReleaseController],
   providers: [
     // Global guards: every route requires a two-factor-aware JWT and, when
     // @Permission metadata is declared, the matching role permission.
