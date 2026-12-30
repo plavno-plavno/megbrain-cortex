@@ -1,3 +1,4 @@
+import { MailgunService } from './mailgun';
 import { Injectable } from '@nestjs/common';
 import fs from 'node:fs/promises';
 import { ConfigService } from '@nestjs/config';
@@ -8,7 +9,10 @@ import { AllConfigType } from 'src/config/config.type';
 @Injectable()
 export class MailerService {
   private readonly transporter: nodemailer.Transporter;
-  constructor(private readonly configService: ConfigService<AllConfigType>) {
+  constructor(
+    private readonly mailgun: MailgunService,
+    private readonly configService: ConfigService<AllConfigType>,
+  ) {
     this.transporter = nodemailer.createTransport({
       host: configService.get('mail.host', { infer: true }),
       port: configService.get('mail.port', { infer: true }),
@@ -38,6 +42,15 @@ export class MailerService {
       })(context);
     }
 
+    if (
+      await this.mailgun.sendSystem({
+        to: mailOptions.to,
+        subject: mailOptions.subject,
+        text: mailOptions.text,
+        html: mailOptions.html || html,
+      })
+    )
+      return;
     await this.transporter.sendMail({
       ...mailOptions,
       from: mailOptions.from

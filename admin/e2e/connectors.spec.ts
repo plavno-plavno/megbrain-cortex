@@ -46,3 +46,46 @@ test("без права управления скрыты и Telegram, и пус
   await expect(page.getByTestId("nav-group-connectors")).toHaveCount(0);
   await expect(page.getByTestId("connectors")).toHaveCount(0);
 });
+
+test("Mailgun показывает ограничения и отправляет письмо только после нажатия", async ({ page }) => {
+  await access(page, ["admin:connectors:manage"]);
+  const sent: unknown[] = [];
+  await page.route("**/api/admin/connectors/mailgun", route => route.fulfill({
+    json: { configured: true, region: "us", from: "tester@example.org", domain: "example.org", sandbox: true, system: false, approvals:true },
+  }));
+  await page.route("**/api/admin/connectors/mailgun/send", route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { accepted: true } });
+  });
+  await page.goto("/connectors/mailgun");
+  await expect(page.getByTestId("nav-connectors-mailgun")).toHaveAttribute("aria-current","page");
+  await expect(page.getByText(/Тестовый домен/)).toBeVisible();
+  await expect(page.locator("input[name=approvals]")).toBeChecked();
+  await expect(page.locator("input[name=key]")).toHaveValue("");
+  await page.locator("input[name=to]").fill("test@example.org");
+  await page.locator("input[name=subject]").fill("Test");
+  await page.locator("textarea[name=text]").fill("Hello");
+  expect(sent).toHaveLength(0);
+  await page.getByRole("button",{name:"Отправить письмо"}).click();
+  await expect(page.getByText(/принял письмо/)).toBeVisible();
+  expect(sent).toEqual([{to:"test@example.org",subject:"Test",text:"Hello"}]);
+});
+
+test("Одобрение заявки Google в разделе пользователей",async({page})=>{
+  await access(page,["admin:users:read","admin:users:update"]);
+  await page.route(/\/api\/admin\/(roles|users)\?/,route=>route.fulfill({json:{data:[],total:0,page:1,limit:25}}));
+  let approved=false;
+  await page.route("**/api/admin/google-requests",route=>route.fulfill({json:{enabled:true,autoApproveDomain:"example.net",items:approved?[]:[{id:"a",email:"user@example.org",requestedAt:new Date().toISOString()}]}}));
+  await page.route("**/api/admin/google-requests/a/approved",route=>{
+    approved=true;
+    return route.fulfill({json:{state:"approved",notification:"queued"}});
+  });
+  await page.goto("/users");
+  const queue=page.getByTestId("google-requests");
+  await expect(queue.getByText("user@example.org")).toBeVisible();
+  await queue.getByRole("button",{name:"Одобрить"}).click();
+  await expect(queue.getByText("Новых заявок нет")).toBeVisible();
+  await expect(queue.getByText("@example.net")).toBeVisible();
+  await expect(queue.getByText(/Mailgun принял письмо/)).toBeVisible();
+  expect(approved).toBe(true);
+});

@@ -1,5 +1,5 @@
 import { registerAs } from '@nestjs/config';
-import { IsOptional, IsString, IsUrl } from 'class-validator';
+import { isFQDN, IsOptional, IsString, IsUrl } from 'class-validator';
 import validateConfig from 'src/utils/validate-config';
 
 /** Public OAuth client of cortex: desktop client, admin console. */
@@ -22,6 +22,7 @@ export type SsoConfig = {
   /** Mapping of client directory groups to cortex roles: `group → [roles]`. */
   groupRoles: Record<string, string[]>;
   /** Role for an employee with no mapped groups. */
+  googleAutoApproveDomain?: string;
   defaultRole: string;
   clients: OAuthClient[];
 };
@@ -70,6 +71,15 @@ export default registerAs<SsoConfig>('sso', () => {
       'CORTEX_OIDC_CLIENT_ID is required with CORTEX_OIDC_ISSUER',
     );
   }
+  const googleAutoApproveDomain =
+    e.CORTEX_GOOGLE_AUTO_APPROVE_DOMAIN?.trim().toLowerCase();
+  if (
+    googleAutoApproveDomain &&
+    (!isFQDN(googleAutoApproveDomain) ||
+      googleAutoApproveDomain === 'gmail.com' ||
+      googleAutoApproveDomain === 'googlemail.com')
+  )
+    throw new Error('Invalid Google Workspace domain');
   const extraAdmin = e.CORTEX_ADMIN_REDIRECT_URI
     ? [{ id: 'megabrain-admin', redirectUris: [e.CORTEX_ADMIN_REDIRECT_URI] }]
     : [];
@@ -94,6 +104,7 @@ export default registerAs<SsoConfig>('sso', () => {
       e.CORTEX_OIDC_GROUP_ROLES,
       {},
     ),
+    googleAutoApproveDomain,
     defaultRole: e.CORTEX_DEFAULT_ROLE || 'employee',
     clients: [
       ...parseJson<OAuthClient[]>(

@@ -5,6 +5,11 @@ import {
   type ApprovalPolicy,
 } from '@megabrain/contracts';
 import type { RiskClass } from '@megabrain/contracts/cortex';
+import {
+  agentRunPermission,
+  hasGrant,
+  toolPermission,
+} from '@modules/authz/permission';
 import { PLATFORM_CLIENT_FACING_TOOL_KEY_SET } from '@modules/tools/platform-tools';
 
 /**
@@ -151,3 +156,46 @@ export function riskDelta(
 
 export const raisesRisk = (changes: readonly RiskChange[]) =>
   changes.some((c) => c.raises);
+
+/** A Job executor may use only its author's existing access. Publishing never
+ * grants access to new roles, delegates to agents or relaxes a write policy. */
+export function jobWithinGrants(
+  next: Side,
+  existingRoles: readonly string[],
+  risks: readonly RiskChange[],
+  grants: readonly string[],
+  classOf: (key: string) => RiskClass | null,
+): boolean {
+  const { spec, run } = next;
+  if (
+    !spec.capabilities.canCreateWatch ||
+    spec.capabilities.canRunAgents.length ||
+    spec.subagents.length ||
+    !hasGrant(grants, agentRunPermission(spec.id)) ||
+    !run.length ||
+    run.some((role) => !existingRoles.includes(role)) ||
+    existingRoles.some((role) => !run.includes(role))
+  )
+    return false;
+
+  if (
+    risks.some(
+      (change) =>
+        change.raises &&
+        change.code !== 'tool_added' &&
+        !(
+          change.code === 'capability_added' &&
+          change.path === 'capabilities.canCreateWatch'
+        ),
+    )
+  )
+    return false;
+
+  return specTools(spec).every(({ key, approval }) => {
+    const risk = classOf(key);
+    return (
+      (risk === 'read' || (risk === 'write' && approval === 'always')) &&
+      hasGrant(grants, toolPermission(key))
+    );
+  });
+}

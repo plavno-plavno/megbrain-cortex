@@ -1,3 +1,4 @@
+import { GOOGLE_ISSUER, GoogleAccessRequired } from './google-approval';
 import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import { createHash } from 'node:crypto';
@@ -128,6 +129,10 @@ export class SsoService {
     return this.config.getOrThrow('sso', { infer: true });
   }
 
+  get googleEnabled() {
+    return this.sso.oidc?.issuer === GOOGLE_ISSUER;
+  }
+
   get oidcEnabled(): boolean {
     return !!this.sso.oidc;
   }
@@ -255,6 +260,7 @@ export class SsoService {
       if (created) this.environment.startInBackground(user.id);
       return this.redirectWithCode(pending, user.id);
     } catch (e) {
+      if (e instanceof GoogleAccessRequired) throw e;
       this.log.warn(`OIDC login rejected: ${(e as Error).message}`);
       const desc =
         e instanceof UserDisabledError ? 'user_disabled' : 'login failed';
