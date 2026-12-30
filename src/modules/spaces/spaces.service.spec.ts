@@ -9,6 +9,26 @@ describe('SpacesService business rules', () => {
     expect(slugifySpaceTitle('!!!')).toBe('space');
   });
 
+  it('registers the committed space from the direct create API', async () => {
+    const transaction = jest.fn().mockResolvedValue('spc_1');
+    const ensure = jest.fn();
+    const svc = new SpacesService(
+      { transaction } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { getOrThrow: () => ({ tenant: 'acme' }) } as never,
+      { ensure } as never,
+    );
+    jest
+      .spyOn(svc as never, 'buildSpaceCard')
+      .mockResolvedValue({ id: 'spc_1' } as never);
+    const actor = { id: 1, roles: [{ name: 'superuser' }] } as never;
+    await svc.create(actor, { title: 'Test' });
+    expect(ensure).toHaveBeenCalledWith('spc_1');
+  });
+
   it('rejects create when caller lacks both space:create and admin:spaces:manage', async () => {
     const svc = new SpacesService(
       {} as never,
@@ -19,6 +39,7 @@ describe('SpacesService business rules', () => {
       {
         getOrThrow: () => ({ tenant: 'acme' }),
       } as unknown as ConfigService<never>,
+      { ensure: jest.fn() } as never,
     );
     const noPermsUser = { id: 10, roles: [] } as never;
     await expect(
@@ -66,6 +87,7 @@ describe('SpacesService business rules', () => {
       {
         getOrThrow: () => ({ tenant: 'acme' }),
       } as unknown as ConfigService<never>,
+      { ensure: jest.fn() } as never,
     );
     const owner = { id: 1, roles: [] } as never;
 
@@ -127,6 +149,7 @@ describe('SpacesService business rules', () => {
       {
         getOrThrow: () => ({ tenant: 'acme' }),
       } as unknown as ConfigService<never>,
+      { ensure: jest.fn() } as never,
     );
     const owner = { id: 1, roles: [] } as never;
 
@@ -197,6 +220,7 @@ describe('SpacesService business rules', () => {
       {
         getOrThrow: () => ({ tenant: 'acme' }),
       } as unknown as ConfigService<never>,
+      { ensure: jest.fn() } as never,
     );
     jest
       .spyOn(svc as never, 'buildSpaceCard')
@@ -298,6 +322,7 @@ describe('SpacesService business rules', () => {
           capabilityTokenTtlSec: 300,
         }),
       } as unknown as ConfigService<never>,
+      { ensure: jest.fn() } as never,
     );
 
     const res = await svc.internalGetMember('spc_1', 'user:5');

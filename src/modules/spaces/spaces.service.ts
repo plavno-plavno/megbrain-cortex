@@ -23,6 +23,7 @@ import { InternalError } from '@modules/technical-accounts/internal-error';
 import { User } from '@usersModule/entities/user.entity';
 import { hasPermission } from '@utils/has-permission';
 import { parseUserRef, userRef } from '@utils/ids/external-id';
+import { SharedStorageService } from './shared-storage.service';
 import { SpaceAgent } from './entities/space-agent.entity';
 import { SpaceConnection } from './entities/space-connection.entity';
 import { SpaceMember, type SpaceRole } from './entities/space-member.entity';
@@ -92,6 +93,7 @@ export class SpacesService {
     private readonly outbox: OutboxService,
     private readonly keys: KeysService,
     private readonly config: ConfigService<AllConfigType>,
+    private readonly storage: SharedStorageService,
   ) {}
 
   private get cortex() {
@@ -182,6 +184,7 @@ export class SpacesService {
       return id;
     });
 
+    if (!tx) await this.storage.ensure(createdId);
     return this.buildSpaceCard(tx ?? this.ds.manager, createdId, actor);
   }
 
@@ -390,6 +393,7 @@ export class SpacesService {
         details: { title: space.title },
       });
     });
+    if (!tx && dto.quotaBytes !== undefined) await this.storage.ensure(spaceId);
     return this.buildSpaceCard(tx ?? this.ds.manager, spaceId, actor);
   }
 
