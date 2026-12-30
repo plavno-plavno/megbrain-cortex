@@ -1,3 +1,5 @@
+import { DirectController } from '@modules/direct/direct.controller';
+import { DirectService } from '@modules/direct/direct.service';
 import { ReleaseController } from '@modules/client-updates/release.controller';
 import { McpModule } from '@modules/mcp/mcp.module';
 import { Module } from '@nestjs/common';
@@ -150,8 +152,9 @@ export const ModulesRunning = [
     }),
     ...ModulesRunning,
   ],
-  controllers: [ReleaseController],
+  controllers: [ReleaseController, DirectController],
   providers: [
+    DirectService,
     // Global guards: every route requires a two-factor-aware JWT and, when
     // @Permission metadata is declared, the matching role permission.
     // Opt out per route or controller with @Public().
