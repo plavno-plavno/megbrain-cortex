@@ -24,6 +24,7 @@ import { hasPermission } from '@utils/has-permission';
 import { userRef } from '@utils/ids/external-id';
 import { Space } from './entities/space.entity';
 import { SpaceMember, type SpaceRole } from './entities/space-member.entity';
+import { SharedStorageService } from './shared-storage.service';
 import { SpacesService } from './spaces.service';
 import { WorkspaceCommand, WorkspaceLookup } from './workspace-contract';
 
@@ -90,6 +91,7 @@ export class WorkspaceActions {
     private readonly authz: AuthzService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<AllConfigType>,
+    private readonly storage: SharedStorageService,
   ) {}
 
   async run(raw: unknown) {
@@ -99,7 +101,7 @@ export class WorkspaceActions {
     const req = parsed.data;
     const tenant = this.config.getOrThrow('cortex', { infer: true }).tenant;
     if (req.runId !== 'harness/' + tenant + '/' + req.actor) refuse();
-    return this.ds.transaction(async (m) => {
+    const result = await this.ds.transaction(async (m) => {
       const run = await m.findOneBy(RunGrant, { runId: req.runId });
       if (
         !run ||
@@ -168,6 +170,14 @@ export class WorkspaceActions {
       });
       return { spaceId, replayed: false };
     });
+    if (
+      req.phase === 'apply' &&
+      req.command.op === 'create_space' &&
+      'replayed' in result
+    ) {
+      await this.storage.ensure(result.spaceId);
+    }
+    return result;
   }
 
   private async lookup(actor: User, q: WorkspaceLookup) {
@@ -176,13 +186,11 @@ export class WorkspaceActions {
         throw new BadRequestException({ code: 'invalid_query' });
       const { users } = await this.spaces.getDirectory({ q: q.query });
       return {
-        users: users
-          .slice(0, 20)
-          .map(({ userId, name, departmentName }) => ({
-            userId,
-            name,
-            departmentName,
-          })),
+        users: users.slice(0, 20).map(({ userId, name, departmentName }) => ({
+          userId,
+          name,
+          departmentName,
+        })),
         more: users.length > 20,
       };
     }
