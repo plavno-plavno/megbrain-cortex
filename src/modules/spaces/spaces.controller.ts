@@ -150,6 +150,52 @@ export class SpacesController {
     });
   }
 
+  @Get('invitation-reviews')
+  reviews(@Request() req: { user: User }) {
+    return this.spaces.invitationReviews(req.user);
+  }
+
+  @Post(':id/invitation-reviews')
+  propose(
+    @Param('id') id: string,
+    @Body() raw: unknown,
+    @Request() req: { user: User },
+  ) {
+    const body = parseBody(
+      z
+        .object({
+          userId: z.number().int().positive(),
+          role: z.enum(['editor', 'viewer']),
+        })
+        .strict(),
+      raw,
+    );
+    return this.spaces.proposeInvitation(id, req.user, body.userId, body.role);
+  }
+
+  @Post(':id/invitation-reviews/decision')
+  decide(
+    @Param('id') id: string,
+    @Body() raw: unknown,
+    @Request() req: { user: User },
+  ) {
+    const body = parseBody(
+      z
+        .object({
+          requestId: z.string().uuid(),
+          decision: z.enum(['approve', 'reject', 'withdraw']),
+        })
+        .strict(),
+      raw,
+    );
+    return this.spaces.reviewInvitation(
+      id,
+      req.user,
+      body.requestId,
+      body.decision,
+    );
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Карточка пространства, участники и ростер' })
   @ApiParam({ name: 'id', type: String })

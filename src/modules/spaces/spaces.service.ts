@@ -436,6 +436,163 @@ export class SpacesService {
     return { id: spaceId, status: 'archived' as const };
   }
 
+  async invitationReviews(actor: User) {
+    // A new membership is a different grant. Never revive a proposal on rejoining.
+    return this.ds.query(
+      `SELECT r.id,s.id AS "spaceId",s.title, r.role,
+      r.reviewer=$2 AS "forMe", u.email AS requester, o.email AS reviewer, t.email AS target,
+      r.created_at AS "createdAt",r.expires_at AS "expiresAt",r.decided_at AS "decidedAt",
+      CASE WHEN r.state<>'pending' THEN r.state
+           WHEN r.expires_at<=now() THEN 'expired'
+           WHEN s.owner_id<>r.reviewer OR a.role<>'editor' OR b.role<>'owner'
+             OR u."statusId"<>$3 OR o."statusId"<>$3 OR t."statusId"<>$3
+             OR EXISTS (SELECT 1 FROM space_member v WHERE v.space_id=r.space_id AND v.subject_id=r.target AND v.subject_type='user')
+           THEN 'withdrawn' ELSE 'pending' END AS status
+      FROM space_invite_review r JOIN space s ON r.space_id=s.id
+      JOIN space_member a ON a.id=r.requester_membership AND a.space_id=s.id AND a.subject_id=r.requester
+      JOIN space_member b ON b.id=r.reviewer_membership AND b.space_id=s.id AND b.subject_id=r.reviewer
+      JOIN "user" u ON u.id=r.requester AND u."deletedAt" IS NULL
+      JOIN "user" o ON o.id=r.reviewer AND o."deletedAt" IS NULL
+      JOIN "user" t ON t.id=r.target AND t."deletedAt" IS NULL
+      WHERE s.tenant=$1 AND s.status='active' AND r.created_at>now()-interval '30 days'
+        AND ((r.requester=$2 AND a.role='editor') OR (r.reviewer=$2 AND b.role='owner'))
+      ORDER BY r.created_at DESC`,
+      [this.cortex.tenant, actor.id, StatusEnum.active],
+    );
+  }
+
+  async proposeInvitation(
+    spaceId: string,
+    actor: User,
+    target: number,
+    role: 'editor' | 'viewer',
+  ) {
+    return this.ds.transaction(async (m) => {
+      const space = await m.getRepository(Space).findOne({
+        where: { id: spaceId, tenant: this.cortex.tenant, status: 'active' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!space) throw new NotFoundException();
+      const members = m.getRepository(SpaceMember);
+      const requester = await members.findOneBy({
+        spaceId,
+        subjectType: 'user',
+        subjectId: actor.id,
+        role: 'editor',
+      });
+      const reviewer = await members.findOneBy({
+        spaceId,
+        subjectType: 'user',
+        subjectId: space.ownerId,
+        role: 'owner',
+      });
+      if (!requester || !reviewer) throw new ForbiddenException();
+      for (const id of [target, reviewer.subjectId]) {
+        const user = await m
+          .getRepository(User)
+          .findOne({ where: { id }, relations: { status: true } });
+        if (user?.status?.id !== StatusEnum.active)
+          throw new NotFoundException();
+      }
+      if (
+        await members.findOneBy({
+          spaceId,
+          subjectType: 'user',
+          subjectId: target,
+        })
+      )
+        throw new ConflictException({ code: 'already_member' });
+      const duplicate = await m.query(
+        `SELECT id FROM space_invite_review WHERE space_id=$1 AND requester_membership=$2 AND reviewer_membership=$3 AND target=$4 AND state='pending' AND expires_at>now()`,
+        [spaceId, requester.id, reviewer.id, target],
+      );
+      if (duplicate.length)
+        throw new ConflictException({ code: 'already_pending' });
+      const id = randomUUID();
+      await m.query(
+        `INSERT INTO space_invite_review (id,space_id,requester,reviewer,target,role,requester_membership,reviewer_membership)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [
+          id,
+          spaceId,
+          actor.id,
+          space.ownerId,
+          target,
+          role,
+          requester.id,
+          reviewer.id,
+        ],
+      );
+      await this.audit.record(m, {
+        actor: userRef(actor.id),
+        action: 'space.invite_requested',
+        subjectType: 'space',
+        subjectId: spaceId,
+        details: { id, reviewer: space.ownerId, target, role },
+      });
+      return { ok: true };
+    });
+  }
+
+  async reviewInvitation(
+    spaceId: string,
+    actor: User,
+    id: string,
+    decision: 'approve' | 'reject' | 'withdraw',
+  ) {
+    return this.ds.transaction(async (m) => {
+      const space = await m.getRepository(Space).findOne({
+        where: { id: spaceId, tenant: this.cortex.tenant, status: 'active' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!space) throw new NotFoundException();
+      const [request] = await m.query(
+        `SELECT r.requester,r.reviewer,r.target,r.role FROM space_invite_review r
+        JOIN space_member a ON a.id=r.requester_membership AND a.space_id=r.space_id AND a.subject_id=r.requester AND a.role='editor'
+        JOIN space_member b ON b.id=r.reviewer_membership AND b.space_id=r.space_id AND b.subject_id=r.reviewer AND b.role='owner'
+        JOIN "user" u ON u.id=r.requester AND u."statusId"=$4 AND u."deletedAt" IS NULL
+        WHERE r.id=$1 AND r.space_id=$2 AND r.reviewer=$3 AND r.state='pending' AND r.expires_at>clock_timestamp()
+        FOR UPDATE OF r`,
+        [id, spaceId, space.ownerId, StatusEnum.active],
+      );
+      if (
+        !request ||
+        actor.id !==
+          (decision === 'withdraw' ? request.requester : request.reviewer)
+      )
+        throw new NotFoundException();
+      const state = {
+        approve: 'approved',
+        reject: 'rejected',
+        withdraw: 'withdrawn',
+      }[decision];
+      await m.query(
+        'UPDATE space_invite_review SET state=$2,decided_at=now() WHERE id=$1',
+        [id, state],
+      );
+      if (decision === 'approve')
+        await this.addMember(
+          spaceId,
+          actor,
+          { userId: request.target, role: request.role },
+          m,
+        );
+      await this.audit.record(m, {
+        actor: userRef(actor.id),
+        action: 'space.invite_' + state,
+        subjectType: 'space',
+        subjectId: spaceId,
+        details: {
+          id,
+          requester: request.requester,
+          target: request.target,
+          role: request.role,
+        },
+      });
+      return { ok: true };
+    });
+  }
+
   async addMember(
     spaceId: string,
     actor: User,
