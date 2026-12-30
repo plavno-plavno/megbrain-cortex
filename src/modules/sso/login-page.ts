@@ -68,6 +68,14 @@ const CSS =
   `background:var(--fg);color:var(--bg);font:inherit;font-size:15px;font-weight:500;cursor:pointer;transition:color .5s var(--ease),border-color .5s var(--ease)}` +
   `button::before{content:"";position:absolute;left:50%;top:50%;width:160%;aspect-ratio:1;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%) scale(0);transition:transform .5s var(--ease);z-index:-1}` +
   `button:hover::before,button:focus-visible::before{transform:translate(-50%,-50%) scale(1)}button:hover,button:focus-visible{color:#fff;border-color:var(--accent)}` +
+  // Google light pill in both themes. https://developers.google.com/identity/branding-guidelines
+  `.google-signin{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:40px;padding:9px 12px;` +
+  `border:1px solid #747775;border-radius:999px;background:#fff;color:#1f1f1f;text-decoration:none;` +
+  `font:500 14px/20px "Google Sans",Roboto,system-ui,sans-serif;transition:box-shadow .2s}` +
+  `.google-signin img{object-fit:contain;flex:none}` +
+  `.google-signin:hover{box-shadow:0 1px 3px #0003,inset 0 0 0 100px #30303014}` +
+  `.google-signin:focus-visible{outline:3px solid #4285f4;outline-offset:3px}` +
+  `.google-signin:active{box-shadow:inset 0 0 0 100px #3030301f}` +
   // Secondary button (consent screen: "Deny").
   `button.s{background:transparent;color:var(--fg)}.c{color:var(--fg);font-weight:500}.u{word-break:break-all}` +
   `@keyframes shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(4px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}` +

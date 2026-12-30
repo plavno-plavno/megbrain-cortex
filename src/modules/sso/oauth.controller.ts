@@ -161,8 +161,19 @@ function consentForm(
 /** Wave video for the login page wordmark. */
 const WAVE_FILE = join(__dirname, '..', '..', '..', 'assets', 'login-wave.mp4');
 const MASK_FILE = join(__dirname, '..', '..', '..', 'assets', 'logo-mask.png');
+// Official Google G from https://developers.google.com/static/identity/images/g-logo.png
+const GOOGLE_FILE = join(__dirname, '..', '..', '..', 'assets', 'google-g.png');
+let googleLogo: Promise<Buffer> | undefined;
 let mask: Promise<Buffer> | undefined;
 let wave: Promise<Buffer> | undefined;
+
+async function sendPng(reply: FastifyReply, image: Promise<Buffer>) {
+  return reply
+    .header('content-type', 'image/png')
+    .header('cache-control', 'public, max-age=86400')
+    .header('x-content-type-options', 'nosniff')
+    .send(await image);
+}
 
 /** cortex OAuth endpoints for clients: `/oauth/authorize`, `/oauth/callback`, `/oauth/login`, `/oauth/token`. */
 @ApiTags('OAuth')
@@ -176,12 +187,13 @@ export class OAuthController {
   @Public()
   @Get('assets/logo-mask.png')
   async logoMask(@Res() reply: FastifyReply) {
-    mask ??= readFile(MASK_FILE);
-    return reply
-      .header('content-type', 'image/png')
-      .header('cache-control', 'public, max-age=86400')
-      .header('x-content-type-options', 'nosniff')
-      .send(await mask);
+    return sendPng(reply, (mask ??= readFile(MASK_FILE)));
+  }
+
+  @Public()
+  @Get('assets/google-g.png')
+  async googleMark(@Res() reply: FastifyReply) {
+    return sendPng(reply, (googleLogo ??= readFile(GOOGLE_FILE)));
   }
 
   @Public()
@@ -242,7 +254,9 @@ export class OAuthController {
         return page(
           reply,
           200,
-          `<a href="${esc(url)}" style="display:block;padding:14px;background:var(--fg);color:var(--bg);border-radius:30px;text-decoration:none">${google}</a><p style="margin-top:22px"><a style="color:inherit" href="/oauth/authorize?${esc(local.toString())}">${operator}</a></p>`,
+          `<a class="google-signin" href="${esc(url)}">` +
+            `<img src="/oauth/assets/google-g.png" width="20" height="20" alt="">${google}</a>` +
+            `<p style="margin-top:22px"><a style="color:inherit" href="/oauth/authorize?${esc(local.toString())}">${operator}</a></p>`,
           [],
           lang,
         );
