@@ -307,6 +307,7 @@ export class SpacesService {
     const userRows: {
       id: number;
       email: string;
+      avatar_url: string | null;
       first_name: string | null;
       last_name: string | null;
       department_id: number | null;
@@ -314,11 +315,13 @@ export class SpacesService {
     }[] = await this.ds.query(
       `SELECT u."id",
               u."email",
+              COALESCE(av.custom_picture, av.google_picture) AS avatar_url,
               u."firstName" AS first_name,
               u."lastName" AS last_name,
               u."departmentId" AS department_id,
               d.name AS department_name
          FROM "user" u
+         LEFT JOIN user_avatar av ON av.user_id = u.id
          LEFT JOIN departments d ON d.id = u."departmentId" AND d."archivedAt" IS NULL
         WHERE ${where.join(' AND ')}
         ORDER BY u."firstName" NULLS LAST, u."lastName" NULLS LAST, u.email ASC
@@ -338,6 +341,7 @@ export class SpacesService {
         numericId: u.id,
         name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email,
         email: u.email,
+        avatarUrl: u.avatar_url ?? null,
         departmentId: u.department_id ?? null,
         departmentName: u.department_name ?? null,
       })),
@@ -1159,6 +1163,7 @@ export class SpacesService {
       added_by: string;
       added_at: Date;
       email: string;
+      avatar_url: string | null;
       first_name: string | null;
       last_name: string | null;
       status_id: number | null;
@@ -1167,7 +1172,8 @@ export class SpacesService {
       department_path: string | null;
     }[] = await m.query(
       `SELECT sm."subject_id", sm."role", sm."added_by", sm."added_at",
-              u."email", u."firstName" AS first_name, u."lastName" AS last_name, u."statusId" AS status_id,
+              u."email", COALESCE(av.custom_picture, av.google_picture) AS avatar_url,
+              u."firstName" AS first_name, u."lastName" AS last_name, u."statusId" AS status_id,
               d.id AS department_id, d.name AS department_name,
               (SELECT string_agg(parent.name, ' / ' ORDER BY path.ord)
                  FROM unnest(d.ancestors) WITH ORDINALITY AS path(id, ord)
@@ -1175,6 +1181,7 @@ export class SpacesService {
                 WHERE parent."archivedAt" IS NULL) AS department_path
          FROM "space_member" sm
          JOIN "user" u ON u."id" = sm."subject_id"
+         LEFT JOIN user_avatar av ON av.user_id = u.id
          LEFT JOIN departments d ON d.id = u."departmentId" AND d."archivedAt" IS NULL
         WHERE sm."space_id" = $1 AND sm."subject_type" = 'user'
         ORDER BY sm."role" ASC, sm."subject_id" ASC`,
@@ -1242,6 +1249,7 @@ export class SpacesService {
         userId: mb.subject_id,
         ref: userRef(mb.subject_id),
         email: mb.email,
+        avatarUrl: mb.avatar_url ?? null,
         name: [mb.first_name, mb.last_name].filter(Boolean).join(' ') || null,
         departmentId: mb.department_id ?? null,
         departmentName: mb.department_name ?? null,

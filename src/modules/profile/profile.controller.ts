@@ -1,3 +1,4 @@
+import { avatarView, uploadedAvatar } from './avatar';
 import {
   Body,
   Controller,
@@ -267,7 +268,28 @@ export class MySettingsController {
     const u = await this.ds
       .getRepository(User)
       .findOneByOrFail({ id: req.user.id });
-    return this.view(u.language);
+    return {
+      ...this.view(u.language),
+      ...(await avatarView(this.ds, req.user.id)),
+    };
+  }
+
+  @Put('avatar')
+  async setAvatar(
+    @Request() req: { user: User },
+    @Body() body: { avatar?: unknown },
+  ) {
+    let picture: string | null;
+    try {
+      picture = await uploadedAvatar(body?.avatar);
+    } catch {
+      throw new HttpException({ code: 'invalid_avatar' }, 422);
+    }
+    await this.ds.query(
+      'INSERT INTO user_avatar(user_id,custom_picture) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET custom_picture = EXCLUDED.custom_picture',
+      [req.user.id, picture],
+    );
+    return avatarView(this.ds, req.user.id);
   }
 
   @Put()

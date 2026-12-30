@@ -5,6 +5,7 @@ import {
 } from './google-approval';
 import { MailgunService } from '@modules/mailer/mailgun';
 import { AuditService } from '@modules/audit/audit.service';
+import { saveGoogleAvatar } from '@modules/profile/avatar';
 import { PLACEHOLDER_EMAIL_DOMAIN } from '@modules/profile/contacts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -139,6 +140,12 @@ export class UserProvisioning {
       }
       return { user, created };
     });
+    if (google && id.picture) {
+      // A provider image outage must never deny a verified login.
+      await saveGoogleAvatar(this.ds, result.user.id, id.picture).catch(
+        () => undefined,
+      );
+    }
     if (google && result.created && id.automatic === true && id.email) {
       // Sending a welcome message must not hold up OAuth or workspace provisioning.
       void this.mail.notifyApproval(id.email, sso.publicUrl, true);
