@@ -67,6 +67,13 @@ export class MyDevicesController {
     };
   }
 
+  /** A web session has no registered desktop and may only attach selected files. */
+  @Get('upload-policy')
+  async uploadPolicy(@Request() req: { user: User }) {
+    const { uploadFileTypes } = await this.devices.policyFor(req.user.id);
+    return { uploadFileTypes };
+  }
+
   @Get()
   async mine(@Request() req: { user: User }) {
     const r = await this.devices.list({
