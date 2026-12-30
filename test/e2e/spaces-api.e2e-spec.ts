@@ -117,6 +117,43 @@ describe('spaces-api: клиентские и админские API совме�
       .send({ role: 'viewer' })
       .expect(200);
 
+    const listMine = async (token: string) =>
+      (
+        await request(t.url)
+          .get('/api/v1/spaces')
+          .auth(token, bearer)
+          .expect(200)
+      ).body.data;
+    expect((await listMine(ownerTok))[0]).not.toHaveProperty('invitation');
+    expect(await listMine(outsiderTok)).toEqual([]);
+    const invited = (await listMine(viewerTok))[0];
+    expect(invited.invitation).toEqual({
+      id: expect.any(Number),
+      addedAt: expect.any(String),
+      inviter: 'Test User',
+    });
+    await request(t.url)
+      .patch(`/api/v1/spaces/${spaceId}/members/${viewerUser.user.id}`)
+      .auth(ownerTok, bearer)
+      .send({ role: 'editor' })
+      .expect(200);
+    expect((await listMine(viewerTok))[0].invitation).toEqual(
+      invited.invitation,
+    );
+    await request(t.url)
+      .delete(`/api/v1/spaces/${spaceId}/members/${viewerUser.user.id}`)
+      .auth(ownerTok, bearer)
+      .expect(200);
+    expect(await listMine(viewerTok)).toEqual([]);
+    await request(t.url)
+      .post(`/api/v1/spaces/${spaceId}/members`)
+      .auth(ownerTok, bearer)
+      .send({ userId: viewerUser.user.id, role: 'viewer' })
+      .expect(201);
+    expect((await listMine(viewerTok))[0].invitation.id).not.toBe(
+      invited.invitation.id,
+    );
+
     const [parent] = await ds().query(
       'INSERT INTO departments (name) VALUES ($1) RETURNING id, name',
       [unique('Office')],
