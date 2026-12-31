@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Meridian's single-host deployment. Only the nginx upstream changes during handover.
+set -euo pipefail
+umask 077
+exec 9>/run/lock/meridian-cortex-rollout
+flock -n 9 || { echo 'Cortex rollout already in progress' >&2; exit 1; }
+app=/opt/meridian/megabrain-cortex
+shadow=/run/meridian-cortex-standby
+unit=/run/systemd/system/meridian-cortex-standby.service
+upstream=/etc/nginx/conf.d/meridian-cortex.conf
+sites=()
+for name in meridian meridian-plavno; do sites+=("$(realpath /etc/nginx/sites-enabled/$name)"); done
+probe() {
+  local base=$1 status
+  status=$(curl -s --max-time 4 -o /dev/null -w '%{http_code}' "$base/api/v1/me/settings") || return 1
+  [[ $status == 401 ]] || return 1
+  # Fresh anonymous PKCE request exercises the provider configuration and shared login store.
+  curl -fsS --max-time 8 -G "$base/oauth/authorize" \
+    --data-urlencode client_id=megabrain-desktop --data-urlencode redirect_uri=megabrain://auth/callback \
+    --data-urlencode response_type=code --data-urlencode scope=openid --data-urlencode code_challenge_method=S256 \
+    --data-urlencode "state=$(openssl rand -hex 16)" --data-urlencode "code_challenge=$(openssl rand -hex 24)" |
+    grep 'class="google-signin"' >/dev/null
+}
+ready() {
+  for attempt in {1..75}; do
+    if probe "http://127.0.0.1:$1"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+external() {
+  probe https://meridian.plavno.app && probe https://meridian.188.166.1.172.nip.io
+}
+reload() {
+  local master old
+  master=$(cat /run/nginx.pid)
+  old=$(pgrep -P "$master" | sort -n)
+  nginx -t && systemctl reload nginx || return 1
+  for attempt in {1..30}; do
+    if comm -13 <(echo "$old" | sort) <(pgrep -P "$master" | sort) | grep . >/dev/null; then
+      sleep 2
+      external && probe http://127.0.0.1:3102 && return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+route() {
+  # On reboot the temporary service disappears. Keep the regular service as fallback.
+  printf 'upstream meridian_cortex { server 127.0.0.1:%s; %s }\n' "$1" "$2" >"$upstream.next"
+  # Core must follow the same switch. Bind only to loopback and keep internal request data out of logs.
+  cat >> "$upstream.next" <<'NGINX'
+server {
+  listen 127.0.0.1:3102;
+  server_name localhost;
+  access_log off;
+  error_log /dev/null crit;
+  client_max_body_size 100m;
+  location / {
+    proxy_pass http://meridian_cortex;
+    proxy_http_version 1.1;
+    proxy_set_header Host 127.0.0.1:3100;
+    proxy_set_header Connection "";
+    proxy_read_timeout 300s;
+    proxy_buffering off;
+  }
+}
+NGINX
+  mv "$upstream.next" "$upstream"
+}
+install_proxy() {
+  if [[ -e $upstream ]]; then
+    for site in "${sites[@]}"; do grep -q 'proxy_pass http://meridian_cortex;' "$site"; done
+    return
+  fi
+  [[ -z $(ss -Hlt 'sport = :3102') ]] || return 1
+  local backup
+  backup=$(mktemp -d /etc/nginx/meridian-backup.XXXXXXXX)
+  for site in "${sites[@]}"; do
+    grep -q 'proxy_pass http://127.0.0.1:3100;' "$site"
+    cp -p "$site" "$backup/"
+  done
+  echo "Saved nginx sites in $backup"
+  route 3100 ''
+  if sed -i 's|proxy_pass http://127\.0\.0\.1:3100;|proxy_pass http://meridian_cortex;|g' "${sites[@]}" && reload; then
+    return
+  fi
+  for site in "${sites[@]}"; do cp -p "$backup/$(basename "$site")" "$site"; done
+  mv "$upstream" "$backup/"
+  nginx -t && systemctl reload nginx
+  return 1
+}
+start_standby() {
+  [[ ! -e $unit && ! -e $shadow && -z $(ss -Hlt 'sport = :3101') ]]
+  install -d -o root -g meridian -m 0750 "$shadow"
+  cp -a "$app"/{dist,assets,package.json} "$shadow/"
+  ln -s "$app/node_modules" "$shadow/node_modules"
+  cat > "$shadow/overrides" <<'ENV'
+APP_HOST=127.0.0.1
+APP_PORT=3101
+CORTEX_OBSERVABILITY_CONSUMER_AUTOSTART=false
+CORTEX_OUTBOX_AUTOSTART=false
+CORTEX_DIRECTORY_SCHEDULE=off
+CORTEX_QUOTA_PRUNE_ENABLED=false
+ENV
+  # Inherit the same credentials, drop-ins, user and hardening. EnvironmentFile wins over Environment.
+  systemctl cat meridian-cortex > "$unit"
+  printf '\n[Service]\nWorkingDirectory=%s\nEnvironmentFile=%s/overrides\n' "$shadow" "$shadow" >> "$unit"
+  systemctl daemon-reload
+  systemctl start meridian-cortex-standby
+  ready 3101
+  local pid
+  pid=$(systemctl show meridian-cortex-standby --value -p MainPID)
+  ss -Hltnp 'sport = :3101' | grep -F "pid=$pid," >/dev/null
+  echo 'Standby passed login probes'
+}
+finish() {
+  if ! ready 3100; then
+    echo 'Primary unavailable. Keep standby serving traffic, repair primary and run --finish.' >&2
+    return 1
+  fi
+  route 3100 ''
+  reload || return 1
+  # Allow in-flight requests from old nginx workers to finish before terminating the standby.
+  sleep 3
+  systemctl stop meridian-cortex-standby
+  unlink "$unit"
+  systemctl daemon-reload
+  rm -r --one-file-system -- "$shadow"
+  external
+  echo 'Primary active on both domains'
+}
+case "${1:-}" in
+  --finish) [[ -e $unit && -e $upstream && -d $shadow ]]; finish; exit ;;
+  --restart|--check) ;;
+  --run) [[ $# -ge 2 ]] ;;
+  *) echo 'Usage: meridian-cortex-rollout --check | --restart | --run COMMAND [ARG ...] | --finish' >&2; exit 2 ;;
+esac
+probe http://127.0.0.1:3100
+external
+install_proxy
+[[ ! -e $unit && ! -e $shadow ]] || { echo 'Existing standby, use --finish after checking primary' >&2; exit 1; }
+trap 'echo "Handover interrupted. Check primary and standby before --finish." >&2' ERR
+start_standby
+route 3101 'server 127.0.0.1:3100 backup;'
+reload
+probe http://127.0.0.1:3101
+echo 'Standby accepting traffic'
+result=0
+case "$1" in
+  --restart) systemctl restart meridian-cortex || result=$? ;;
+  --run) shift; "$@" || result=$? ;;
+esac
+finish
+exit "$result"
