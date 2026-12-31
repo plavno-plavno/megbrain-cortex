@@ -802,6 +802,12 @@ function SourcesMetadataTab({ canCurate, onNotice }: { canCurate: boolean; onNot
                 <Badge tone={sensitivityTone(s.sensitivity)}>{t(sensitivityLabel(s.sensitivity))}</Badge>
                 {canCurate ? (
                   <>
+                    {s.sensitivity !== "confidential" && ["file","image","table"].includes(s.sourceKind) && (
+                      <Button variant="outline" disabled={isBusy}
+                        onClick={()=>void curate(s,{sensitivity:s.sensitivity==="public"?"internal":"public"})}>
+                        {s.sensitivity==="public"?t("Сделать внутренним"):t("Отметить как публичный")}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       disabled={isBusy}
@@ -870,6 +876,7 @@ function ContextPolicyTab({ canUpdate, onNotice }: { canUpdate: boolean; onNotic
   };
 
   return (
+    <>
     <Card testId="context-policy-card">
       <h3 className="text-sm font-medium">{t("Политика данных и конфиденциальности")}</h3>
       <p className="mt-1 text-xs text-muted-foreground">
@@ -877,6 +884,13 @@ function ContextPolicyTab({ canUpdate, onNotice }: { canUpdate: boolean; onNotic
       </p>
 
       <div className="mt-4 grid gap-4">
+        <div className="flex items-center justify-between gap-4">
+          <div><p className="text-sm font-medium">{t("Внешний обмен файлами")}</p>
+            <p className="text-xs text-muted-foreground">{t("По умолчанию для скачивания нужен одноразовый код из письма. Отключение блокирует и существующие внешние ссылки.")}</p>
+          </div>
+          <Toggle checked={form.allowExternalShare} disabled={!canUpdate || busy} testId="policy-external-share"
+            onChange={(allowExternalShare) => setDraft({ ...form, allowExternalShare })} />
+        </div>
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-sm font-medium">{t("Исключать конфиденциальные материалы при работе внешних инструментов")}</p>
@@ -962,5 +976,45 @@ function ContextPolicyTab({ canUpdate, onNotice }: { canUpdate: boolean; onNotic
         </div>
       ) : null}
     </Card>
+    <FilePolicy canUpdate={canUpdate} onNotice={onNotice} />
+    </>
   );
+}
+function FilePolicy({canUpdate,onNotice}:{canUpdate:boolean;onNotice:(msg:string)=>void}){
+  const t=useT();
+  const settings=useOne<{links:boolean;domains:string[];maxDays:number}>("/file-shares/policy");
+  const events=useOne<{at:string;kind:string;name:string;sender:number;email?:string;recipient?:number;mode:string}[]>("/file-shares/audit");
+  const [busy,setBusy]=useState(false);
+  const [filter,setFilter]=useState("");
+  const [error,setError]=useState("");
+  if(!settings.data)return settings.error?<Notice tone="bad">{settings.error}</Notice>:null;
+  return <Card testId="file-policy">
+    <h3 className="mb-3 text-sm font-medium">{t("Ограничения внешних ссылок")}</h3>
+    <form className="grid gap-3 text-sm" onSubmit={async e=>{
+      e.preventDefault();
+      const data=new FormData(e.currentTarget);
+      setBusy(true);setError("");
+      try {
+        const domains=String(data.get("domains")).trim().split(/[\s,;]+/).filter(Boolean);
+        const links=data.has("links");
+        if(links&&domains.length)throw Error(t("При ограничении доменов отключите публичные ссылки."));
+        await api("/file-shares/policy",{method:"PUT",body:{links,domains,maxDays:Number(data.get("days"))}});
+        await settings.reload();onNotice(t("Настройки сохранены"));
+      }catch(e){setError(e instanceof Error?e.message:t("Не удалось сохранить"))}finally{setBusy(false)}
+    }}>
+      <label><input type="checkbox" className="me-2" name="links" disabled={!canUpdate} defaultChecked={settings.data.links}/>{t("Ссылки без кода для публичных файлов")}</label>
+      <label>{t("Максимальный срок в днях")} <input className="w-20 rounded border bg-background p-1" disabled={!canUpdate} defaultValue={settings.data.maxDays} name="days" type="number" min={1} max={365} required/></label>
+      <label>{t("Разрешённые домены через запятую. Пусто — все домены.")}
+        <input className="mt-1 w-full rounded border bg-background p-2" disabled={!canUpdate} defaultValue={settings.data.domains.join(", ")} name="domains" placeholder="example.com" /></label>
+      {error && <Notice tone="bad">{error}</Notice>}
+      {canUpdate && <div><Button type="submit" disabled={busy}>{t("Сохранить ограничения")}</Button></div>}
+    </form>
+    <details className="mt-4 text-sm"><summary className="cursor-pointer">{t("Журнал обмена файлами · последние 250 действий")}</summary>
+      <input className="my-2 w-full rounded border bg-background p-2" placeholder={t("Файл, адрес, пользователь или действие")} value={filter} onChange={e=>setFilter(e.target.value)}/>
+      {events.error && <Notice tone="bad">{events.error}</Notice>}
+      <div className="max-h-96 overflow-auto">{events.data?.filter(row=>JSON.stringify(row).toLowerCase().includes(filter.toLowerCase())).map((row,i)=><div key={i} className="border-b py-2 text-xs break-words">
+        {new Date(row.at).toLocaleString()} · {row.kind} · {row.name} · #{row.sender} → {row.email||row.recipient||row.mode}
+      </div>)}</div>
+    </details>
+  </Card>;
 }

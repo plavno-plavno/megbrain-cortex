@@ -1,3 +1,9 @@
+import {
+  FileSharingController,
+  InternalFileSharingController,
+} from './file-sharing.controller';
+import { FileSharingService } from './file-sharing.service';
+import { MailerModule } from '@modules/mailer/mailer.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { KeysModule } from '@modules/keys/keys.module';
@@ -17,6 +23,7 @@ import { InternalSpacesController } from './internal-spaces.controller';
 @Module({
   imports: [
     KeysModule,
+    MailerModule,
     TypeOrmModule.forFeature([
       Space,
       SpaceMember,
@@ -27,11 +34,18 @@ import { InternalSpacesController } from './internal-spaces.controller';
     ]),
   ],
   controllers: [
+    FileSharingController,
+    InternalFileSharingController,
     SpacesController,
     AdminSpacesController,
     InternalSpacesController,
   ],
-  providers: [SpacesService, WorkspaceActions, SharedStorageService],
+  providers: [
+    FileSharingService,
+    SpacesService,
+    WorkspaceActions,
+    SharedStorageService,
+  ],
   exports: [SpacesService],
 })
 export class SpacesModule {}
