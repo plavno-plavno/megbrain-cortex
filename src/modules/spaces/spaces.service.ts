@@ -349,19 +349,7 @@ export class SpacesService {
   }
 
   async getForUser(spaceId: string, caller: User) {
-    const space = await this.ds
-      .getRepository(Space)
-      .findOneBy({ id: spaceId, tenant: this.cortex.tenant });
-    if (!space) throw new NotFoundException({ code: 'not_found' });
-    const member = await this.ds.getRepository(SpaceMember).findOneBy({
-      spaceId,
-      subjectType: 'user',
-      subjectId: caller.id,
-    });
-    if (!member && !hasPermission(caller, 'admin:spaces:read')) {
-      throw new ForbiddenException({ code: 'forbidden' });
-    }
-    return this.buildSpaceCard(this.ds.manager, spaceId, caller);
+    return this.buildSpaceCard(this.ds.manager, spaceId, caller, true);
   }
 
   async update(
@@ -1286,6 +1274,7 @@ export class SpacesService {
     m: EntityManager,
     spaceId: string,
     caller?: User,
+    checkAccess = false,
   ) {
     const spaces: {
       id: string;
@@ -1302,32 +1291,45 @@ export class SpacesService {
       owner_email: string;
       owner_first_name: string | null;
       owner_last_name: string | null;
+      member: boolean;
     }[] = await m.query(
       `SELECT s."id", s."tenant", s."slug", s."title", s."description", s."status",
               s."orphaned", s."quota_bytes", s."created_at", s."updated_at", s."owner_id",
-              u."email" AS owner_email, u."firstName" AS owner_first_name, u."lastName" AS owner_last_name
+              u."email" AS owner_email, u."firstName" AS owner_first_name, u."lastName" AS owner_last_name,
+              EXISTS (SELECT 1 FROM space_member sm WHERE sm.space_id = s.id
+                AND sm.subject_type='user' AND sm.subject_id=$3) AS member
          FROM "space" s
          JOIN "user" u ON u."id" = s."owner_id"
-        WHERE s."id" = $1`,
-      [spaceId],
+        WHERE s."id" = $1 AND s.tenant = $2`,
+      [spaceId, this.cortex.tenant, caller?.id ?? null],
     );
     const s = spaces[0];
     if (!s) throw new NotFoundException({ code: 'not_found' });
 
-    const members: {
-      subject_id: number;
-      role: SpaceRole;
-      added_by: string;
-      added_at: Date;
-      email: string;
-      avatar_url: string | null;
-      first_name: string | null;
-      last_name: string | null;
-      status_id: number | null;
-      department_id: number | null;
-      department_name: string | null;
-      department_path: string | null;
-    }[] = await m.query(
+    if (
+      checkAccess &&
+      !s.member &&
+      (!caller || !hasPermission(caller, 'admin:spaces:read'))
+    ) {
+      throw new ForbiddenException({ code: 'forbidden' });
+    }
+
+    const membersQuery = m.query<
+      {
+        subject_id: number;
+        role: SpaceRole;
+        added_by: string;
+        added_at: Date;
+        email: string;
+        avatar_url: string | null;
+        first_name: string | null;
+        last_name: string | null;
+        status_id: number | null;
+        department_id: number | null;
+        department_name: string | null;
+        department_path: string | null;
+      }[]
+    >(
       `SELECT sm."subject_id", sm."role", sm."added_by", sm."added_at",
               u."email", COALESCE(av.custom_picture, av.google_picture) AS avatar_url,
               u."firstName" AS first_name, u."lastName" AS last_name, u."statusId" AS status_id,
@@ -1345,14 +1347,16 @@ export class SpacesService {
       [spaceId],
     );
 
-    const agents: {
-      agent_id: string;
-      added_by: string;
-      added_at: Date;
-      title: string;
-      status: string;
-      current_version: number | null;
-    }[] = await m.query(
+    const agentsQuery = m.query<
+      {
+        agent_id: string;
+        added_by: string;
+        added_at: Date;
+        title: string;
+        status: string;
+        current_version: number | null;
+      }[]
+    >(
       `SELECT sa."agent_id", sa."added_by", sa."added_at",
               a."title", a."status", a."currentVersion" AS current_version
          FROM "space_agent" sa
@@ -1362,15 +1366,17 @@ export class SpacesService {
       [spaceId],
     );
 
-    const connections: {
-      connection_id: string;
-      allowed_tools: string[] | null;
-      added_by: string;
-      added_at: Date;
-      title: string;
-      kind: string;
-      status: string;
-    }[] = await m.query(
+    const connectionsQuery = m.query<
+      {
+        connection_id: string;
+        allowed_tools: string[] | null;
+        added_by: string;
+        added_at: Date;
+        title: string;
+        kind: string;
+        status: string;
+      }[]
+    >(
       `SELECT sc."connection_id", sc."allowed_tools", sc."added_by", sc."added_at",
               c."title", c."kind", c."status"
          FROM "space_connection" sc
@@ -1380,6 +1386,11 @@ export class SpacesService {
       [spaceId],
     );
 
+    const [members, agents, connections] = await Promise.all([
+      membersQuery,
+      agentsQuery,
+      connectionsQuery,
+    ]);
     const callerMember = caller
       ? members.find((mb) => mb.subject_id === caller.id)
       : undefined;

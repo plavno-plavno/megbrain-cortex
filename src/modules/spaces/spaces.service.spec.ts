@@ -3,6 +3,34 @@ import { ConfigService } from '@nestjs/config';
 import { SpacesService, slugifySpaceTitle } from './spaces.service';
 
 describe('SpacesService business rules', () => {
+  it.each([true, false])(
+    'checks membership before reading card details (member=%s)',
+    async (member) => {
+      const query = jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 's', member, owner_id: 1 }])
+        .mockResolvedValue([]);
+      const svc = new SpacesService(
+        { manager: { query } } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { getOrThrow: () => ({ tenant: 'acme' }) } as never,
+        { ensure: jest.fn() } as never,
+      );
+      const card = svc.getForUser('s', { id: 7, roles: [] } as never);
+      if (member) await expect(card).resolves.toMatchObject({ id: 's' });
+      else await expect(card).rejects.toBeInstanceOf(ForbiddenException);
+      expect(query).toHaveBeenCalledTimes(member ? 4 : 1);
+      expect(query).toHaveBeenNthCalledWith(
+        1,
+        expect.stringContaining('EXISTS'),
+        ['s', 'acme', 7],
+      );
+    },
+  );
+
   it('slugifySpaceTitle transliterates Cyrillic titles and handles empty fallback', () => {
     expect(slugifySpaceTitle('Q4 Launch: Romashka')).toBe('q4-launch-romashka');
     expect(slugifySpaceTitle('Отдел продаж 2026')).toBe('otdel-prodazh-2026');
