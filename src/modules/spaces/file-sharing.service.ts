@@ -18,6 +18,7 @@ import {
 } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
+import { MailgunService } from '@modules/mailer/mailgun';
 import { MailerService } from '@modules/mailer/mailer.service';
 import { StatusEnum } from '@modules/statuses/statuses.enum';
 
@@ -142,7 +143,16 @@ export class FileSharingService {
     @InjectDataSource() private readonly ds: DataSource,
     private readonly config: ConfigService,
     private readonly mail: MailerService,
+    private readonly mailgun: MailgunService,
   ) {}
+  // Sharing can use the configured Mailgun connector independently of system notifications.
+  private async send(message: { to: string; subject: string; text: string }) {
+    if (process.env.MERIDIAN_SHARE_MAILER === 'mailgun') {
+      await this.mailgun.manual(message);
+      return;
+    }
+    await this.mail.sendMail({ ...message, templatePath: '', context: {} });
+  }
   private get tenant() {
     return this.config.getOrThrow<string>('cortex.tenant');
   }
@@ -488,10 +498,8 @@ export class FileSharingService {
     let delivery: string | undefined;
     if (g.email) {
       try {
-        await this.mail.sendMail({
+        await this.send({
           to: g.email,
-          templatePath: '',
-          context: {},
           subject: 'Meridian · Вам предоставили доступ к файлу',
           text: [
             'Вам предоставили доступ к файлу в Meridian.',
@@ -610,9 +618,7 @@ export class FileSharingService {
     if ('invalid' in result) deny();
     if ('pin' in result && result.pin) {
       try {
-        await this.mail.sendMail({
-          templatePath: '',
-          context: {},
+        await this.send({
           to: result.to,
           subject: 'Meridian · Код подтверждения',
           text:

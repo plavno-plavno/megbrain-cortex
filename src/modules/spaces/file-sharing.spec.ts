@@ -28,6 +28,7 @@ const url = process.env.MB_SHARE_TEST_DB;
       extra: { options: '-c search_path=' + schema },
     });
     const mail = jest.fn().mockResolvedValue(undefined);
+    const manual = jest.fn().mockResolvedValue({ accepted: true });
     const svc = new FileSharingService(
       db,
       {
@@ -39,6 +40,7 @@ const url = process.env.MB_SHARE_TEST_DB;
           })[k],
       } as never,
       { sendMail: mail } as never,
+      { manual } as never,
     );
     const fileId = randomUUID();
     const source = {
@@ -151,6 +153,25 @@ const url = process.env.MB_SHARE_TEST_DB;
       await expect(
         svc.redeem({ token, op: 'download', code }),
       ).rejects.toThrow();
+    });
+    test('dedicated Mailgun transport handles invitations and codes without using system SMTP', async () => {
+      const previous = process.env.MERIDIAN_SHARE_MAILER;
+      process.env.MERIDIAN_SHARE_MAILER = 'mailgun';
+      const count = mail.mock.calls.length;
+      try {
+        await create(1, { mode: 'email', email: 'guest@example.org' });
+        const token = manual.mock.calls[0][0].text.split('#')[1].split('\n')[0];
+        await svc.redeem({ token, op: 'request' });
+        expect(manual).toHaveBeenCalledTimes(2);
+        expect(manual.mock.calls[1][0]).toMatchObject({
+          to: 'guest@example.org',
+          text: expect.stringMatching(/\d{8}/),
+        });
+        expect(mail).toHaveBeenCalledTimes(count);
+      } finally {
+        if (previous === undefined) delete process.env.MERIDIAN_SHARE_MAILER;
+        else process.env.MERIDIAN_SHARE_MAILER = previous;
+      }
     });
     test('link requires public material and both policy switches; rotation and disable invalidate access', async () => {
       await expect(create(1, { mode: 'link' })).rejects.toThrow();
